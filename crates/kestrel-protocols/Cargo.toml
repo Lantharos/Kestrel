@@ -1,0 +1,21 @@
+[package]
+name = "kestrel-protocols"
+description = "Bindings for the Wayland protocols Kestrel publishes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+client = ["dep:wayland-client"]
+server = ["dep:wayland-server"]
+
+[dependencies]
+wayland-backend.workspace = true
+wayland-client = { workspace = true, optional = true }
+wayland-server = { workspace = true, optional = true }
+wayland-scanner.workspace = true
+
+[lints]
+workspace = true

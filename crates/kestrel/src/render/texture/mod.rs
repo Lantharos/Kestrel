@@ -1,0 +1,120 @@
+mod dmabuf;
+mod format;
+mod shm;
+
+use ash::vk;
+
+pub(crate) use dmabuf::{DmabufParams, DmabufPlane};
+pub(crate) use format::{ClientFormat, ImportableModifier, importable_modifiers};
+pub(crate) use shm::{PendingCopy, ShmUpload};
+
+use crate::gpu::{Gpu, color_range};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct TextureId(u32);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    Shm,
+    Dmabuf,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layout {
+    Fresh,
+    Sampled,
+    Foreign,
+}
+
+pub(crate) struct Texture {
+    pub(crate) image: vk::Image,
+    pub(crate) view: vk::ImageView,
+    memory: vk::DeviceMemory,
+    pub(crate) size: (u32, u32),
+    pub(crate) format: ClientFormat,
+    pub(crate) source: Source,
+    pub(crate) layout: Layout,
+    pub(crate) last_used: u64,
+}
+
+impl Texture {
+    fn destroy(&self, gpu: &Gpu) {
+        unsafe {
+            gpu.device.destroy_image_view(self.view, None);
+            gpu.device.destroy_image(self.image, None);
+            gpu.device.free_memory(self.memory, None);
+        }
+    }
+}
+
+fn create_view(gpu: &Gpu, image: vk::Image, format: vk::Format) -> Result<vk::ImageView, vk::Result> {
+    unsafe {
+        gpu.device.create_image_view(
+            &vk::ImageViewCreateInfo::default()
+                .image(image)
+                .view_type(vk::ImageViewType::TYPE_2D)
+                .format(format)
+                .subresource_range(color_range()),
+            None,
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Textures {
+    slots: Vec<Option<Texture>>,
+    free: Vec<u32>,
+    doomed: Vec<TextureId>,
+}
+
+impl Textures {
+    fn insert(&mut self, texture: Texture) -> TextureId {
+        match self.free.pop() {
+            Some(index) => {
+                self.slots[index as usize] = Some(texture);
+                TextureId(index)
+            }
+            None => {
+                self.slots.push(Some(texture));
+                TextureId(self.slots.len() as u32 - 1)
+            }
+        }
+    }
+
+    pub(crate) fn get(&self, id: TextureId) -> &Texture {
+        self.slots[id.0 as usize]
+            .as_ref()
+            .expect("texture ids stay valid until removed")
+    }
+
+    pub(crate) fn get_mut(&mut self, id: TextureId) -> &mut Texture {
+        self.slots[id.0 as usize]
+            .as_mut()
+            .expect("texture ids stay valid until removed")
+    }
+
+    pub(crate) fn remove(&mut self, id: TextureId) {
+        self.doomed.push(id);
+    }
+
+    pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64) {
+        self.doomed.retain(|&id| {
+            let slot = &mut self.slots[id.0 as usize];
+            let texture = slot.as_ref().expect("doomed textures are still stored");
+            if texture.last_used > completed {
+                return true;
+            }
+            texture.destroy(gpu);
+            *slot = None;
+            self.free.push(id.0);
+            false
+        });
+    }
+
+    pub(crate) fn destroy(&mut self, gpu: &Gpu) {
+        for texture in self.slots.iter().flatten() {
+            texture.destroy(gpu);
+        }
+        self.slots.clear();
+    }
+}

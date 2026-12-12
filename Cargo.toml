@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Lantharos/Kestrel"
+
+[workspace.dependencies]
+kestrel-protocols = { path = "crates/kestrel-protocols" }
+ash = { git = "https://github.com/ash-rs/ash" }
+bytemuck = { version = "1.25", features = ["derive"] }
+drm = "0.15"
+drm-ffi = "0.9"
+naga = { version = "31", features = ["wgsl-in", "spv-out"] }
+rustix = { version = "1.1", features = ["event", "fs", "mm", "time"] }
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-server = "0.31"
+wayland-scanner = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["server"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

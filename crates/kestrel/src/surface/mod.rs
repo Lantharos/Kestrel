@@ -1,0 +1,147 @@
+mod buffer;
+mod commit;
+mod region;
+mod state;
+
+use std::collections::VecDeque;
+
+use wayland_protocols::wp::fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1;
+use wayland_server::backend::ObjectId;
+use wayland_server::protocol::wl_buffer::WlBuffer;
+use wayland_server::protocol::wl_callback::WlCallback;
+use wayland_server::protocol::wl_surface::WlSurface;
+
+pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
+pub(crate) use commit::Queued;
+pub(crate) use region::Region;
+pub(crate) use state::{Pending, SyncPoint, ViewportSource};
+
+use crate::rect::Rect;
+use crate::render::TextureId;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Role {
+    None,
+    Subsurface,
+    Toplevel,
+    Popup,
+    Layer,
+    Cursor,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Content {
+    pub(crate) texture: TextureId,
+    pub(crate) buffer_size: (u32, u32),
+}
+
+pub(crate) enum Attached {
+    Shm(WlBuffer),
+    Dmabuf {
+        buffer: WlBuffer,
+        release: Option<SyncPoint>,
+    },
+}
+
+pub(crate) struct Subsurface {
+    pub(crate) parent: ObjectId,
+    pub(crate) position: (i32, i32),
+    pub(crate) pending_position: Option<(i32, i32)>,
+    pub(crate) synchronized: bool,
+}
+
+pub(crate) struct Surface {
+    pub(crate) resource: WlSurface,
+    pub(crate) pending: Pending,
+    pub(crate) cached: Option<Pending>,
+    pub(crate) queue: VecDeque<Queued>,
+    pub(crate) role: Role,
+    pub(crate) content: Option<Content>,
+    pub(crate) attached: Option<Attached>,
+    pub(crate) shm_texture: Option<TextureId>,
+    pub(crate) upload: Vec<Rect>,
+    pub(crate) scale: i32,
+    pub(crate) viewport_source: Option<ViewportSource>,
+    pub(crate) viewport_destination: Option<(i32, i32)>,
+    pub(crate) input: Option<Region>,
+    pub(crate) damage: Vec<Rect>,
+    pub(crate) callbacks: Vec<WlCallback>,
+    pub(crate) offset: (i32, i32),
+    pub(crate) subsurface: Option<Subsurface>,
+    pub(crate) stack: Vec<ObjectId>,
+    pub(crate) pending_stack: Option<Vec<ObjectId>>,
+    pub(crate) entered: bool,
+    pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
+}
+
+impl Surface {
+    pub(crate) fn new(resource: WlSurface) -> Self {
+        let id = resource.id();
+        Self {
+            resource,
+            pending: Pending::default(),
+            cached: None,
+            queue: VecDeque::new(),
+            role: Role::None,
+            content: None,
+            attached: None,
+            shm_texture: None,
+            upload: Vec::new(),
+            scale: 1,
+            viewport_source: None,
+            viewport_destination: None,
+            input: None,
+            damage: Vec::new(),
+            callbacks: Vec::new(),
+            offset: (0, 0),
+            subsurface: None,
+            stack: vec![id],
+            pending_stack: None,
+            entered: false,
+            fractional_scale: None,
+        }
+    }
+
+    pub(crate) fn size(&self) -> Option<(i32, i32)> {
+        let content = self.content?;
+        if let Some(destination) = self.viewport_destination {
+            return Some(destination);
+        }
+        if let Some(source) = self.viewport_source {
+            return Some((source.width as i32, source.height as i32));
+        }
+        let scale = self.scale.max(1) as u32;
+        Some((
+            (content.buffer_size.0 / scale) as i32,
+            (content.buffer_size.1 / scale) as i32,
+        ))
+    }
+
+    pub(crate) fn source(&self) -> [f32; 4] {
+        let Some(content) = self.content else {
+            return [0.0, 0.0, 1.0, 1.0];
+        };
+        let Some(source) = self.viewport_source else {
+            return [0.0, 0.0, 1.0, 1.0];
+        };
+        let scale = f64::from(self.scale.max(1));
+        let (width, height) = (
+            f64::from(content.buffer_size.0),
+            f64::from(content.buffer_size.1),
+        );
+        [
+            (source.x * scale / width) as f32,
+            (source.y * scale / height) as f32,
+            (source.width * scale / width) as f32,
+            (source.height * scale / height) as f32,
+        ]
+    }
+
+    pub(crate) fn accepts_input(&self, x: f64, y: f64) -> bool {
+        let Some((width, height)) = self.size() else {
+            return false;
+        };
+        Rect::new(0, 0, width, height).contains(x, y)
+            && self.input.as_ref().is_none_or(|region| region.contains(x, y))
+    }
+}

@@ -1,0 +1,34 @@
+struct Draw {
+    output: vec2<f32>,
+    opacity: f32,
+    ignore_alpha: f32,
+    destination: vec4<f32>,
+    source: vec4<f32>,
+}
+
+var<immediate> draw: Draw;
+
+@group(0) @binding(0) var surface: texture_2d<f32>;
+@group(0) @binding(1) var surface_sampler: sampler;
+
+struct SurfaceOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
+    let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
+    let point = draw.destination.xy + corner * draw.destination.zw;
+    var out: SurfaceOut;
+    out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
+    out.uv = draw.source.xy + corner * draw.source.zw;
+    return out;
+}
+
+@fragment
+fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+    var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
+    color.a = max(color.a, draw.ignore_alpha);
+    return color * draw.opacity;
+}

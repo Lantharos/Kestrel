@@ -1,0 +1,53 @@
+use std::collections::HashMap;
+use std::os::fd::{AsFd, OwnedFd};
+
+use rustix::event::epoll::{self, CreateFlags, Event, EventData, EventFlags};
+
+use crate::Error;
+
+pub(crate) const HOST: u64 = 0;
+pub(crate) const LISTENER: u64 = 1;
+pub(crate) const DISPLAY: u64 = 2;
+const FIRST_DYNAMIC: u64 = 16;
+
+pub(crate) struct Poller {
+    epoll: OwnedFd,
+    owned: HashMap<u64, OwnedFd>,
+    next: u64,
+    events: Vec<Event>,
+}
+
+impl Poller {
+    pub(crate) fn new() -> Result<Self, Error> {
+        Ok(Self {
+            epoll: epoll::create(CreateFlags::CLOEXEC)?,
+            owned: HashMap::new(),
+            next: FIRST_DYNAMIC,
+            events: Vec::with_capacity(64),
+        })
+    }
+
+    pub(crate) fn watch(&self, fd: impl AsFd, token: u64) -> Result<(), Error> {
+        Ok(epoll::add(&self.epoll, fd, EventData::new_u64(token), EventFlags::IN)?)
+    }
+
+    pub(crate) fn own(&mut self, fd: OwnedFd) -> Result<u64, Error> {
+        let token = self.next;
+        self.next += 1;
+        self.watch(&fd, token)?;
+        self.owned.insert(token, fd);
+        Ok(token)
+    }
+
+    pub(crate) fn forget(&mut self, token: u64) {
+        if let Some(fd) = self.owned.remove(&token) {
+            let _ = epoll::delete(&self.epoll, &fd);
+        }
+    }
+
+    pub(crate) fn wait(&mut self) -> Result<Vec<u64>, Error> {
+        self.events.clear();
+        epoll::wait(&self.epoll, rustix::buffer::spare_capacity(&mut self.events), None)?;
+        Ok(self.events.iter().map(|event| event.data.u64()).collect())
+    }
+}

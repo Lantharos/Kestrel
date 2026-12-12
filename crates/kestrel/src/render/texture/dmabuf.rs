@@ -1,0 +1,133 @@
+use std::os::fd::{AsFd, IntoRawFd, OwnedFd};
+
+use ash::vk;
+use ash::vk::TaggedStructure;
+
+use crate::Error;
+use crate::gpu::Gpu;
+use crate::render::texture::{
+    ClientFormat, Layout, Source, Texture, TextureId, Textures, create_view,
+};
+
+pub(crate) struct DmabufPlane {
+    pub(crate) fd: OwnedFd,
+    pub(crate) offset: u32,
+    pub(crate) stride: u32,
+}
+
+pub(crate) struct DmabufParams {
+    pub(crate) size: (u32, u32),
+    pub(crate) fourcc: u32,
+    pub(crate) modifier: u64,
+    pub(crate) planes: Vec<DmabufPlane>,
+}
+
+impl Textures {
+    pub(crate) fn import_dmabuf(&mut self, gpu: &Gpu, params: &DmabufParams) -> Result<TextureId, Error> {
+        let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
+        if !shares_one_buffer(&params.planes)? {
+            return Err("dmabuf planes from separate buffers are not supported".into());
+        }
+        let device = &gpu.device;
+        let layouts: Vec<_> = params
+            .planes
+            .iter()
+            .map(|plane| vk::SubresourceLayout {
+                offset: u64::from(plane.offset),
+                row_pitch: u64::from(plane.stride),
+                ..Default::default()
+            })
+            .collect();
+        let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+            .drm_format_modifier(params.modifier)
+            .plane_layouts(&layouts);
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let image = unsafe {
+            device.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(format.vk)
+                    .extent(vk::Extent3D {
+                        width: params.size.0,
+                        height: params.size.1,
+                        depth: 1,
+                    })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+                    .usage(vk::ImageUsageFlags::SAMPLED)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                    .initial_layout(vk::ImageLayout::PREINITIALIZED)
+                    .push(&mut external)
+                    .push(&mut explicit),
+                None,
+            )?
+        };
+        let memory = match import_memory(gpu, image, &params.planes[0].fd) {
+            Ok(memory) => memory,
+            Err(error) => {
+                unsafe { device.destroy_image(image, None) };
+                return Err(error);
+            }
+        };
+        let view = create_view(gpu, image, format.vk)?;
+        Ok(self.insert(Texture {
+            image,
+            view,
+            memory,
+            size: params.size,
+            format,
+            source: Source::Dmabuf,
+            layout: Layout::Fresh,
+            last_used: 0,
+        }))
+    }
+}
+
+fn import_memory(gpu: &Gpu, image: vk::Image, fd: &OwnedFd) -> Result<vk::DeviceMemory, Error> {
+    let device = &gpu.device;
+    let fd = fd.try_clone()?;
+    let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
+    unsafe {
+        gpu.memory_fd.get_memory_fd_properties(
+            vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
+            std::os::fd::AsRawFd::as_raw_fd(&fd),
+            &mut fd_properties,
+        )?
+    };
+    let mut requirements = unsafe { device.get_image_memory_requirements(image) };
+    requirements.memory_type_bits &= fd_properties.memory_type_bits;
+    let memory_type = gpu.memory_type(requirements, vk::MemoryPropertyFlags::empty())?;
+    let mut import = vk::ImportMemoryFdInfoKHR::default()
+        .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+        .fd(fd.into_raw_fd());
+    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+    let memory = unsafe {
+        device.allocate_memory(
+            &vk::MemoryAllocateInfo::default()
+                .allocation_size(requirements.size)
+                .memory_type_index(memory_type)
+                .push(&mut import)
+                .push(&mut dedicated),
+            None,
+        )?
+    };
+    if let Err(error) = unsafe { device.bind_image_memory(image, memory, 0) } {
+        unsafe { device.free_memory(memory, None) };
+        return Err(error.into());
+    }
+    Ok(memory)
+}
+
+fn shares_one_buffer(planes: &[DmabufPlane]) -> Result<bool, Error> {
+    let first = rustix::fs::fstat(planes[0].fd.as_fd())?;
+    for plane in &planes[1..] {
+        let stat = rustix::fs::fstat(plane.fd.as_fd())?;
+        if (stat.st_dev, stat.st_ino) != (first.st_dev, first.st_ino) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

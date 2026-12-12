@@ -1,0 +1,27 @@
+[package]
+name = "kestrel"
+description = "A Vulkan compositor for Wayland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kestrel-protocols = { workspace = true, features = ["server"] }
+ash.workspace = true
+bytemuck.workspace = true
+drm.workspace = true
+drm-ffi.workspace = true
+rustix.workspace = true
+wayland-backend.workspace = true
+wayland-client.workspace = true
+wayland-server.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+
+[build-dependencies]
+naga.workspace = true
+
+[lints]
+workspace = true

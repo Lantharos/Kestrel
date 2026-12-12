@@ -1,0 +1,63 @@
+use std::sync::Arc;
+
+use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
+
+use crate::gpu::Timeline;
+use crate::rect::Rect;
+use crate::surface::Region;
+
+#[derive(Clone)]
+pub(crate) struct SyncPoint {
+    pub(crate) timeline: Arc<Timeline>,
+    pub(crate) point: u64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ViewportSource {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+}
+
+#[derive(Default)]
+pub(crate) struct Pending {
+    pub(crate) buffer: Option<Option<WlBuffer>>,
+    pub(crate) offset: (i32, i32),
+    pub(crate) damage: Vec<Rect>,
+    pub(crate) buffer_damage: Vec<Rect>,
+    pub(crate) input: Option<Option<Region>>,
+    pub(crate) scale: Option<i32>,
+    pub(crate) callbacks: Vec<WlCallback>,
+    pub(crate) viewport_source: Option<Option<ViewportSource>>,
+    pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
+    pub(crate) acquire: Option<SyncPoint>,
+    pub(crate) release: Option<SyncPoint>,
+}
+
+impl Pending {
+    pub(crate) fn merge(&mut self, newer: Pending) {
+        if newer.buffer.is_some() {
+            self.buffer = newer.buffer;
+            self.acquire = newer.acquire;
+            self.release = newer.release;
+        }
+        self.offset.0 += newer.offset.0;
+        self.offset.1 += newer.offset.1;
+        self.damage.extend(newer.damage);
+        self.buffer_damage.extend(newer.buffer_damage);
+        if newer.input.is_some() {
+            self.input = newer.input;
+        }
+        if newer.scale.is_some() {
+            self.scale = newer.scale;
+        }
+        self.callbacks.extend(newer.callbacks);
+        if newer.viewport_source.is_some() {
+            self.viewport_source = newer.viewport_source;
+        }
+        if newer.viewport_destination.is_some() {
+            self.viewport_destination = newer.viewport_destination;
+        }
+    }
+}
