@@ -30,6 +30,9 @@ impl Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> fo
     ) {
         if let wp_fractional_scale_manager_v1::Request::GetFractionalScale { id, surface } = request
         {
+            let initial = state
+                .output_at(state.seat.position)
+                .map_or(120, |output| output.scale_120());
             let Some(surface) = state.surfaces.get_mut(&surface.id()) else {
                 return;
             };
@@ -41,7 +44,11 @@ impl Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> fo
                 return;
             }
             let scale = data_init.init(id, ());
-            scale.preferred_scale(state.output.scale_120);
+            scale.preferred_scale(if surface.scale_120 == 0 {
+                initial
+            } else {
+                surface.scale_120
+            });
             surface.fractional_scale = Some(scale);
         }
     }

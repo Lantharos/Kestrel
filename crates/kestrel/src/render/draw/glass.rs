@@ -50,7 +50,6 @@ fn bounds(pieces: &[(Rect, Option<Shape>)]) -> Rect {
 impl Draw<'_> {
     pub(super) fn wants_wallpaper(&self, items: &[DrawItem]) -> bool {
         let ready = self
-            .renderer
             .blur
             .as_ref()
             .is_none_or(|blur| blur.wallpaper_ready);
@@ -64,11 +63,10 @@ impl Draw<'_> {
 
     pub(super) fn prepare_wallpaper(&mut self, items: &[DrawItem], clear: [f32; 4]) {
         let blur = self
-            .renderer
             .blur
             .as_ref()
             .expect("glass frames create blur images first");
-        let size = self.renderer.size;
+        let size = self.size;
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
         let (wallpaper, wallpaper_view) = (blur.wallpaper.image, blur.wallpaper.view);
         self.barrier(wallpaper, &RELEASED, &ATTACHMENT);
@@ -88,7 +86,7 @@ impl Draw<'_> {
         self.barrier(wallpaper, &ATTACHMENT, &SAMPLED);
         self.blur_chain(wallpaper_view, size, full, MARIS_LEVELS);
 
-        let blur = self.renderer.blur.as_mut().expect("checked above");
+        let blur = self.blur.as_mut().expect("checked above");
         blur.wallpaper_ready = true;
         let (level, result, extent) = (
             blur.levels[0].image,
@@ -134,7 +132,6 @@ impl Draw<'_> {
         levels: usize,
     ) {
         let blur = self
-            .renderer
             .blur
             .as_ref()
             .expect("glass frames create blur images first");
@@ -191,7 +188,7 @@ impl Draw<'_> {
         pieces: &[(Rect, Option<Shape>)],
         region: Rect,
     ) {
-        let size = self.renderer.size;
+        let size = self.size;
         match glass.material {
             Material::Luca => {
                 let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
@@ -206,7 +203,6 @@ impl Draw<'_> {
                 self.barrier(image, &SAMPLED, &ATTACHMENT);
                 self.begin(view, size, region, None);
                 let blur = self
-                    .renderer
                     .blur
                     .as_ref()
                     .expect("glass frames create blur images first");
@@ -225,7 +221,6 @@ impl Draw<'_> {
             }
             Material::Maris => {
                 let blur = self
-                    .renderer
                     .blur
                     .as_ref()
                     .expect("glass frames create blur images first");

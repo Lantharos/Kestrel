@@ -4,7 +4,6 @@ use ash::vk::TaggedStructure;
 use crate::Error;
 use crate::gpu::Gpu;
 
-const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 const RENDERABLE: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw(
     vk::FormatFeatureFlags::COLOR_ATTACHMENT.as_raw()
@@ -25,12 +24,12 @@ pub(crate) struct OutputFormat {
 }
 
 impl OutputFormat {
-    pub(crate) fn choose(gpu: &Gpu, offered: &[(u32, u64)]) -> Result<Self, Error> {
+    pub(crate) fn choose(gpu: &Gpu, fourcc: u32, offered: &[(u32, u64)]) -> Result<Self, Error> {
         let format = vk::Format::B8G8R8A8_UNORM;
         let supported = renderable_modifiers(gpu, format);
         let mut modifiers: Vec<Modifier> = Vec::new();
-        for &(fourcc, value) in offered {
-            if fourcc != DRM_FORMAT_ARGB8888 || modifiers.iter().any(|known| known.value == value) {
+        for &(offered_fourcc, value) in offered {
+            if offered_fourcc != fourcc || modifiers.iter().any(|known| known.value == value) {
                 continue;
             }
             if let Some(&modifier) = supported.iter().find(|modifier| modifier.value == value) {
@@ -38,10 +37,10 @@ impl OutputFormat {
             }
         }
         if modifiers.is_empty() {
-            return Err("the compositor offers no ARGB8888 layout this GPU can render to".into());
+            return Err("the display offers no layout this GPU can render to".into());
         }
         Ok(Self {
-            fourcc: DRM_FORMAT_ARGB8888,
+            fourcc,
             vk: format,
             modifiers,
         })

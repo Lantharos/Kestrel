@@ -78,7 +78,8 @@ pub(crate) struct Surface {
     pub(crate) subsurface: Option<Subsurface>,
     pub(crate) stack: Vec<ObjectId>,
     pub(crate) pending_stack: Option<Vec<ObjectId>>,
-    pub(crate) entered: bool,
+    pub(crate) outputs: Vec<u32>,
+    pub(crate) scale_120: u32,
     pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
 }
 
@@ -109,7 +110,8 @@ impl Surface {
             subsurface: None,
             stack: vec![id],
             pending_stack: None,
-            entered: false,
+            outputs: Vec::new(),
+            scale_120: 0,
             fractional_scale: None,
         }
     }

@@ -83,10 +83,11 @@ impl State {
     }
 
     pub(crate) fn set_decorated(&mut self, id: &ObjectId, decorated: bool) {
-        let usable = self.windows.usable;
-        let Some(window) = self.windows.window_mut(id) else {
+        let Some(usable) = self.windows.window(id).map(|window| self.window_rects(window).1)
+        else {
             return;
         };
+        let window = self.windows.window_mut(id).expect("checked above");
         if window.decorated == decorated {
             return;
         }

@@ -70,18 +70,18 @@ impl Look {
     }
 }
 
-pub(crate) fn scaled_shape(shape: Shape, scale: f32) -> Shape {
+pub(crate) fn placed_shape(shape: Shape, origin: (f32, f32), scale: f32) -> Shape {
     Shape {
-        area: shape.area.scale(scale),
+        area: shape.area.translate(-origin.0, -origin.1).scale(scale),
         radius: shape.radius * scale,
         outline: shape.outline * scale,
         round: shape.round,
     }
 }
 
-pub(crate) fn scaled_shadow(shadow: ShadowDraw, scale: f32) -> ShadowDraw {
+pub(crate) fn placed_shadow(shadow: ShadowDraw, origin: (f32, f32), scale: f32) -> ShadowDraw {
     ShadowDraw {
-        frame: shadow.frame.scale(scale),
+        frame: shadow.frame.translate(-origin.0, -origin.1).scale(scale),
         radius: shadow.radius * scale,
         blur: shadow.blur * scale,
         offset: shadow.offset * scale,

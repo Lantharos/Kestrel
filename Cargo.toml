@@ -16,14 +16,19 @@ bytemuck = { version = "1.25", features = ["derive"] }
 drm = "0.15"
 drm-ffi = "0.9"
 gvdb = "0.10"
+input = "0.10"
+libseat = "0.2"
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 rustix = { version = "1.1", features = ["event", "fs", "mm", "time"] }
+udev = "0.9"
 wayland-backend = "0.3"
 wayland-client = "0.31"
 wayland-server = "0.31"
 wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
+xcursor = "0.3"
+xkbcommon = "0.9"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

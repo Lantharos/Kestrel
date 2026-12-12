@@ -17,9 +17,45 @@ pub(crate) enum AxisEvent {
 }
 
 impl State {
+    pub(crate) fn pointer_relative(&mut self, time: u32, (dx, dy): (f64, f64)) {
+        let (x, y) = self.seat.position;
+        let wanted = (x + dx, y + dy);
+        if self
+            .outputs
+            .iter()
+            .any(|output| output.rect().contains(wanted.0, wanted.1))
+        {
+            return self.pointer_moved(time, wanted);
+        }
+        let Some(bounds) = self.output_at((x, y)).map(|output| output.rect()) else {
+            return;
+        };
+        let clamp = |value: f64, start: i32, end: i32| {
+            value.clamp(f64::from(start), f64::from(end) - 1.0 / 256.0)
+        };
+        let clamped = (
+            clamp(wanted.0, bounds.x0, bounds.x1),
+            clamp(wanted.1, bounds.y0, bounds.y1),
+        );
+        self.pointer_moved(time, clamped);
+    }
+
+    pub(crate) fn pointer_absolute(&mut self, time: u32, (x, y): (f64, f64)) {
+        let bounds = self.layout_bounds();
+        if bounds.is_empty() {
+            return;
+        }
+        let position = (
+            f64::from(bounds.x0) + x * f64::from(bounds.width()),
+            f64::from(bounds.y0) + y * f64::from(bounds.height()),
+        );
+        self.pointer_moved(time, position);
+    }
+
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
         self.seat.position = position;
         self.seat.moved_at = time;
+        self.cursor_moved = true;
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }

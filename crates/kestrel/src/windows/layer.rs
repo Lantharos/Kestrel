@@ -2,6 +2,7 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::LayerSurface;
 
 pub(crate) const LAYER_BACKGROUND: u32 = 0;
 pub(crate) const LAYER_BOTTOM: u32 = 1;
@@ -88,46 +89,67 @@ impl LayerState {
 
 impl State {
     pub(crate) fn arrange(&mut self) {
-        let output = self.output.rect();
-        let mut usable = output;
+        let fallback = self.outputs.first().map(|output| output.key());
         let mut placements = Vec::with_capacity(self.windows.layers.len());
-        for layer in &self.windows.layers {
-            let state = &layer.current;
-            if !layer.committed || state.exclusive_zone <= 0 {
-                continue;
+        let mut usable_areas = Vec::with_capacity(self.outputs.len());
+        for output in &self.outputs {
+            let key = Some(output.key());
+            let on_output: Vec<&LayerSurface> = self
+                .windows
+                .layers
+                .iter()
+                .filter(|layer| {
+                    layer.committed && !layer.closed && layer.output.or(fallback) == key
+                })
+                .collect();
+            let bounds = output.rect();
+            let mut usable = bounds;
+            for layer in on_output.iter().filter(|layer| layer.current.exclusive_zone > 0) {
+                let state = &layer.current;
+                placements.push((layer.surface.clone(), state.place(usable)));
+                let zone = state.exclusive_zone;
+                let [top, right, bottom, left] = state.margin;
+                match state.exclusive_edge() {
+                    Some(TOP) => usable.y0 += zone + top,
+                    Some(BOTTOM) => usable.y1 -= zone + bottom,
+                    Some(LEFT) => usable.x0 += zone + left,
+                    Some(RIGHT) => usable.x1 -= zone + right,
+                    _ => {}
+                }
             }
-            let rect = state.place(usable);
-            placements.push((layer.surface.clone(), rect));
-            let zone = state.exclusive_zone;
-            let [top, right, bottom, left] = state.margin;
-            match state.exclusive_edge() {
-                Some(TOP) => usable.y0 += zone + top,
-                Some(BOTTOM) => usable.y1 -= zone + bottom,
-                Some(LEFT) => usable.x0 += zone + left,
-                Some(RIGHT) => usable.x1 -= zone + right,
-                _ => {}
+            for layer in on_output.iter().filter(|layer| layer.current.exclusive_zone <= 0) {
+                let state = &layer.current;
+                let area = if state.exclusive_zone < 0 {
+                    bounds
+                } else {
+                    usable
+                };
+                placements.push((layer.surface.clone(), state.place(area)));
             }
-        }
-        for layer in &self.windows.layers {
-            let state = &layer.current;
-            if !layer.committed || state.exclusive_zone > 0 {
-                continue;
-            }
-            let bounds = if state.exclusive_zone < 0 {
-                output
-            } else {
-                usable
-            };
-            placements.push((layer.surface.clone(), state.place(bounds)));
+            usable_areas.push(usable);
         }
         for (surface, rect) in placements {
             self.place_layer(&surface, rect);
         }
-        if usable != self.windows.usable {
-            self.windows.usable = usable;
+        let mut changed = false;
+        for (output, usable) in self.outputs.iter_mut().zip(usable_areas) {
+            changed |= output.usable != usable;
+            output.usable = usable;
+        }
+        if changed {
             self.fit_windows();
         }
         self.damaged = true;
+    }
+
+    pub(crate) fn close_layers_on(&mut self, key: u32) {
+        for layer in &mut self.windows.layers {
+            if layer.output == Some(key) && !layer.closed {
+                layer.closed = true;
+                layer.mapped = false;
+                layer.resource.closed();
+            }
+        }
     }
 
     fn place_layer(&mut self, surface: &ObjectId, rect: Rect) {
@@ -157,7 +179,7 @@ impl State {
         layer.current = layer.pending;
         layer.committed = true;
         let was_mapped = layer.mapped;
-        layer.mapped = has_content && layer.configured_size.is_some();
+        layer.mapped = has_content && layer.configured_size.is_some() && !layer.closed;
         let mapped_changed = was_mapped != layer.mapped;
         if was_mapped && !has_content {
             layer.committed = false;

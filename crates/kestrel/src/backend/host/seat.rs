@@ -4,8 +4,8 @@ use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
 
-use crate::host::events::HostEvent;
-use crate::host::state::HostState;
+use crate::backend::Event as HostEvent;
+use crate::backend::host::state::HostState;
 
 impl Dispatch<wl_seat::WlSeat, ()> for HostState {
     fn event(

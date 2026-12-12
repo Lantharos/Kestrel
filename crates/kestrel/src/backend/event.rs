@@ -1,8 +1,34 @@
 use std::os::fd::OwnedFd;
+use std::time::Duration;
 
-pub(crate) enum HostEvent {
-    Configured,
-    Frame,
+#[derive(Clone)]
+pub(crate) struct OutputInfo {
+    pub(crate) key: u32,
+    pub(crate) name: String,
+    pub(crate) make: String,
+    pub(crate) model: String,
+    pub(crate) physical_mm: (i32, i32),
+    pub(crate) mode: (u32, u32),
+    pub(crate) refresh: u32,
+    pub(crate) scale_120: u32,
+    pub(crate) fourcc: u32,
+    pub(crate) formats: Vec<(u32, u64)>,
+}
+
+pub(crate) enum Event {
+    OutputAdded(OutputInfo),
+    OutputChanged(OutputInfo),
+    OutputRemoved(u32),
+    Frame {
+        output: u32,
+        time: Duration,
+        released: Option<(u32, u64)>,
+    },
+    Vblank {
+        output: u32,
+        time: Duration,
+    },
+    SessionActive(bool),
     Close,
     PointerEnter {
         x: f64,
@@ -10,6 +36,16 @@ pub(crate) enum HostEvent {
     },
     PointerLeave,
     PointerMotion {
+        time: u32,
+        x: f64,
+        y: f64,
+    },
+    PointerRelative {
+        time: u32,
+        dx: f64,
+        dy: f64,
+    },
+    PointerAbsolute {
         time: u32,
         x: f64,
         y: f64,

@@ -91,7 +91,10 @@ impl State {
     }
 
     fn icon_of(&self, id: &ObjectId) -> Rect {
-        let usable = self.windows.usable;
+        let usable = self
+            .windows
+            .window(id)
+            .map_or_else(Rect::default, |window| self.window_rects(window).1);
         let fallback = Rect::new(
             usable.x0 + usable.width() / 2 - ICON_FALLBACK / 2,
             usable.y1 - ICON_FALLBACK,

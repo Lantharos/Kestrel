@@ -57,6 +57,5 @@ impl Draw<'_> {
         let snapshot = self.renderer.textures.get_mut(into);
         snapshot.layout = Layout::Sampled;
         snapshot.last_used = serial;
-        self.output = self.renderer.size;
     }
 }

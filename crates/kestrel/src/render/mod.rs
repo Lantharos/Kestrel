@@ -6,7 +6,10 @@ mod output;
 mod pipeline;
 pub(crate) mod texture;
 
+use std::collections::HashMap;
 use std::os::fd::OwnedFd;
+
+use ash::vk;
 
 pub(crate) use blur::Material;
 pub(crate) use output::NewTarget;
@@ -16,14 +19,14 @@ use crate::Error;
 use crate::gpu::{Gpu, Staging};
 use crate::rect::{Area, Rect};
 use blur::BlurImages;
-use draw::Draw;
+use draw::{Draw, TargetDraw};
 use frame::Frame;
-use output::{DamageHistory, OutputFormat, Target};
+use output::{OutputFormat, View};
 use pipeline::Pipelines;
 use texture::{ClientFormat, DmabufParams, ImportableModifier, PendingCopy, ShmUpload, Textures};
 
-const FRAMES_IN_FLIGHT: usize = 2;
-const MAX_TARGETS: usize = 4;
+const FRAMES_IN_FLIGHT: usize = 3;
+const OUTPUT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
 
 pub(crate) struct DrawItem {
     pub(crate) texture: TextureId,
@@ -91,10 +94,18 @@ pub(crate) struct GlassDraw {
 }
 
 pub(crate) struct Presentation {
+    pub(crate) view: u32,
     pub(crate) target: u32,
     pub(crate) acquire: u64,
     pub(crate) release: u64,
     pub(crate) damage: Vec<Rect>,
+    pub(crate) fence: OwnedFd,
+}
+
+struct Drawn {
+    view: u32,
+    index: usize,
+    damage: Vec<Rect>,
 }
 
 pub(crate) struct Renderer {
@@ -105,29 +116,22 @@ pub(crate) struct Renderer {
     frames: Vec<Frame>,
     staging: Vec<Staging>,
     current: usize,
+    begun: bool,
     copies: Vec<PendingCopy>,
+    drawn: Vec<Drawn>,
     serial: u64,
     completed: u64,
-    format: OutputFormat,
-    targets: Vec<Target>,
+    views: HashMap<u32, View>,
+    next_view: u32,
     next_target: u32,
     new_targets: Vec<NewTarget>,
     retired: Vec<u32>,
-    history: DamageHistory,
-    size: (u32, u32),
-    resized: bool,
-    blur: Option<BlurImages>,
 }
 
 impl Renderer {
-    pub(crate) fn new(
-        main_device: u64,
-        formats: &[(u32, u64)],
-        size: (u32, u32),
-    ) -> Result<Self, Error> {
+    pub(crate) fn new(main_device: u64) -> Result<Self, Error> {
         let gpu = Gpu::new(main_device)?;
-        let format = OutputFormat::choose(&gpu, formats)?;
-        let pipelines = Pipelines::new(&gpu, format.vk)?;
+        let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;
         let frames = (0..FRAMES_IN_FLIGHT)
             .map(|_| Frame::new(&gpu))
             .collect::<Result<_, _>>()?;
@@ -139,18 +143,16 @@ impl Renderer {
             frames,
             staging: (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect(),
             current: 0,
+            begun: false,
             copies: Vec::new(),
+            drawn: Vec::new(),
             serial: 0,
             completed: 0,
-            format,
-            targets: Vec::new(),
+            views: HashMap::new(),
+            next_view: 0,
             next_target: 0,
             new_targets: Vec::new(),
             retired: Vec::new(),
-            history: DamageHistory::default(),
-            size,
-            resized: true,
-            blur: None,
         })
     }
 
@@ -180,21 +182,48 @@ impl Renderer {
         self.textures.collect(&self.gpu, completed);
     }
 
-    pub(crate) fn resize(&mut self, size: (u32, u32)) -> Result<(), Error> {
-        if self.size == size {
+    pub(crate) fn create_view(
+        &mut self,
+        fourcc: u32,
+        formats: &[(u32, u64)],
+        size: (u32, u32),
+    ) -> Result<u32, Error> {
+        let format = OutputFormat::choose(&self.gpu, fourcc, formats)?;
+        let id = self.next_view;
+        self.next_view += 1;
+        self.views.insert(id, View::new(format, size));
+        Ok(id)
+    }
+
+    pub(crate) fn resize_view(&mut self, id: u32, size: (u32, u32)) -> Result<(), Error> {
+        if self.views[&id].size == size {
             return Ok(());
         }
         unsafe { self.gpu.device.device_wait_idle()? };
-        for mut target in self.targets.drain(..) {
-            self.retired.push(target.id);
-            target.destroy(&self.gpu);
-        }
-        if let Some(blur) = self.blur.take() {
-            blur.destroy(&self.gpu);
-        }
-        self.size = size;
-        self.resized = true;
+        let view = self.views.get_mut(&id).expect("outputs keep their view");
+        view.clear(&self.gpu, &mut self.retired);
+        view.size = size;
         Ok(())
+    }
+
+    pub(crate) fn destroy_view(&mut self, id: u32) -> Result<(), Error> {
+        unsafe { self.gpu.device.device_wait_idle()? };
+        if let Some(mut view) = self.views.remove(&id) {
+            view.clear(&self.gpu, &mut self.retired);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn release(&self, target: u32, point: u64) -> Result<(), Error> {
+        let Some(target) = self
+            .views
+            .values()
+            .flat_map(|view| &view.targets)
+            .find(|candidate| candidate.id == target)
+        else {
+            return Ok(());
+        };
+        target.release(&self.gpu, point)
     }
 
     pub(crate) fn take_new_targets(&mut self) -> Vec<NewTarget> {
@@ -218,9 +247,18 @@ impl Renderer {
     }
 
     pub(crate) fn begin(&mut self) -> Result<(), Error> {
+        if self.begun {
+            return Ok(());
+        }
         self.frames[self.current].begin(&self.gpu)?;
         self.staging[self.current].reset();
+        self.serial += 1;
+        self.begun = true;
         Ok(())
+    }
+
+    pub(crate) fn begun(&self) -> bool {
+        self.begun
     }
 
     pub(crate) fn upload(
@@ -243,20 +281,50 @@ impl Renderer {
         size: (u32, u32),
     ) -> Result<TextureId, Error> {
         let texture = self.textures.create_snapshot(&self.gpu, size)?;
-        Draw::new(self).snapshot(items, texture);
+        self.flush_copies();
+        Draw::new(self, size, None).snapshot(items, texture);
         Ok(texture)
+    }
+
+    fn flush_copies(&mut self) {
+        let copies = std::mem::take(&mut self.copies);
+        if !copies.is_empty() {
+            Draw::new(self, (1, 1), None).record_copies(&copies);
+        }
     }
 
     pub(crate) fn render(
         &mut self,
+        id: u32,
         items: &[DrawItem],
         damage: &[Rect],
         clear: [f32; 4],
         wallpaper_changed: bool,
-    ) -> Result<(Option<Presentation>, OwnedFd), Error> {
-        let full = Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
-        self.prepare_blur(items, wallpaper_changed)?;
-        let mut damage: Vec<Rect> = if self.resized {
+    ) -> Result<(), Error> {
+        self.flush_copies();
+        let mut view = self.views.remove(&id).expect("outputs keep their view");
+        let result = self.render_view(id, &mut view, items, damage, clear, wallpaper_changed);
+        self.views.insert(id, view);
+        result
+    }
+
+    fn render_view(
+        &mut self,
+        id: u32,
+        view: &mut View,
+        items: &[DrawItem],
+        damage: &[Rect],
+        clear: [f32; 4],
+        wallpaper_changed: bool,
+    ) -> Result<(), Error> {
+        let full = Rect::new(0, 0, view.size.0 as i32, view.size.1 as i32);
+        if view.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
+            view.blur = Some(BlurImages::new(&self.gpu, view.size, view.format.vk)?);
+        }
+        if wallpaper_changed && let Some(blur) = &mut view.blur {
+            blur.wallpaper_ready = false;
+        }
+        let mut damage: Vec<Rect> = if view.resized {
             vec![full]
         } else {
             damage
@@ -265,92 +333,65 @@ impl Renderer {
                 .filter(|rect| !rect.is_empty())
                 .collect()
         };
-        if !damage.is_empty() {
-            glass::spread_damage(items, &mut damage, wallpaper_changed, full);
+        if damage.is_empty() {
+            return Ok(());
         }
-        self.serial += 1;
-        let copies = std::mem::take(&mut self.copies);
-        let presentation = if damage.is_empty() {
-            Draw::new(self).record_copies(&copies);
-            None
-        } else {
-            let frame_number = self.history.record(
-                damage
-                    .iter()
-                    .fold(Rect::default(), |all, rect| all.union(*rect)),
-            );
-            let index = self.free_target()?;
-            let region = glass::spread_region(
-                items,
-                self.history.since(self.targets[index].rendered, full),
-                full,
-            );
-            Draw::new(self).record(&copies, items, index, region, clear);
-            let target = &mut self.targets[index];
-            target.rendered = Some(frame_number);
-            Some(index)
+        glass::spread_damage(items, &mut damage, wallpaper_changed, full);
+        let frame_number = view.history.record(
+            damage
+                .iter()
+                .fold(Rect::default(), |all, rect| all.union(*rect)),
+        );
+        let index = view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
+        let region = glass::spread_region(
+            items,
+            view.history.since(view.targets[index].rendered, full),
+            full,
+        );
+        let target = &view.targets[index];
+        let output = TargetDraw {
+            image: target.image,
+            view: target.view,
+            fresh: target.rendered.is_none(),
         };
-        let frame = &mut self.frames[self.current];
-        let rendered = frame.submit(&self.gpu, self.serial)?;
-        self.current = (self.current + 1) % FRAMES_IN_FLIGHT;
-        let Some(index) = presentation else {
-            return Ok((None, rendered));
-        };
-        let target = &mut self.targets[index];
-        let acquire = target.point + 1;
-        let release = target.point + 2;
-        target.point = release;
-        self.gpu
-            .render_node
-            .signal_after(target.timeline, acquire, rendered.try_clone()?)?;
-        self.resized = false;
-        Ok((
-            Some(Presentation {
-                target: target.id,
-                acquire,
-                release,
-                damage,
-            }),
-            rendered,
-        ))
-    }
-
-    fn prepare_blur(&mut self, items: &[DrawItem], wallpaper_changed: bool) -> Result<(), Error> {
-        if self.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
-            self.blur = Some(BlurImages::new(&self.gpu, self.size, self.format.vk)?);
-        }
-        if wallpaper_changed && let Some(blur) = &mut self.blur {
-            blur.wallpaper_ready = false;
-        }
+        Draw::new(self, view.size, view.blur.as_mut()).record(items, output, region, clear);
+        view.targets[index].rendered = Some(frame_number);
+        view.resized = false;
+        self.drawn.push(Drawn {
+            view: id,
+            index,
+            damage,
+        });
         Ok(())
     }
 
-    fn free_target(&mut self) -> Result<usize, Error> {
-        let mut newest_free = None;
-        for (index, target) in self.targets.iter().enumerate() {
-            if target.is_free(&self.gpu)?
-                && newest_free
-                    .is_none_or(|best: usize| target.rendered > self.targets[best].rendered)
-            {
-                newest_free = Some(index);
-            }
+    pub(crate) fn submit(&mut self) -> Result<(OwnedFd, Vec<Presentation>), Error> {
+        self.flush_copies();
+        let rendered = self.frames[self.current].submit(&self.gpu, self.serial)?;
+        self.current = (self.current + 1) % FRAMES_IN_FLIGHT;
+        self.begun = false;
+        let mut presentations = Vec::with_capacity(self.drawn.len());
+        for drawn in std::mem::take(&mut self.drawn) {
+            let Some(view) = self.views.get_mut(&drawn.view) else {
+                continue;
+            };
+            let target = &mut view.targets[drawn.index];
+            let acquire = target.point + 1;
+            let release = target.point + 2;
+            target.point = release;
+            self.gpu
+                .render_node
+                .signal_after(target.timeline, acquire, rendered.try_clone()?)?;
+            presentations.push(Presentation {
+                view: drawn.view,
+                target: target.id,
+                acquire,
+                release,
+                damage: drawn.damage,
+                fence: rendered.try_clone()?,
+            });
         }
-        if let Some(index) = newest_free {
-            return Ok(index);
-        }
-        if self.targets.len() < MAX_TARGETS {
-            let (target, shared) =
-                Target::new(&self.gpu, self.next_target, self.size, &self.format)?;
-            self.next_target += 1;
-            self.targets.push(target);
-            self.new_targets.push(shared);
-            return Ok(self.targets.len() - 1);
-        }
-        let oldest = (0..self.targets.len())
-            .min_by_key(|&index| self.targets[index].point)
-            .expect("the pool is full");
-        self.targets[oldest].wait_until_free(&self.gpu)?;
-        Ok(oldest)
+        Ok((rendered, presentations))
     }
 }
 
@@ -365,11 +406,8 @@ impl Drop for Renderer {
             for staging in &mut self.staging {
                 staging.destroy(gpu);
             }
-            for target in &mut self.targets {
-                target.destroy(gpu);
-            }
-            if let Some(blur) = &self.blur {
-                blur.destroy(gpu);
+            for view in self.views.values_mut() {
+                view.clear(gpu, &mut self.retired);
             }
             self.textures.destroy(gpu);
             self.pipelines.destroy(gpu);

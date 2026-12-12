@@ -5,11 +5,11 @@ use rustix::event::epoll::{self, CreateFlags, Event, EventData, EventFlags};
 
 use crate::Error;
 
-pub(crate) const HOST: u64 = 0;
 pub(crate) const LISTENER: u64 = 1;
 pub(crate) const DISPLAY: u64 = 2;
 pub(crate) const SETTINGS: u64 = 3;
-const FIRST_DYNAMIC: u64 = 16;
+pub(crate) const BACKEND: std::ops::Range<u64> = 8..16;
+const FIRST_DYNAMIC: u64 = BACKEND.end;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

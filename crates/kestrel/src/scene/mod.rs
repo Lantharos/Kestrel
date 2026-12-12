@@ -1,6 +1,7 @@
 mod damage;
 mod frame;
 mod look;
+mod outputs;
 
 use std::collections::HashMap;
 

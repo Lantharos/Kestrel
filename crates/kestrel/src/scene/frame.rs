@@ -4,26 +4,92 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
-use crate::host::{Dmabuf, Host};
-use crate::rect::Area;
+use crate::backend::Backend;
+use crate::output::Output;
+use crate::rect::{Area, Rect};
 use crate::render::texture::ShmUpload;
 use crate::render::{DrawItem, GlassDraw, GlassPiece};
-use crate::scene::look::{scaled_shadow, scaled_shape};
+use crate::scene::Element;
+use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
 use crate::surface::{Attached, BufferData};
 
 const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const KEPT_FENCES: usize = 3;
+const MAX_RECTS: usize = 32;
 
 impl State {
-    pub(crate) fn render(&mut self, host: &mut Host) -> Result<(), Error> {
-        if !self.damaged {
+    pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
+        if self.damaged {
+            self.update_scene()?;
+        }
+        let ready: Vec<usize> = (0..self.outputs.len())
+            .filter(|&index| {
+                let output = &self.outputs[index];
+                !output.damage.is_empty() && backend.ready(output.key())
+            })
+            .collect();
+        let uploads: Vec<ObjectId> = self
+            .surfaces
+            .iter()
+            .filter(|(_, surface)| matches!(surface.attached, Some(Attached::Shm(_))))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if ready.is_empty() && uploads.is_empty() && !self.renderer.begun() {
             return Ok(());
         }
+        self.renderer.begin()?;
+        for id in uploads {
+            self.upload(&id)?;
+        }
+        for index in ready {
+            let output = &self.outputs[index];
+            let items = self.items_for(output);
+            let damage: Vec<Rect> = output
+                .damage
+                .iter()
+                .map(|&rect| output.to_physical(rect))
+                .collect();
+            self.renderer.render(
+                output.view,
+                &items,
+                &damage,
+                CLEAR,
+                output.wallpaper_changed,
+            )?;
+            let output = &mut self.outputs[index];
+            output.damage.clear();
+            output.wallpaper_changed = false;
+        }
+        let (fence, presentations) = self.renderer.submit()?;
+        self.track_frame(fence)?;
+        for target in self.renderer.take_new_targets() {
+            if let Some(key) = self.output_of_view(target.view) {
+                backend.add_target(key, target)?;
+            }
+        }
+        for id in self.renderer.take_retired() {
+            backend.remove_target(id);
+        }
+        for presentation in presentations {
+            if let Some(key) = self.output_of_view(presentation.view) {
+                backend.present(key, presentation)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn output_of_view(&self, view: u32) -> Option<u32> {
+        self.outputs
+            .iter()
+            .find(|output| output.view == view)
+            .map(Output::key)
+    }
+
+    fn update_scene(&mut self) -> Result<(), Error> {
         self.damaged = false;
         self.advance_motions();
-        let snapshotting = self.snapshots_pending();
-        if snapshotting {
+        if self.snapshots_pending() {
             self.renderer.begin()?;
             self.take_snapshots()?;
         }
@@ -35,37 +101,46 @@ impl State {
                 elements
                     .iter()
                     .filter(|element| element.glass.is_some())
-                    .map(|element| element.bounds()),
+                    .map(Element::bounds),
             );
         }
         self.scene.elements = elements;
-        self.enter_new_surfaces();
-        let uploads: Vec<ObjectId> = self
-            .surfaces
-            .iter()
-            .filter(|(_, surface)| matches!(surface.attached, Some(Attached::Shm(_))))
-            .map(|(id, _)| id.clone())
-            .collect();
-        if damage.is_empty() && uploads.is_empty() && !snapshotting {
-            return Ok(());
+        self.update_surface_outputs();
+        for output in &mut self.outputs {
+            let bounds = output.rect();
+            output.damage.extend(
+                damage
+                    .iter()
+                    .map(|rect| rect.intersect(bounds))
+                    .filter(|rect| !rect.is_empty()),
+            );
+            output.wallpaper_changed |= wallpaper_changed;
+            if output.damage.len() > MAX_RECTS {
+                let all = output
+                    .damage
+                    .drain(..)
+                    .fold(Rect::default(), |all, rect| all.union(rect));
+                output.damage.push(all);
+            }
         }
-        if !snapshotting {
-            self.renderer.begin()?;
-        }
-        for id in uploads {
-            self.upload(&id)?;
-        }
-        let scale = self.output.scale as f32;
+        Ok(())
+    }
+
+    fn items_for(&self, output: &Output) -> Vec<DrawItem> {
+        let scale = output.scale as f32;
+        let origin = (output.origin.0 as f32, output.origin.1 as f32);
+        let bounds = output.rect();
         let shade = self.scheme.glass_shade();
-        let items: Vec<DrawItem> = self
-            .scene
+        let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
+        self.scene
             .elements
             .iter()
+            .filter(|element| !element.bounds().intersect(bounds).is_empty())
             .map(|element| {
                 let shape = element.look.and_then(|look| look.shape(element.motion));
                 DrawItem {
                     texture: element.texture,
-                    destination: element.shown().scale(scale),
+                    destination: place(element.shown()),
                     source: element.source,
                     opacity: element.motion.opacity,
                     background: element.background,
@@ -74,63 +149,22 @@ impl State {
                         pieces: pieces
                             .iter()
                             .map(|piece| GlassPiece {
-                                rect: element
-                                    .motion
-                                    .apply(Area::of(piece.rect))
-                                    .scale(scale)
-                                    .bounds(),
+                                rect: place(element.motion.apply(Area::of(piece.rect))).bounds(),
                                 radius: piece.radius * scale,
                                 round: piece.round,
                             })
                             .collect(),
                         shade,
                     }),
-                    shape: shape.map(|shape| scaled_shape(shape, scale)),
+                    shape: shape.map(|shape| placed_shape(shape, origin, scale)),
                     shadow: element
                         .look
                         .filter(|_| element.shadow)
                         .and_then(|look| look.shadow(element.motion))
-                        .map(|shadow| scaled_shadow(shadow, scale)),
+                        .map(|shadow| placed_shadow(shadow, origin, scale)),
                 }
             })
-            .collect();
-        let damage: Vec<_> = damage
-            .into_iter()
-            .map(|rect| self.output.damage_to_physical(rect))
-            .collect();
-        let (presentation, fence) =
-            self.renderer
-                .render(&items, &damage, CLEAR, wallpaper_changed)?;
-        self.track_frame(fence)?;
-        for target in self.renderer.take_new_targets() {
-            host.add_buffer(
-                target.id,
-                Dmabuf {
-                    size: target.size,
-                    fourcc: target.fourcc,
-                    modifier: target.modifier,
-                    planes: target
-                        .planes
-                        .iter()
-                        .map(|plane| (plane.offset, plane.stride))
-                        .collect(),
-                    fd: target.memory,
-                },
-                target.timeline,
-            );
-        }
-        for id in self.renderer.take_retired() {
-            host.remove_buffer(id);
-        }
-        if let Some(presentation) = presentation {
-            host.present(
-                presentation.target,
-                presentation.acquire,
-                presentation.release,
-                &presentation.damage,
-            );
-        }
-        Ok(())
+            .collect()
     }
 
     fn upload(&mut self, id: &ObjectId) -> Result<(), Error> {
@@ -178,76 +212,5 @@ impl State {
         self.poller.forget(token);
         self.release_finished();
         true
-    }
-
-    pub(crate) fn send_frame_callbacks(&mut self) {
-        let time = self.now();
-        for element in &self.scene.elements {
-            if let Some(surface) = self.surfaces.get_mut(&element.surface) {
-                for callback in surface.callbacks.drain(..) {
-                    callback.done(time);
-                }
-            }
-        }
-    }
-
-    pub(crate) fn wants_frame(&self) -> bool {
-        self.animating()
-            || self.scene.elements.iter().any(|element| {
-                self.surfaces
-                    .get(&element.surface)
-                    .is_some_and(|surface| !surface.callbacks.is_empty())
-            })
-    }
-
-    fn enter_new_surfaces(&mut self) {
-        let scale = self.output.integer_scale();
-        for element in &self.scene.elements {
-            let Some(surface) = self.surfaces.get_mut(&element.surface) else {
-                continue;
-            };
-            if surface.entered {
-                continue;
-            }
-            surface.entered = true;
-            for output in &self.output.resources {
-                if output.id().same_client_as(&surface.resource.id()) {
-                    surface.resource.enter(output);
-                }
-            }
-            if surface.resource.version() >= 6 {
-                surface.resource.preferred_buffer_scale(scale);
-            }
-        }
-    }
-
-    pub(crate) fn output_changed(
-        &mut self,
-        size: (u32, u32),
-        physical: (u32, u32),
-        scale_120: u32,
-    ) -> Result<(), Error> {
-        let scale_changed = scale_120 != self.output.scale_120;
-        self.output.size = (size.0 as i32, size.1 as i32);
-        self.output.physical = (physical.0 as i32, physical.1 as i32);
-        self.output.scale_120 = scale_120;
-        self.output.scale = f64::from(scale_120) / 120.0;
-        self.renderer.resize(physical)?;
-        self.output.changed();
-        if scale_changed {
-            let scale = self.output.integer_scale();
-            for surface in self.surfaces.values() {
-                if let Some(fractional) = &surface.fractional_scale {
-                    fractional.preferred_scale(scale_120);
-                }
-                if surface.entered && surface.resource.version() >= 6 {
-                    surface.resource.preferred_buffer_scale(scale);
-                }
-            }
-        }
-        self.arrange();
-        self.fit_windows();
-        self.damaged = true;
-        Ok(())
     }
 }

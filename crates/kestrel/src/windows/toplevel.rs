@@ -6,6 +6,7 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::Window;
 
 const CASCADE: i32 = 32;
 
@@ -53,7 +54,7 @@ impl State {
     }
 
     fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
-        let usable = self.windows.usable;
+        let (output, usable) = self.pointer_output_rects();
         let occupied: Vec<(i32, i32)> = self
             .windows
             .stack
@@ -73,7 +74,7 @@ impl State {
         window.mapped = true;
         let bar = window.bar_height();
         window.position = if window.fullscreen {
-            (0, 0)
+            (output.x0, output.y0)
         } else if window.maximized {
             (usable.x0, usable.y0 + bar)
         } else {
@@ -176,10 +177,11 @@ impl State {
     }
 
     pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {
-        let usable = self.windows.usable;
-        let Some(window) = self.windows.window_mut(id) else {
+        let Some(usable) = self.windows.window(id).map(|window| self.window_rects(window).1)
+        else {
             return;
         };
+        let window = self.windows.window_mut(id).expect("checked above");
         if window.maximized == maximized {
             if !window.configured {
                 return;
@@ -219,10 +221,11 @@ impl State {
     }
 
     pub(crate) fn set_fullscreen(&mut self, id: &ObjectId, fullscreen: bool) {
-        let output = self.output.rect();
-        let Some(window) = self.windows.window_mut(id) else {
+        let Some(output) = self.windows.window(id).map(|window| self.window_rects(window).0)
+        else {
             return;
         };
+        let window = self.windows.window_mut(id).expect("checked above");
         if window.fullscreen != fullscreen {
             window.fullscreen = fullscreen;
             if fullscreen {
@@ -236,7 +239,7 @@ impl State {
                 }
                 window.size = (output.width(), output.height());
                 if window.mapped {
-                    window.position = (0, 0);
+                    window.position = (output.x0, output.y0);
                 }
             } else if let Some(restore) = window.restore.take() {
                 window.size = (restore.width(), restore.height());
@@ -253,14 +256,32 @@ impl State {
         }
     }
 
+    pub(crate) fn window_rects(&self, window: &Window) -> (Rect, Rect) {
+        let rect = match window.restore {
+            Some(restore) if window.maximized || window.fullscreen => restore,
+            _ => Rect::new(
+                window.position.0,
+                window.position.1,
+                window.size.0,
+                window.size.1,
+            ),
+        };
+        self.output_rects_for(rect)
+    }
+
     pub(crate) fn fit_windows(&mut self) {
-        let usable = self.windows.usable;
-        let output = self.output.rect();
+        let rects: Vec<(Rect, Rect)> = self
+            .windows
+            .stack
+            .iter()
+            .map(|window| self.window_rects(window))
+            .collect();
         let resized: Vec<ObjectId> = self
             .windows
             .stack
             .iter_mut()
-            .filter_map(|window| {
+            .zip(rects)
+            .filter_map(|(window, (output, usable))| {
                 let bar = window.bar_height();
                 let target = if window.fullscreen {
                     output

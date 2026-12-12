@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::{
     wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_surface,
@@ -12,13 +14,15 @@ use wayland_protocols::wp::fractional_scale::v1::client::{
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
-use crate::host::events::HostEvent;
-use crate::host::feedback::{DmabufFormats, FeedbackBuilder};
+use crate::backend::Event as HostEvent;
+use crate::backend::host::feedback::{DmabufFormats, FeedbackBuilder};
 
 pub(crate) const SCALE_DENOMINATOR: u32 = 120;
+pub(crate) const OUTPUT: u32 = 0;
 
 pub(crate) struct HostState {
     pub(crate) configured: bool,
+    pub(crate) reconfigured: bool,
     pub(crate) size: (u32, u32),
     pending_size: (u32, u32),
     pub(crate) scale: u32,
@@ -39,6 +43,7 @@ impl HostState {
     ) -> Self {
         Self {
             configured: false,
+            reconfigured: false,
             size,
             pending_size: size,
             scale: SCALE_DENOMINATOR,
@@ -94,7 +99,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for HostState {
             surface.ack_configure(serial);
             if !state.configured || state.size != state.pending_size {
                 state.size = state.pending_size;
-                state.events.push(HostEvent::Configured);
+                state.reconfigured = true;
             }
             state.configured = true;
         }
@@ -133,7 +138,7 @@ impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, ()> for HostState {
             && state.scale != scale
         {
             state.scale = scale;
-            state.events.push(HostEvent::Configured);
+            state.reconfigured = true;
         }
     }
 }
@@ -147,8 +152,12 @@ impl Dispatch<wl_callback::WlCallback, ()> for HostState {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_callback::Event::Done { .. } = event {
-            state.events.push(HostEvent::Frame);
+        if let wl_callback::Event::Done { callback_data } = event {
+            state.events.push(HostEvent::Frame {
+                output: OUTPUT,
+                time: Duration::from_millis(callback_data.into()),
+                released: None,
+            });
         }
     }
 }

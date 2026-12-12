@@ -1,10 +1,9 @@
 mod buffers;
-mod events;
 mod feedback;
 mod seat;
 mod state;
 
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd};
 
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
@@ -21,13 +20,14 @@ use wayland_protocols::wp::linux_drm_syncobj::v1::client::wp_linux_drm_syncobj_m
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
-pub(crate) use buffers::Dmabuf;
-pub(crate) use events::HostEvent;
-
 use crate::Error;
-use crate::rect::Rect;
-use buffers::Buffers;
-use state::{HostState, SCALE_DENOMINATOR};
+use crate::backend::{Event, OutputInfo};
+use crate::render::{NewTarget, Presentation};
+use buffers::{Buffers, Dmabuf};
+use state::{HostState, OUTPUT, SCALE_DENOMINATOR};
+
+const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+const REFRESH_MILLIHERTZ: u32 = 60_000;
 
 pub(crate) struct Host {
     connection: Connection,
@@ -80,8 +80,9 @@ impl Host {
         }
         let formats = state.formats.take().expect("the loop waited for formats");
         state.events.clear();
+        state.reconfigured = false;
 
-        Ok(Self {
+        let mut host = Self {
             connection,
             queue,
             state,
@@ -95,7 +96,25 @@ impl Host {
             _fractional_scale: fractional_scale,
             _toplevel: toplevel,
             _xdg_surface: xdg_surface,
-        })
+        };
+        let info = host.output_info();
+        host.state.events.push(Event::OutputAdded(info));
+        Ok(host)
+    }
+
+    fn output_info(&self) -> OutputInfo {
+        OutputInfo {
+            key: OUTPUT,
+            name: "KESTREL-1".into(),
+            make: "Lantharos".into(),
+            model: "Kestrel".into(),
+            physical_mm: (0, 0),
+            mode: self.physical_size(),
+            refresh: REFRESH_MILLIHERTZ,
+            scale_120: self.state.scale,
+            fourcc: DRM_FORMAT_ARGB8888,
+            formats: self.preferred_formats.clone(),
+        }
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
@@ -106,19 +125,7 @@ impl Host {
         self.main_device
     }
 
-    pub(crate) fn preferred_formats(&self) -> &[(u32, u64)] {
-        &self.preferred_formats
-    }
-
-    pub(crate) fn logical_size(&self) -> (u32, u32) {
-        self.state.size
-    }
-
-    pub(crate) fn scale_120(&self) -> u32 {
-        self.state.scale
-    }
-
-    pub(crate) fn physical_size(&self) -> (u32, u32) {
+    fn physical_size(&self) -> (u32, u32) {
         let (width, height) = self.state.size;
         let scaled = |length: u32| {
             ((length * self.state.scale + SCALE_DENOMINATOR / 2) / SCALE_DENOMINATOR).max(1)
@@ -126,11 +133,11 @@ impl Host {
         (scaled(width), scaled(height))
     }
 
-    pub(crate) fn frame_pending(&self) -> bool {
-        self.frame_pending
+    pub(crate) fn ready(&self) -> bool {
+        !self.frame_pending
     }
 
-    pub(crate) fn dispatch(&mut self) -> Result<Vec<HostEvent>, Error> {
+    pub(crate) fn dispatch(&mut self) -> Result<Vec<Event>, Error> {
         if let Some(guard) = self.queue.prepare_read() {
             match guard.read() {
                 Ok(_) => {}
@@ -139,8 +146,15 @@ impl Host {
             }
         }
         self.queue.dispatch_pending(&mut self.state)?;
+        if std::mem::take(&mut self.state.reconfigured) {
+            let info = self.output_info();
+            self.state.events.push(Event::OutputChanged(info));
+        }
         let events = std::mem::take(&mut self.state.events);
-        if events.iter().any(|event| matches!(event, HostEvent::Frame)) {
+        if events
+            .iter()
+            .any(|event| matches!(event, Event::Frame { .. }))
+        {
             self.frame_pending = false;
         }
         Ok(events)
@@ -171,18 +185,37 @@ impl Host {
         }
     }
 
-    pub(crate) fn add_buffer(&mut self, id: u32, image: Dmabuf, timeline: OwnedFd) {
-        self.buffers.add(id, image, timeline, &self.queue.handle());
+    pub(crate) fn add_target(&mut self, target: NewTarget) {
+        let image = Dmabuf {
+            size: target.size,
+            fourcc: target.fourcc,
+            modifier: target.modifier,
+            planes: target
+                .planes
+                .iter()
+                .map(|plane| (plane.offset, plane.stride))
+                .collect(),
+            fd: target.memory,
+        };
+        self.buffers
+            .add(target.id, image, target.timeline, &self.queue.handle());
     }
 
-    pub(crate) fn remove_buffer(&mut self, id: u32) {
+    pub(crate) fn remove_target(&mut self, id: u32) {
         self.buffers.remove(id);
     }
 
-    pub(crate) fn present(&mut self, buffer: u32, acquire: u64, release: u64, damage: &[Rect]) {
-        self.surface
-            .attach(Some(self.buffers.attach(buffer, acquire, release)), 0, 0);
-        for rect in damage {
+    pub(crate) fn present(&mut self, presentation: Presentation) {
+        self.surface.attach(
+            Some(self.buffers.attach(
+                presentation.target,
+                presentation.acquire,
+                presentation.release,
+            )),
+            0,
+            0,
+        );
+        for rect in &presentation.damage {
             self.surface
                 .damage_buffer(rect.x0, rect.y0, rect.width(), rect.height());
         }

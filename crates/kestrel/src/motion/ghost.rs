@@ -96,7 +96,7 @@ impl State {
     }
 
     pub(crate) fn take_snapshots(&mut self) -> Result<(), Error> {
-        let scale = self.output.scale as f32;
+        let scale = self.largest_scale() as f32;
         for ghost in &mut self.motions.ghosts {
             if ghost.pending.is_empty() {
                 continue;

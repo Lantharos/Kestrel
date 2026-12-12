@@ -11,7 +11,7 @@ use wayland_protocols::wp::linux_drm_syncobj::v1::client::{
     wp_linux_drm_syncobj_timeline_v1,
 };
 
-use crate::host::state::HostState as State;
+use crate::backend::host::state::HostState as State;
 
 pub(crate) struct Dmabuf {
     pub(crate) size: (u32, u32),

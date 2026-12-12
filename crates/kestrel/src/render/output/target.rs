@@ -23,6 +23,7 @@ pub(crate) struct TargetPlane {
 
 pub(crate) struct NewTarget {
     pub(crate) id: u32,
+    pub(crate) view: u32,
     pub(crate) size: (u32, u32),
     pub(crate) fourcc: u32,
     pub(crate) modifier: u64,
@@ -45,6 +46,7 @@ impl Target {
     pub(crate) fn new(
         gpu: &Gpu,
         id: u32,
+        view_id: u32,
         size: (u32, u32),
         format: &OutputFormat,
     ) -> Result<(Self, NewTarget), Error> {
@@ -156,6 +158,7 @@ impl Target {
         };
         let shared = NewTarget {
             id,
+            view: view_id,
             size,
             fourcc: format.fourcc,
             modifier,
@@ -168,6 +171,10 @@ impl Target {
 
     pub(crate) fn is_free(&self, gpu: &Gpu) -> Result<bool, Error> {
         gpu.render_node.reached(self.timeline, self.point)
+    }
+
+    pub(crate) fn release(&self, gpu: &Gpu, point: u64) -> Result<(), Error> {
+        gpu.render_node.signal(self.timeline, point)
     }
 
     pub(crate) fn wait_until_free(&self, gpu: &Gpu) -> Result<(), Error> {

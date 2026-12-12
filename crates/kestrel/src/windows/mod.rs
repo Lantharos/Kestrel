@@ -96,6 +96,8 @@ impl Popup {
 pub(crate) struct LayerSurface {
     pub(crate) surface: ObjectId,
     pub(crate) resource: ZwlrLayerSurfaceV1,
+    pub(crate) output: Option<u32>,
+    pub(crate) closed: bool,
     pub(crate) pending: LayerState,
     pub(crate) current: LayerState,
     pub(crate) rect: Rect,
@@ -109,7 +111,6 @@ pub(crate) struct Windows {
     pub(crate) stack: Vec<Window>,
     pub(crate) popups: Vec<Popup>,
     pub(crate) layers: Vec<LayerSurface>,
-    pub(crate) usable: Rect,
     pub(crate) focused: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
 }

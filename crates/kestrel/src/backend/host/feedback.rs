@@ -5,7 +5,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1, zwp_linux_dmabuf_v1,
 };
 
-use crate::host::state::HostState as State;
+use crate::backend::host::state::HostState as State;
 
 const TABLE_ENTRY_BYTES: usize = 16;
 

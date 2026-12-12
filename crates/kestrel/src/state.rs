@@ -20,7 +20,7 @@ use crate::surface::Surface;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
 
-pub(crate) enum HostRequest {
+pub(crate) enum CursorRequest {
     CursorShape(u32),
     HideCursor,
 }
@@ -51,9 +51,10 @@ pub(crate) struct State {
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
     pub(crate) seat: Seat,
-    pub(crate) output: Output,
+    pub(crate) outputs: Vec<Output>,
     pub(crate) scene: Scene,
-    pub(crate) host_requests: Vec<HostRequest>,
+    pub(crate) cursor_requests: Vec<CursorRequest>,
+    pub(crate) cursor_moved: bool,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
@@ -66,7 +67,6 @@ impl State {
         display: DisplayHandle,
         renderer: Renderer,
         poller: Poller,
-        output: Output,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         let settings = Settings::new()?;
@@ -93,9 +93,10 @@ impl State {
             damaged: true,
             windows: Windows::default(),
             seat: Seat::default(),
-            output,
+            outputs: Vec::new(),
             scene: Scene::default(),
-            host_requests: Vec::new(),
+            cursor_requests: Vec::new(),
+            cursor_moved: true,
             running: true,
             scheme: settings.scheme(),
             settings,
@@ -109,6 +110,15 @@ impl State {
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;
+            self.damaged = true;
+        }
+    }
+
+    pub(crate) fn session_active(&mut self, active: bool) {
+        if active {
+            for output in &mut self.outputs {
+                output.damage_all();
+            }
             self.damaged = true;
         }
     }

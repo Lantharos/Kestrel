@@ -6,8 +6,6 @@ use crate::rect::Rect;
 use crate::scene::Element;
 use crate::state::State;
 
-const MAX_RECTS: usize = 32;
-
 impl State {
     pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
         let previous: HashMap<&ObjectId, &Element> = self
@@ -80,12 +78,6 @@ impl State {
         }
         for surface in self.surfaces.values_mut() {
             surface.damage.clear();
-        }
-        if damage.len() > MAX_RECTS {
-            let all = damage
-                .iter()
-                .fold(Rect::default(), |all, rect| all.union(*rect));
-            damage = vec![all];
         }
         (damage, wallpaper_changed)
     }

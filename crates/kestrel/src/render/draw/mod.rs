@@ -8,6 +8,7 @@ use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::pipeline::SurfaceDraw;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
+use crate::render::blur::BlurImages;
 use crate::render::{DrawItem, Renderer, Shape};
 
 pub(super) struct Access {
@@ -35,6 +36,14 @@ pub(crate) struct Draw<'a> {
     renderer: &'a mut Renderer,
     cmd: vk::CommandBuffer,
     output: (u32, u32),
+    size: (u32, u32),
+    blur: Option<&'a mut BlurImages>,
+}
+
+pub(crate) struct TargetDraw {
+    pub(crate) image: vk::Image,
+    pub(crate) view: vk::ImageView,
+    pub(crate) fresh: bool,
 }
 
 pub(super) const SAMPLED: Access = access(
@@ -55,13 +64,18 @@ pub(super) const ATTACHMENT: Access = access(
 );
 
 impl<'a> Draw<'a> {
-    pub(crate) fn new(renderer: &'a mut Renderer) -> Self {
+    pub(crate) fn new(
+        renderer: &'a mut Renderer,
+        size: (u32, u32),
+        blur: Option<&'a mut BlurImages>,
+    ) -> Self {
         let cmd = renderer.frames[renderer.current].cmd;
-        let output = renderer.size;
         Self {
             renderer,
             cmd,
-            output,
+            output: size,
+            size,
+            blur,
         }
     }
 
@@ -112,13 +126,11 @@ impl<'a> Draw<'a> {
 
     pub(crate) fn record(
         &mut self,
-        copies: &[PendingCopy],
         items: &[DrawItem],
-        target: usize,
+        target: TargetDraw,
         region: Rect,
         clear: [f32; 4],
     ) {
-        self.record_copies(copies);
         let wallpaper = self.wants_wallpaper(items);
         let sampled: Vec<&DrawItem> = items
             .iter()
@@ -155,9 +167,8 @@ impl<'a> Draw<'a> {
             vk::AccessFlags2::NONE,
             vk::QUEUE_FAMILY_FOREIGN_EXT,
         );
-        let output = &self.renderer.targets[target];
-        let (image, view) = (output.image, output.view);
-        if output.rendered.is_some() {
+        let (image, view) = (target.image, target.view);
+        if !target.fresh {
             self.barrier(image, &shared, &attachment(family));
         } else {
             let fresh = access(
@@ -192,7 +203,7 @@ impl<'a> Draw<'a> {
         region: Rect,
         clear: [f32; 4],
     ) {
-        let size = self.renderer.size;
+        let size = self.size;
         self.begin(view, size, region, Some(clear));
         for item in items {
             if let Some(shadow) = item.shadow {

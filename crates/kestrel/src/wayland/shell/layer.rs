@@ -34,7 +34,11 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let zwlr_layer_shell_v1::Request::GetLayerSurface {
-            id, surface, layer, ..
+            id,
+            surface,
+            output,
+            layer,
+            ..
         } = request
         else {
             return;
@@ -55,6 +59,9 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             return;
         }
         wl_surface.role = Role::Layer;
+        let output = output
+            .and_then(|output| output.data::<u32>().copied())
+            .or_else(|| state.output_at(state.seat.position).map(|output| output.key()));
         let resource = data_init.init(id, surface.id());
         let pending = LayerState {
             layer,
@@ -63,6 +70,8 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
         state.windows.layers.push(LayerSurface {
             surface: surface.id(),
             resource,
+            output,
+            closed: false,
             pending,
             current: pending,
             rect: Rect::default(),

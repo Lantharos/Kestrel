@@ -153,7 +153,7 @@ impl State {
         let parent = popup.parent.as_ref()?;
         let origin = self.windows.geometry_origin(parent)?;
         let bounds = self
-            .output
+            .output_at((f64::from(origin.0), f64::from(origin.1)))?
             .rect()
             .inset(SCREEN_MARGIN)
             .translate(-origin.0, -origin.1);

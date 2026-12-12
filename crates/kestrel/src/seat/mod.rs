@@ -12,7 +12,7 @@ use wayland_server::protocol::{
     wl_pointer::WlPointer,
 };
 
-use crate::state::{HostRequest, State};
+use crate::state::{CursorRequest, State};
 use crate::windows::Edge;
 
 pub(crate) const DEFAULT_SHAPE: u32 = 1;
@@ -91,10 +91,10 @@ impl Seat {
 }
 
 impl State {
-    pub(crate) fn seat_cursor_request(&self) -> HostRequest {
+    pub(crate) fn seat_cursor_request(&self) -> CursorRequest {
         match &self.seat.cursor {
-            Cursor::Shape(shape) => HostRequest::CursorShape(*shape),
-            Cursor::Surface { .. } | Cursor::Hidden => HostRequest::HideCursor,
+            Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
+            Cursor::Surface { .. } | Cursor::Hidden => CursorRequest::HideCursor,
         }
     }
 
@@ -103,9 +103,9 @@ impl State {
             return;
         }
         let was_surface = matches!(self.seat.cursor, Cursor::Surface { .. });
-        self.host_requests.push(match &cursor {
-            Cursor::Shape(shape) => HostRequest::CursorShape(*shape),
-            Cursor::Surface { .. } | Cursor::Hidden => HostRequest::HideCursor,
+        self.cursor_requests.push(match &cursor {
+            Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
+            Cursor::Surface { .. } | Cursor::Hidden => CursorRequest::HideCursor,
         });
         if was_surface || matches!(cursor, Cursor::Surface { .. }) {
             self.damaged = true;
