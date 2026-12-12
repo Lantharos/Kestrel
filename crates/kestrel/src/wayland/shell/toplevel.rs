@@ -65,6 +65,7 @@ impl State {
                     ..Listing::default()
                 },
                 decorated: false,
+                always_on_top: false,
                 bar: None,
             },
         );

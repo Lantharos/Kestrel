@@ -94,6 +94,19 @@ impl Dispatch<KestrelDecorationV1, Option<ObjectId>> for State {
         let Some(id) = window else {
             return;
         };
+        if let kestrel_decoration_v1::Request::GetPopup { popup } = request {
+            let bar = state
+                .windows
+                .window(id)
+                .and_then(|window| window.bar.as_ref())
+                .map(|bar| bar.surface.clone());
+            if let (Some(bar), Some(child)) = (bar, popup.data::<ObjectId>())
+                && let Some(popup) = state.windows.popup_mut(child)
+            {
+                popup.parent = Some(bar);
+            }
+            return;
+        }
         let Some(window) = state.windows.window(id).filter(|window| window.mapped) else {
             return;
         };

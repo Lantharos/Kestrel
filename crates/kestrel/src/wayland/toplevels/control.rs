@@ -36,6 +36,14 @@ impl State {
                 kestrel_toplevel_control_v1::State::Decorated,
                 window.decorated,
             );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Maximized,
+                window.maximized,
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::AlwaysOnTop,
+                window.always_on_top,
+            );
         }
         flags
     }
@@ -124,6 +132,9 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
         match request {
             kestrel_toplevel_control_v1::Request::Activate => state.activate_window(surface),
             kestrel_toplevel_control_v1::Request::Minimize => state.minimize_window(surface),
+            kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {
+                state.set_always_on_top(surface, on != 0);
+            }
             kestrel_toplevel_control_v1::Request::Close => {
                 if let Some(window) = state.windows.window(surface) {
                     window.toplevel.close();

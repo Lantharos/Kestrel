@@ -63,6 +63,8 @@
       <entry name="minimized" value="2" summary="the window is hidden"/>
       <entry name="decorated" value="4"
              summary="the window wants a title bar from kestrel_decoration_v1"/>
+      <entry name="maximized" value="8" summary="the window fills the usable area"/>
+      <entry name="always_on_top" value="16" summary="the window stays above other windows"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -81,6 +83,14 @@
 
     <request name="close">
       <description summary="ask the window's client to close it"/>
+    </request>
+
+    <request name="set_always_on_top">
+      <description summary="keep the window above other windows, or stop">
+        A window kept on top stays above windows that aren't, even when they
+        are raised. Maximized and fullscreen windows can't be kept on top.
+      </description>
+      <arg name="on" type="uint" summary="1 to keep the window on top, 0 to stop"/>
     </request>
 
     <request name="set_rectangle">

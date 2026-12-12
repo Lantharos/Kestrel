@@ -98,6 +98,15 @@
       <description summary="ask the window's client to close it"/>
     </request>
 
+    <request name="get_popup">
+      <description summary="open a popup from the title bar">
+        Makes the title bar the parent of an xdg_popup created with no
+        parent, such as a window menu. The popup is placed relative to the
+        title bar surface.
+      </description>
+      <arg name="popup" type="object" interface="xdg_popup"/>
+    </request>
+
     <event name="configure">
       <description summary="the size and state of the title bar">
         Sent when the object is created and whenever the window's width or

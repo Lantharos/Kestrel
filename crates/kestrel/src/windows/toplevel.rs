@@ -188,6 +188,7 @@ impl State {
             return;
         }
         window.maximized = maximized;
+        window.always_on_top &= !maximized;
         if maximized {
             window.restore = Some(Rect::new(
                 window.position.0,
@@ -207,6 +208,7 @@ impl State {
             window.size = (0, 0);
         }
         self.damaged = true;
+        self.window_state_changed(id);
         if self
             .windows
             .window(id)

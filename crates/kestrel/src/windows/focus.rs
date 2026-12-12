@@ -3,11 +3,31 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP};
+use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
 
 const ICON_FALLBACK: i32 = 48;
 
+impl Windows {
+    fn restack(&mut self) {
+        self.stack.sort_by_key(|window| window.always_on_top);
+    }
+}
+
 impl State {
+    pub(crate) fn set_always_on_top(&mut self, id: &ObjectId, on: bool) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let on = on && !window.maximized && !window.fullscreen;
+        if window.always_on_top == on {
+            return;
+        }
+        window.always_on_top = on;
+        self.windows.restack();
+        self.window_state_changed(id);
+        self.damaged = true;
+    }
+
     pub(crate) fn focus(&mut self, window: Option<ObjectId>) {
         if let Some(id) = &window
             && let Some(index) = self
@@ -18,6 +38,7 @@ impl State {
         {
             let raised = self.windows.stack.remove(index);
             self.windows.stack.push(raised);
+            self.windows.restack();
             self.damaged = true;
         }
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());

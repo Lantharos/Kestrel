@@ -46,6 +46,7 @@ pub(crate) struct Window {
     pub(crate) icon: Option<(ObjectId, Rect)>,
     pub(crate) listing: Listing,
     pub(crate) decorated: bool,
+    pub(crate) always_on_top: bool,
     pub(crate) bar: Option<Bar>,
 }
 
