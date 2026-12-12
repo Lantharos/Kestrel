@@ -19,12 +19,28 @@ pub(crate) enum AxisEvent {
 impl State {
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
         self.seat.position = position;
+        self.seat.moved_at = time;
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
         if self.update_grab() {
             return;
         }
+        self.send_pointer_position();
+    }
+
+    pub(crate) fn surfaces_moved_under_pointer(&mut self) {
+        self.send_pointer_position();
+        if let Some(focus) = self.seat.pointer_focus.clone() {
+            for pointer in self.seat.pointers_for(&focus) {
+                if pointer.version() >= 5 {
+                    pointer.frame();
+                }
+            }
+        }
+    }
+
+    fn send_pointer_position(&mut self) {
         if self.seat.buttons == 0 {
             self.refocus_pointer();
         }
@@ -35,7 +51,7 @@ impl State {
             return;
         };
         for pointer in self.seat.pointers_for(&focus) {
-            pointer.motion(time, x, y);
+            pointer.motion(self.seat.moved_at, x, y);
         }
     }
 

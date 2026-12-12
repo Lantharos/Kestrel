@@ -59,6 +59,15 @@ impl Rect {
         }
     }
 
+    pub(crate) fn inset(self, by: i32) -> Self {
+        Self {
+            x0: self.x0 + by,
+            y0: self.y0 + by,
+            x1: self.x1 - by,
+            y1: self.y1 - by,
+        }
+    }
+
     pub(crate) fn translate(self, dx: i32, dy: i32) -> Self {
         Self {
             x0: self.x0 + dx,

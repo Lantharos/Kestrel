@@ -56,11 +56,33 @@ pub(crate) struct Popup {
     pub(crate) parent: Option<ObjectId>,
     pub(crate) positioner: Positioner,
     pub(crate) placement: Rect,
+    pub(crate) pending_placements: Vec<(u32, Rect)>,
+    pub(crate) acked: Option<u32>,
     pub(crate) geometry: Option<Rect>,
     pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
+}
+
+impl Popup {
+    pub(crate) fn apply_acked_placement(&mut self) -> bool {
+        let Some(acked) = self.acked.take() else {
+            return false;
+        };
+        let Some(index) = self
+            .pending_placements
+            .iter()
+            .rposition(|&(serial, _)| serial == acked)
+        else {
+            return false;
+        };
+        let placement = self.pending_placements[index].1;
+        self.pending_placements.drain(..=index);
+        let moved = self.placement != placement;
+        self.placement = placement;
+        moved
+    }
 }
 
 pub(crate) struct LayerSurface {

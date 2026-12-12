@@ -5,6 +5,7 @@ use wayland_server::backend::ObjectId;
 use crate::rect::Rect;
 use crate::state::State;
 
+const SCREEN_MARGIN: i32 = 8;
 const SLIDE_X: u32 = 1;
 const SLIDE_Y: u32 = 2;
 const FLIP_X: u32 = 4;
@@ -151,7 +152,11 @@ impl State {
         let popup = self.windows.popup(id)?;
         let parent = popup.parent.as_ref()?;
         let origin = self.windows.geometry_origin(parent)?;
-        let bounds = self.output.rect().translate(-origin.0, -origin.1);
+        let bounds = self
+            .output
+            .rect()
+            .inset(SCREEN_MARGIN)
+            .translate(-origin.0, -origin.1);
         Some(popup.positioner.place(bounds))
     }
 
@@ -163,7 +168,7 @@ impl State {
         let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
-        popup.placement = placement;
+        popup.pending_placements.push((serial, placement));
         if let Some(token) = token {
             popup.popup.repositioned(token);
         }
@@ -207,6 +212,7 @@ impl State {
         if let Some(geometry) = popup.pending_geometry.take() {
             popup.geometry = Some(geometry);
         }
+        let moved = popup.apply_acked_placement();
         if has_content && !popup.mapped && parent_mapped {
             popup.mapped = true;
             if popup.grabbed {
@@ -214,6 +220,9 @@ impl State {
             }
         } else if !has_content && popup.mapped {
             self.dismiss_popup(id);
+        }
+        if moved {
+            self.surfaces_moved_under_pointer();
         }
         self.damaged = true;
     }
