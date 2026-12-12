@@ -108,9 +108,19 @@ impl State {
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if pressed {
             self.seat.buttons += 1;
-            self.click_focus();
+            if self.click_focus() {
+                self.seat.swallowed.push(button);
+                return;
+            }
         } else {
             self.seat.buttons = self.seat.buttons.saturating_sub(1);
+            if let Some(index) = self.seat.swallowed.iter().position(|&held| held == button) {
+                self.seat.swallowed.swap_remove(index);
+                if self.seat.buttons == 0 {
+                    self.refocus_pointer();
+                }
+                return;
+            }
             if self.end_grab() {
                 self.refocus_pointer();
                 return;
@@ -132,10 +142,9 @@ impl State {
         }
     }
 
-    fn click_focus(&mut self) {
+    fn click_focus(&mut self) -> bool {
         let Some(focus) = self.seat.pointer_focus.clone() else {
-            self.dismiss_grabbed_popups();
-            return;
+            return self.dismiss_grabbed_popups();
         };
         let root = self.windows.root_of(&self.root_surface(&focus));
         let grabbing_client = self
@@ -144,12 +153,10 @@ impl State {
             .iter()
             .find(|popup| popup.grabbed && popup.mapped)
             .map(|popup| popup.surface.clone());
-        if let Some(popup) = grabbing_client
-            && (!popup.same_client_as(&focus)
-                || self.windows.popup(&self.root_surface(&focus)).is_none())
-        {
-            self.dismiss_grabbed_popups();
-        }
+        let dismissed = grabbing_client.is_some_and(|popup| {
+            !popup.same_client_as(&focus)
+                || self.windows.popup(&self.root_surface(&focus)).is_none()
+        }) && self.dismiss_grabbed_popups();
         if self.windows.window(&root).is_some() {
             if self.windows.focused.as_ref() != Some(&root)
                 || self.windows.stack.last().map(|window| &window.surface) != Some(&root)
@@ -164,6 +171,7 @@ impl State {
         {
             self.set_keyboard_focus(Some(root));
         }
+        dismissed
     }
 
     pub(crate) fn root_surface(&self, surface: &ObjectId) -> ObjectId {

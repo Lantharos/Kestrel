@@ -219,7 +219,7 @@ impl State {
                 self.refocus();
             }
         } else if !has_content && popup.mapped {
-            self.dismiss_popup(id);
+            self.unmap_popup(id);
         }
         if moved {
             self.surfaces_moved_under_pointer();
@@ -231,9 +231,21 @@ impl State {
         self.dismiss_popups_above(id);
         if let Some(popup) = self.windows.popup_mut(id)
             && popup.mapped
+            && !popup.dismissed
         {
-            popup.mapped = false;
+            popup.dismissed = true;
+            popup.grabbed = false;
             popup.popup.popup_done();
+        }
+        self.refocus();
+        self.damaged = true;
+    }
+
+    fn unmap_popup(&mut self, id: &ObjectId) {
+        self.dismiss_popups_above(id);
+        if let Some(popup) = self.windows.popup_mut(id) {
+            popup.mapped = false;
+            popup.grabbed = false;
         }
         self.refocus();
         self.damaged = true;
@@ -244,7 +256,7 @@ impl State {
             .windows
             .popups
             .iter()
-            .filter(|popup| popup.parent.as_ref() == Some(id) && popup.mapped)
+            .filter(|popup| popup.parent.as_ref() == Some(id) && popup.mapped && !popup.dismissed)
             .map(|popup| popup.surface.clone())
             .collect();
         for child in children {
@@ -252,7 +264,7 @@ impl State {
         }
     }
 
-    pub(crate) fn dismiss_grabbed_popups(&mut self) {
+    pub(crate) fn dismiss_grabbed_popups(&mut self) -> bool {
         let grabbed: Vec<ObjectId> = self
             .windows
             .popups
@@ -260,8 +272,9 @@ impl State {
             .filter(|popup| popup.grabbed && popup.mapped)
             .map(|popup| popup.surface.clone())
             .collect();
-        for id in grabbed.into_iter().rev() {
-            self.dismiss_popup(&id);
+        for id in grabbed.iter().rev() {
+            self.dismiss_popup(id);
         }
+        !grabbed.is_empty()
     }
 }

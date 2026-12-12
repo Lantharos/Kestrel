@@ -63,6 +63,7 @@ pub(crate) struct Popup {
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
+    pub(crate) dismissed: bool,
 }
 
 impl Popup {
@@ -184,12 +185,10 @@ impl Windows {
         current
     }
 
-    pub(crate) fn popups_of(&self, root: &ObjectId) -> Vec<ObjectId> {
+    pub(crate) fn popups_of<'a>(&'a self, root: &'a ObjectId) -> impl Iterator<Item = &'a Popup> {
         self.popups
             .iter()
-            .filter(|popup| popup.mapped && self.root_of(&popup.surface) == *root)
-            .map(|popup| popup.surface.clone())
-            .collect()
+            .filter(move |popup| popup.mapped && self.root_of(&popup.surface) == *root)
     }
 }
 

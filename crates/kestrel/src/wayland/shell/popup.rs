@@ -51,6 +51,7 @@ impl State {
             configured: false,
             mapped: false,
             grabbed: false,
+            dismissed: false,
         });
     }
 }

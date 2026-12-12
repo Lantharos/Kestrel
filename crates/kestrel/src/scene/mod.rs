@@ -104,8 +104,18 @@ impl State {
         for root in layers(LAYER_BOTTOM) {
             self.push_root(&root, &mut elements);
         }
-        self.push_windows(&mut elements);
-        for root in layers(LAYER_TOP).chain(layers(LAYER_OVERLAY)) {
+        if self.fullscreen_in_front() {
+            for root in layers(LAYER_TOP) {
+                self.push_root(&root, &mut elements);
+            }
+            self.push_windows(&mut elements);
+        } else {
+            self.push_windows(&mut elements);
+            for root in layers(LAYER_TOP) {
+                self.push_root(&root, &mut elements);
+            }
+        }
+        for root in layers(LAYER_OVERLAY) {
             self.push_root(&root, &mut elements);
         }
         if let Cursor::Surface {
@@ -122,6 +132,13 @@ impl State {
             self.push_tree(surface, origin, &mut elements, false);
         }
         elements
+    }
+
+    fn fullscreen_in_front(&self) -> bool {
+        self.windows
+            .stack
+            .last()
+            .is_some_and(|window| window.fullscreen && window.activated && window.visible())
     }
 
     fn push_windows(&self, elements: &mut Vec<Element>) {
@@ -144,7 +161,7 @@ impl State {
             };
             let look = Look {
                 frame,
-                rounded: !window.fullscreen,
+                rounded: !window.fullscreen && !window.maximized,
                 shadow: !window.fullscreen && !window.maximized,
                 focused: window.activated,
             };
@@ -161,8 +178,8 @@ impl State {
             }
             let popups = elements.len();
             for popup in self.windows.popups_of(&window.surface) {
-                if let Some(origin) = self.windows.surface_origin(&popup) {
-                    self.push_tree(&popup, origin, elements, true);
+                if let Some(origin) = self.windows.surface_origin(&popup.surface) {
+                    self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
                 }
             }
             for element in &mut elements[popups..] {
@@ -184,8 +201,8 @@ impl State {
             self.push_tree(root, origin, elements, true);
         }
         for popup in self.windows.popups_of(root) {
-            if let Some(origin) = self.windows.surface_origin(&popup) {
-                self.push_tree(&popup, origin, elements, true);
+            if let Some(origin) = self.windows.surface_origin(&popup.surface) {
+                self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
             }
         }
     }
