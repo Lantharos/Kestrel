@@ -1,0 +1,146 @@
+use wayland_server::backend::{ClientId, ObjectId};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use kestrel_protocols::glass::server::{
+    kestrel_glass_manager_v1::{self, KestrelGlassManagerV1},
+    kestrel_glass_v1::{self, KestrelGlassV1},
+};
+
+use crate::render::Material;
+use crate::state::State;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlassRole {
+    Window,
+    Transient,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Preference {
+    User,
+    Fixed(Material),
+}
+
+pub(crate) struct Glass {
+    resource: KestrelGlassV1,
+    role: GlassRole,
+    preference: Preference,
+}
+
+impl State {
+    pub(crate) fn glass_material(&self, glass: Option<&Glass>) -> Material {
+        let (role, preference) = glass.map_or((GlassRole::Window, Preference::User), |glass| {
+            (glass.role, glass.preference)
+        });
+        match preference {
+            Preference::Fixed(material) => material,
+            Preference::User => match role {
+                GlassRole::Window => self.glass_choice.window,
+                GlassRole::Transient => self.glass_choice.transient,
+            },
+        }
+    }
+
+    fn announce_material(&mut self, surface: &ObjectId) {
+        let Some(known) = self.surfaces.get(surface) else {
+            return;
+        };
+        let material = self.glass_material(known.glass.as_ref());
+        if let Some(glass) = &known.glass {
+            glass.resource.material(match material {
+                Material::Luca => kestrel_glass_v1::Material::Luca,
+                Material::Maris => kestrel_glass_v1::Material::Maris,
+            });
+        }
+        self.damaged = true;
+    }
+}
+
+impl GlobalDispatch<KestrelGlassManagerV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<KestrelGlassManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<KestrelGlassManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        manager: &KestrelGlassManagerV1,
+        request: kestrel_glass_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let kestrel_glass_manager_v1::Request::GetGlass { id, surface } = request {
+            let resource = data_init.init(id, surface.id());
+            let Some(known) = state.surfaces.get_mut(&surface.id()) else {
+                return;
+            };
+            if known.glass.is_some() {
+                manager.post_error(
+                    kestrel_glass_manager_v1::Error::GlassExists,
+                    "the surface already has glass",
+                );
+                return;
+            }
+            known.glass = Some(Glass {
+                resource,
+                role: GlassRole::Window,
+                preference: Preference::User,
+            });
+            state.announce_material(&surface.id());
+        }
+    }
+}
+
+impl Dispatch<KestrelGlassV1, ObjectId> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &KestrelGlassV1,
+        request: kestrel_glass_v1::Request,
+        surface: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let Some(glass) = state
+            .surfaces
+            .get_mut(surface)
+            .and_then(|known| known.glass.as_mut())
+        else {
+            return;
+        };
+        match request {
+            kestrel_glass_v1::Request::SetRole { role } => {
+                glass.role = match role.into_result() {
+                    Ok(kestrel_glass_v1::Role::Transient) => GlassRole::Transient,
+                    _ => GlassRole::Window,
+                };
+            }
+            kestrel_glass_v1::Request::SetPreference { preference } => {
+                glass.preference = match preference.into_result() {
+                    Ok(kestrel_glass_v1::Preference::Luca) => Preference::Fixed(Material::Luca),
+                    Ok(kestrel_glass_v1::Preference::Maris) => Preference::Fixed(Material::Maris),
+                    _ => Preference::User,
+                };
+            }
+            _ => return,
+        }
+        state.announce_material(surface);
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, _: &KestrelGlassV1, surface: &ObjectId) {
+        if let Some(known) = state.surfaces.get_mut(surface) {
+            known.glass = None;
+            state.damaged = true;
+        }
+    }
+}

@@ -27,6 +27,7 @@ pub(crate) struct Pending {
     pub(crate) damage: Vec<Rect>,
     pub(crate) buffer_damage: Vec<Rect>,
     pub(crate) input: Option<Option<Region>>,
+    pub(crate) blur: Option<Option<Region>>,
     pub(crate) scale: Option<i32>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
@@ -48,6 +49,9 @@ impl Pending {
         self.buffer_damage.extend(newer.buffer_damage);
         if newer.input.is_some() {
             self.input = newer.input;
+        }
+        if newer.blur.is_some() {
+            self.blur = newer.blur;
         }
         if newer.scale.is_some() {
             self.scale = newer.scale;

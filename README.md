@@ -1,0 +1,30 @@
+# Kestrel
+
+Kestrel is the compositor of [Luft](https://luft.computer). It is written in Rust, draws everything with Vulkan and speaks Wayland to apps and to the shell.
+
+For now it runs as a window inside another Wayland desktop, which is how it is developed and tested.
+
+```sh
+cargo run -- gtk3-widget-factory
+```
+
+Kestrel opens its window, listens on the next free `wayland-N` socket and starts the command given to it there.
+
+## What apps get
+
+- Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports and fractional scale
+- xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper
+- Pointer, keyboard, cursor shapes and the clipboard
+- Glass: a client marks the parts of a surface to blur with `ext_background_effect_v1`, and picks its material with `kestrel_glass_v1`, whose spec is in [`protocols`](protocols)
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `crates/kestrel` | The compositor |
+| `crates/kestrel-protocols` | Kestrel's own protocols for clients and servers |
+| `protocols` | Their XML specs |
+
+## License
+
+MIT or Apache 2.0, at your choice.

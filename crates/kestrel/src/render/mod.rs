@@ -1,17 +1,21 @@
+mod blur;
 mod draw;
 mod frame;
+mod glass;
 mod output;
 mod pipeline;
 pub(crate) mod texture;
 
 use std::os::fd::OwnedFd;
 
+pub(crate) use blur::Material;
 pub(crate) use output::NewTarget;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
 use crate::rect::Rect;
+use blur::BlurImages;
 use draw::Draw;
 use frame::Frame;
 use output::{DamageHistory, OutputFormat, Target};
@@ -26,6 +30,13 @@ pub(crate) struct DrawItem {
     pub(crate) destination: Rect,
     pub(crate) source: [f32; 4],
     pub(crate) opacity: f32,
+    pub(crate) background: bool,
+    pub(crate) glass: Option<GlassDraw>,
+}
+
+pub(crate) struct GlassDraw {
+    pub(crate) material: Material,
+    pub(crate) rects: Vec<Rect>,
 }
 
 pub(crate) struct Presentation {
@@ -54,6 +65,7 @@ pub(crate) struct Renderer {
     history: DamageHistory,
     size: (u32, u32),
     resized: bool,
+    blur: Option<BlurImages>,
 }
 
 impl Renderer {
@@ -87,6 +99,7 @@ impl Renderer {
             history: DamageHistory::default(),
             size,
             resized: true,
+            blur: None,
         })
     }
 
@@ -124,6 +137,9 @@ impl Renderer {
         for mut target in self.targets.drain(..) {
             self.retired.push(target.id);
             target.destroy(&self.gpu);
+        }
+        if let Some(blur) = self.blur.take() {
+            blur.destroy(&self.gpu);
         }
         self.size = size;
         self.resized = true;
@@ -175,9 +191,11 @@ impl Renderer {
         items: &[DrawItem],
         damage: &[Rect],
         clear: [f32; 4],
+        wallpaper_changed: bool,
     ) -> Result<(Option<Presentation>, OwnedFd), Error> {
         let full = Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
-        let damage: Vec<Rect> = if self.resized {
+        self.prepare_blur(items, wallpaper_changed)?;
+        let mut damage: Vec<Rect> = if self.resized {
             vec![full]
         } else {
             damage
@@ -186,6 +204,9 @@ impl Renderer {
                 .filter(|rect| !rect.is_empty())
                 .collect()
         };
+        if !damage.is_empty() {
+            glass::spread_damage(items, &mut damage, wallpaper_changed, full);
+        }
         self.serial += 1;
         let copies = std::mem::take(&mut self.copies);
         let presentation = if damage.is_empty() {
@@ -198,7 +219,11 @@ impl Renderer {
                     .fold(Rect::default(), |all, rect| all.union(*rect)),
             );
             let index = self.free_target()?;
-            let region = self.history.since(self.targets[index].rendered, full);
+            let region = glass::spread_region(
+                items,
+                self.history.since(self.targets[index].rendered, full),
+                full,
+            );
             Draw::new(self).record(&copies, items, index, region, clear);
             let target = &mut self.targets[index];
             target.rendered = Some(frame_number);
@@ -227,6 +252,16 @@ impl Renderer {
             }),
             rendered,
         ))
+    }
+
+    fn prepare_blur(&mut self, items: &[DrawItem], wallpaper_changed: bool) -> Result<(), Error> {
+        if self.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
+            self.blur = Some(BlurImages::new(&self.gpu, self.size, self.format.vk)?);
+        }
+        if wallpaper_changed && let Some(blur) = &mut self.blur {
+            blur.wallpaper_ready = false;
+        }
+        Ok(())
     }
 
     fn free_target(&mut self) -> Result<usize, Error> {
@@ -271,6 +306,9 @@ impl Drop for Renderer {
             }
             for target in &mut self.targets {
                 target.destroy(gpu);
+            }
+            if let Some(blur) = &self.blur {
+                blur.destroy(gpu);
             }
             self.textures.destroy(gpu);
             self.pipelines.destroy(gpu);

@@ -74,7 +74,7 @@ impl Dispatch<wl_region::WlRegion, Mutex<Region>> for State {
     }
 }
 
-fn region_snapshot(region: &wl_region::WlRegion) -> Region {
+pub(crate) fn region_snapshot(region: &wl_region::WlRegion) -> Region {
     region
         .data::<Mutex<Region>>()
         .map(|region| {

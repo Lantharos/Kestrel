@@ -13,6 +13,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
 use wayland_server::protocol::wl_surface::WlSurface;
 
+pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
 pub(crate) use region::Region;
@@ -66,6 +67,9 @@ pub(crate) struct Surface {
     pub(crate) viewport_source: Option<ViewportSource>,
     pub(crate) viewport_destination: Option<(i32, i32)>,
     pub(crate) input: Option<Region>,
+    pub(crate) blur: Option<Region>,
+    pub(crate) effect: bool,
+    pub(crate) glass: Option<Glass>,
     pub(crate) damage: Vec<Rect>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) offset: (i32, i32),
@@ -93,6 +97,9 @@ impl Surface {
             viewport_source: None,
             viewport_destination: None,
             input: None,
+            blur: None,
+            effect: false,
+            glass: None,
             damage: Vec::new(),
             callbacks: Vec::new(),
             offset: (0, 0),

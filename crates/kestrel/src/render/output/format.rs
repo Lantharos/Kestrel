@@ -8,7 +8,8 @@ const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 const RENDERABLE: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw(
     vk::FormatFeatureFlags::COLOR_ATTACHMENT.as_raw()
-        | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND.as_raw(),
+        | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND.as_raw()
+        | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR.as_raw(),
 );
 
 #[derive(Clone, Copy)]
@@ -102,7 +103,7 @@ fn exportable(gpu: &Gpu, format: vk::Format, modifier: u64) -> bool {
         .format(format)
         .ty(vk::ImageType::TYPE_2D)
         .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-        .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+        .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED)
         .push(&mut external_info)
         .push(&mut modifier_info);
     let mut external = vk::ExternalImageFormatProperties::default();

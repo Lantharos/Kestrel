@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
-use crate::render::TextureId;
+use crate::render::{Material, TextureId};
 use crate::seat::Cursor;
 use crate::state::State;
 use crate::surface::Surface;
@@ -19,6 +19,8 @@ pub(crate) struct Element {
     pub(crate) texture: TextureId,
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
+    pub(crate) background: bool,
+    pub(crate) glass: Option<(Material, Vec<Rect>)>,
 }
 
 #[derive(Default)]
@@ -66,8 +68,8 @@ impl State {
                 .filter(move |layer| layer.mapped && layer.current.layer == level)
                 .map(|layer| layer.surface.clone())
         };
-        let roots: Vec<ObjectId> = layers(LAYER_BACKGROUND)
-            .chain(layers(LAYER_BOTTOM))
+        let backgrounds: Vec<ObjectId> = layers(LAYER_BACKGROUND).collect();
+        let roots: Vec<ObjectId> = layers(LAYER_BOTTOM)
             .chain(
                 self.windows
                     .stack
@@ -78,15 +80,14 @@ impl State {
             .chain(layers(LAYER_TOP))
             .chain(layers(LAYER_OVERLAY))
             .collect();
-        for root in roots {
-            if let Some(origin) = self.windows.surface_origin(&root) {
-                self.push_tree(&root, origin, &mut elements, true);
-            }
-            for popup in self.windows.popups_of(&root) {
-                if let Some(origin) = self.windows.surface_origin(&popup) {
-                    self.push_tree(&popup, origin, &mut elements, true);
-                }
-            }
+        for root in &backgrounds {
+            self.push_root(root, &mut elements);
+        }
+        for element in &mut elements {
+            element.background = true;
+        }
+        for root in &roots {
+            self.push_root(root, &mut elements);
         }
         if let Cursor::Surface {
             surface,
@@ -104,6 +105,29 @@ impl State {
         elements
     }
 
+    fn push_root(&self, root: &ObjectId, elements: &mut Vec<Element>) {
+        if let Some(origin) = self.windows.surface_origin(root) {
+            self.push_tree(root, origin, elements, true);
+        }
+        for popup in self.windows.popups_of(root) {
+            if let Some(origin) = self.windows.surface_origin(&popup) {
+                self.push_tree(&popup, origin, elements, true);
+            }
+        }
+    }
+
+    fn glass_of(&self, surface: &Surface, rect: Rect) -> Option<(Material, Vec<Rect>)> {
+        let region = surface.blur.as_ref().filter(|region| !region.is_empty())?;
+        let bounds = Rect::new(0, 0, rect.width(), rect.height());
+        let rects: Vec<Rect> = region
+            .rects()
+            .iter()
+            .map(|piece| piece.intersect(bounds).translate(rect.x0, rect.y0))
+            .filter(|piece| !piece.is_empty())
+            .collect();
+        (!rects.is_empty()).then(|| (self.glass_material(surface.glass.as_ref()), rects))
+    }
+
     fn push_tree(
         &self,
         id: &ObjectId,
@@ -117,12 +141,15 @@ impl State {
         for child in &surface.stack {
             if child == id {
                 if let (Some(content), Some((width, height))) = (surface.content, surface.size()) {
+                    let rect = Rect::new(origin.0, origin.1, width, height);
                     elements.push(Element {
                         surface: id.clone(),
-                        rect: Rect::new(origin.0, origin.1, width, height),
+                        rect,
                         texture: content.texture,
                         source: surface.source(),
                         input,
+                        background: false,
+                        glass: self.glass_of(surface, rect),
                     });
                 }
                 continue;

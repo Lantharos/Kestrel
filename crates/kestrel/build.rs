@@ -4,7 +4,7 @@ use std::{env, fs};
 use naga::back::spv;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
-const SHADERS: [&str; 1] = ["surface"];
+const SHADERS: [&str; 2] = ["surface", "blur"];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));

@@ -95,11 +95,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            wl_data_device::Request::StartDrag { source, .. } => {
-                if let Some(source) = source {
-                    source.cancelled();
-                }
-            }
+            wl_data_device::Request::StartDrag {
+                source: Some(source),
+                ..
+            } => source.cancelled(),
             wl_data_device::Request::SetSelection { source, .. } => {
                 let focused = state
                     .seat

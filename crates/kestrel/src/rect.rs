@@ -85,4 +85,46 @@ impl Rect {
             y1: (self.y1 + divisor - 1).div_euclid(divisor),
         }
     }
+
+    pub(crate) fn subtract(self, cut: Self) -> Vec<Self> {
+        let overlap = self.intersect(cut);
+        if overlap.is_empty() {
+            return vec![self];
+        }
+        let pieces = [
+            Self {
+                y1: overlap.y0,
+                ..self
+            },
+            Self {
+                y0: overlap.y1,
+                ..self
+            },
+            Self {
+                x1: overlap.x0,
+                y0: overlap.y0,
+                y1: overlap.y1,
+                ..self
+            },
+            Self {
+                x0: overlap.x1,
+                y0: overlap.y0,
+                y1: overlap.y1,
+                ..self
+            },
+        ];
+        pieces
+            .into_iter()
+            .filter(|piece| !piece.is_empty())
+            .collect()
+    }
+
+    pub(crate) fn grow(self, by: i32) -> Self {
+        Self {
+            x0: self.x0 - by,
+            y0: self.y0 - by,
+            x1: self.x1 + by,
+            y1: self.y1 + by,
+        }
+    }
 }

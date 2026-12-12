@@ -1,4 +1,4 @@
-mod compositor;
+pub(crate) mod compositor;
 mod dmabuf;
 mod fractional_scale;
 mod shm;

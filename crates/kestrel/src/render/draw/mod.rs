@@ -1,3 +1,5 @@
+mod glass;
+
 use ash::vk;
 
 use crate::gpu::color_range;
@@ -6,14 +8,14 @@ use crate::render::pipeline::SurfaceDraw;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer};
 
-struct Access {
+pub(super) struct Access {
     layout: vk::ImageLayout,
     stage: vk::PipelineStageFlags2,
     access: vk::AccessFlags2,
     family: u32,
 }
 
-const fn access(
+pub(super) const fn access(
     layout: vk::ImageLayout,
     stage: vk::PipelineStageFlags2,
     access: vk::AccessFlags2,
@@ -31,6 +33,23 @@ pub(crate) struct Draw<'a> {
     renderer: &'a mut Renderer,
     cmd: vk::CommandBuffer,
 }
+
+pub(super) const SAMPLED: Access = access(
+    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    vk::PipelineStageFlags2::FRAGMENT_SHADER,
+    vk::AccessFlags2::SHADER_SAMPLED_READ,
+    vk::QUEUE_FAMILY_IGNORED,
+);
+
+pub(super) const ATTACHMENT: Access = access(
+    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+    vk::AccessFlags2::from_raw(
+        vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
+            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw(),
+    ),
+    vk::QUEUE_FAMILY_IGNORED,
+);
 
 impl<'a> Draw<'a> {
     pub(crate) fn new(renderer: &'a mut Renderer) -> Self {
@@ -92,11 +111,14 @@ impl<'a> Draw<'a> {
         clear: [f32; 4],
     ) {
         self.record_copies(copies);
-        let visible: Vec<&DrawItem> = items
+        let wallpaper = self.wants_wallpaper(items);
+        let sampled: Vec<&DrawItem> = items
             .iter()
-            .filter(|item| !item.destination.intersect(region).is_empty())
+            .filter(|item| {
+                !item.destination.intersect(region).is_empty() || (wallpaper && item.background)
+            })
             .collect();
-        let mut imported: Vec<TextureId> = visible
+        let mut imported: Vec<TextureId> = sampled
             .iter()
             .map(|item| item.texture)
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
@@ -105,6 +127,9 @@ impl<'a> Draw<'a> {
         imported.dedup();
         for &id in &imported {
             self.acquire(id);
+        }
+        if wallpaper {
+            self.prepare_wallpaper(items, clear);
         }
 
         let family = self.renderer.gpu.family;
@@ -136,44 +161,86 @@ impl<'a> Draw<'a> {
             self.barrier(image, &fresh, &attachment(vk::QUEUE_FAMILY_IGNORED));
         }
 
-        self.draw(view, &visible, region, clear);
+        let visible: Vec<&DrawItem> = items
+            .iter()
+            .filter(|item| !item.destination.intersect(region).is_empty())
+            .collect();
+        self.draw(image, view, &visible, region, clear);
         self.barrier(image, &attachment(family), &shared);
         for &id in &imported {
             self.release(id);
         }
         let serial = self.renderer.serial;
-        for item in &visible {
+        for item in &sampled {
             self.renderer.textures.get_mut(item.texture).last_used = serial;
         }
     }
 
-    fn draw(&self, view: vk::ImageView, items: &[&DrawItem], region: Rect, clear: [f32; 4]) {
+    fn draw(
+        &mut self,
+        image: vk::Image,
+        view: vk::ImageView,
+        items: &[&DrawItem],
+        region: Rect,
+        clear: [f32; 4],
+    ) {
+        let size = self.renderer.size;
+        self.begin(view, size, region, Some(clear));
+        for item in items {
+            if let Some(glass) = &item.glass {
+                let rects: Vec<Rect> = glass
+                    .rects
+                    .iter()
+                    .map(|rect| rect.intersect(region))
+                    .filter(|rect| !rect.is_empty())
+                    .collect();
+                if !rects.is_empty() {
+                    self.glass(image, view, glass.material, &rects, region);
+                }
+            }
+            let texture = self.renderer.textures.get(item.texture);
+            let (view, opaque) = (texture.view, texture.format.opaque);
+            self.texture(view, item.destination, item.source, item.opacity, opaque);
+        }
+        unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
+    }
+
+    pub(super) fn begin(
+        &self,
+        view: vk::ImageView,
+        size: (u32, u32),
+        area: Rect,
+        clear: Option<[f32; 4]>,
+    ) {
         let device = &self.renderer.gpu.device;
-        let pipelines = &self.renderer.pipelines;
-        let area = vk::Rect2D {
+        let rect = vk::Rect2D {
             offset: vk::Offset2D {
-                x: region.x0,
-                y: region.y0,
+                x: area.x0,
+                y: area.y0,
             },
             extent: vk::Extent2D {
-                width: region.width() as u32,
-                height: region.height() as u32,
+                width: area.width() as u32,
+                height: area.height() as u32,
             },
         };
         let attachments = [vk::RenderingAttachmentInfo::default()
             .image_view(view)
             .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .load_op(match clear {
+                Some(_) => vk::AttachmentLoadOp::CLEAR,
+                None => vk::AttachmentLoadOp::LOAD,
+            })
             .store_op(vk::AttachmentStoreOp::STORE)
             .clear_value(vk::ClearValue {
-                color: vk::ClearColorValue { float32: clear },
+                color: vk::ClearColorValue {
+                    float32: clear.unwrap_or_default(),
+                },
             })];
-        let (width, height) = (self.renderer.size.0 as f32, self.renderer.size.1 as f32);
         unsafe {
             device.cmd_begin_rendering(
                 self.cmd,
                 &vk::RenderingInfo::default()
-                    .render_area(area)
+                    .render_area(rect)
                     .layer_count(1)
                     .color_attachments(&attachments),
             );
@@ -183,62 +250,99 @@ impl<'a> Draw<'a> {
                 &[vk::Viewport {
                     x: 0.0,
                     y: 0.0,
-                    width,
-                    height,
+                    width: size.0 as f32,
+                    height: size.1 as f32,
                     min_depth: 0.0,
                     max_depth: 1.0,
                 }],
             );
-            device.cmd_set_scissor(self.cmd, 0, &[area]);
-            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipelines.surface);
+            device.cmd_set_scissor(self.cmd, 0, &[rect]);
         }
-        for item in items {
-            let texture = self.renderer.textures.get(item.texture);
-            let destination = item.destination;
-            let constants = SurfaceDraw {
-                output: [width, height],
-                opacity: item.opacity,
-                ignore_alpha: if texture.format.opaque { 1.0 } else { 0.0 },
-                destination: [
-                    destination.x0 as f32,
-                    destination.y0 as f32,
-                    destination.width() as f32,
-                    destination.height() as f32,
+    }
+
+    pub(super) fn scissor(&self, area: Rect) {
+        unsafe {
+            self.renderer.gpu.device.cmd_set_scissor(
+                self.cmd,
+                0,
+                &[vk::Rect2D {
+                    offset: vk::Offset2D {
+                        x: area.x0,
+                        y: area.y0,
+                    },
+                    extent: vk::Extent2D {
+                        width: area.width() as u32,
+                        height: area.height() as u32,
+                    },
+                }],
+            )
+        };
+    }
+
+    pub(super) fn bind_source(&self, pipeline: vk::Pipeline, view: vk::ImageView) {
+        let device = &self.renderer.gpu.device;
+        let pipelines = &self.renderer.pipelines;
+        let image = [vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
+        unsafe {
+            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            device.cmd_push_descriptor_set(
+                self.cmd,
+                vk::PipelineBindPoint::GRAPHICS,
+                pipelines.layout,
+                0,
+                &[
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(0)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&image),
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(1)
+                        .descriptor_type(vk::DescriptorType::SAMPLER)
+                        .image_info(&sampler),
                 ],
-                source: item.source,
-            };
-            let image = [vk::DescriptorImageInfo::default()
-                .image_view(texture.view)
-                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-            let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
-            unsafe {
-                device.cmd_push_descriptor_set(
-                    self.cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    pipelines.layout,
-                    0,
-                    &[
-                        vk::WriteDescriptorSet::default()
-                            .dst_binding(0)
-                            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                            .image_info(&image),
-                        vk::WriteDescriptorSet::default()
-                            .dst_binding(1)
-                            .descriptor_type(vk::DescriptorType::SAMPLER)
-                            .image_info(&sampler),
-                    ],
-                );
-                device.cmd_push_constants(
-                    self.cmd,
-                    pipelines.layout,
-                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-                    0,
-                    bytemuck::bytes_of(&constants),
-                );
-                device.cmd_draw(self.cmd, 4, 1, 0, 0);
-            }
+            );
         }
-        unsafe { device.cmd_end_rendering(self.cmd) };
+    }
+
+    pub(super) fn push(&self, constants: &[u8]) {
+        let device = &self.renderer.gpu.device;
+        unsafe {
+            device.cmd_push_constants(
+                self.cmd,
+                self.renderer.pipelines.layout,
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                0,
+                constants,
+            );
+            device.cmd_draw(self.cmd, 4, 1, 0, 0);
+        }
+    }
+
+    pub(super) fn texture(
+        &self,
+        view: vk::ImageView,
+        destination: Rect,
+        source: [f32; 4],
+        opacity: f32,
+        opaque: bool,
+    ) {
+        let size = self.renderer.size;
+        self.bind_source(self.renderer.pipelines.surface, view);
+        self.push(bytemuck::bytes_of(&SurfaceDraw {
+            output: [size.0 as f32, size.1 as f32],
+            opacity,
+            ignore_alpha: if opaque { 1.0 } else { 0.0 },
+            destination: [
+                destination.x0 as f32,
+                destination.y0 as f32,
+                destination.width() as f32,
+                destination.height() as f32,
+            ],
+            source,
+        }));
     }
 
     fn acquire(&mut self, id: TextureId) {
@@ -287,7 +391,7 @@ impl<'a> Draw<'a> {
         self.renderer.textures.get_mut(id).layout = Layout::Foreign;
     }
 
-    fn barrier(&self, image: vk::Image, from: &Access, to: &Access) {
+    pub(super) fn barrier(&self, image: vk::Image, from: &Access, to: &Access) {
         let barrier = [vk::ImageMemoryBarrier2::default()
             .src_stage_mask(from.stage)
             .src_access_mask(from.access)

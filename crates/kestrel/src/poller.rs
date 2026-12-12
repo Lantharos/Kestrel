@@ -51,12 +51,18 @@ impl Poller {
     }
 
     pub(crate) fn wait(&mut self) -> Result<Vec<u64>, Error> {
-        self.events.clear();
-        epoll::wait(
-            &self.epoll,
-            rustix::buffer::spare_capacity(&mut self.events),
-            None,
-        )?;
+        loop {
+            self.events.clear();
+            match epoll::wait(
+                &self.epoll,
+                rustix::buffer::spare_capacity(&mut self.events),
+                None,
+            ) {
+                Err(rustix::io::Errno::INTR) => continue,
+                result => result?,
+            };
+            break;
+        }
         Ok(self.events.iter().map(|event| event.data.u64()).collect())
     }
 }

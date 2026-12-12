@@ -141,6 +141,9 @@ impl State {
         if let Some(input) = pending.input {
             surface.input = input;
         }
+        if let Some(blur) = pending.blur {
+            surface.blur = blur;
+        }
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);

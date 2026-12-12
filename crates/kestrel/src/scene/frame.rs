@@ -5,8 +5,8 @@ use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::host::{Dmabuf, Host};
-use crate::render::DrawItem;
 use crate::render::texture::ShmUpload;
+use crate::render::{DrawItem, GlassDraw};
 use crate::state::State;
 use crate::surface::{Attached, BufferData};
 
@@ -20,7 +20,7 @@ impl State {
         }
         self.damaged = false;
         let elements = self.build_scene();
-        let damage = self.scene_damage(&elements);
+        let (damage, wallpaper_changed) = self.scene_damage(&elements);
         self.scene.elements = elements;
         self.enter_new_surfaces();
         let uploads: Vec<ObjectId> = self
@@ -45,13 +45,23 @@ impl State {
                 destination: self.output.to_physical(element.rect),
                 source: element.source,
                 opacity: 1.0,
+                background: element.background,
+                glass: element.glass.as_ref().map(|(material, rects)| GlassDraw {
+                    material: *material,
+                    rects: rects
+                        .iter()
+                        .map(|&rect| self.output.to_physical(rect))
+                        .collect(),
+                }),
             })
             .collect();
         let damage: Vec<_> = damage
             .into_iter()
             .map(|rect| self.output.damage_to_physical(rect))
             .collect();
-        let (presentation, fence) = self.renderer.render(&items, &damage, CLEAR)?;
+        let (presentation, fence) =
+            self.renderer
+                .render(&items, &damage, CLEAR, wallpaper_changed)?;
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {
             host.add_buffer(

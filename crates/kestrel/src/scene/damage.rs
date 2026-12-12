@@ -9,22 +9,24 @@ use crate::state::State;
 const MAX_RECTS: usize = 32;
 
 impl State {
-    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> Vec<Rect> {
-        let previous: HashMap<&ObjectId, (usize, Rect)> = self
+    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
+        let previous: HashMap<&ObjectId, &Element> = self
             .scene
             .elements
             .iter()
-            .enumerate()
-            .map(|(index, element)| (&element.surface, (index, element.rect)))
+            .map(|element| (&element.surface, element))
             .collect();
         let mut damage = Vec::new();
+        let mut wallpaper_changed = false;
         for element in elements {
+            let before = damage.len();
             match previous.get(&element.surface) {
                 None => damage.push(element.rect),
-                Some((_, rect)) if *rect != element.rect => {
-                    damage.push(*rect);
+                Some(old) if old.rect != element.rect || old.background != element.background => {
+                    damage.push(old.rect);
                     damage.push(element.rect);
                 }
+                Some(old) if old.glass != element.glass => damage.push(element.rect),
                 Some(_) => {
                     if let Some(surface) = self.surfaces.get(&element.surface) {
                         damage.extend(
@@ -40,6 +42,7 @@ impl State {
                     }
                 }
             }
+            wallpaper_changed |= element.background && damage.len() > before;
         }
         let current: HashMap<&ObjectId, usize> = elements
             .iter()
@@ -49,6 +52,7 @@ impl State {
         for element in &self.scene.elements {
             if !current.contains_key(&element.surface) {
                 damage.push(element.rect);
+                wallpaper_changed |= element.background;
             }
         }
         let kept_before: Vec<&ObjectId> = self
@@ -65,6 +69,7 @@ impl State {
         for (before, now) in kept_before.iter().zip(&kept_now) {
             if **before != now.surface {
                 damage.push(now.rect);
+                wallpaper_changed |= now.background;
             }
         }
         for surface in self.surfaces.values_mut() {
@@ -76,6 +81,6 @@ impl State {
                 .fold(Rect::default(), |all, rect| all.union(*rect));
             damage = vec![all];
         }
-        damage
+        (damage, wallpaper_changed)
     }
 }

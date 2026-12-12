@@ -1,3 +1,4 @@
+use crate::render::Material;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -21,7 +22,14 @@ pub(crate) enum HostRequest {
     HideCursor,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct GlassChoice {
+    pub(crate) window: Material,
+    pub(crate) transient: Material,
+}
+
 pub(crate) struct State {
+    pub(crate) glass_choice: GlassChoice,
     pub(crate) display: DisplayHandle,
     pub(crate) renderer: Renderer,
     pub(crate) poller: Poller,
@@ -54,6 +62,10 @@ impl State {
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
+            glass_choice: GlassChoice {
+                window: Material::Luca,
+                transient: Material::Luca,
+            },
             display,
             renderer,
             poller,

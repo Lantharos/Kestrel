@@ -7,6 +7,7 @@ use crate::Error;
 use crate::gpu::Gpu;
 
 const SURFACE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/surface.spv"));
+const BLUR_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/blur.spv"));
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -18,10 +19,22 @@ pub(crate) struct SurfaceDraw {
     pub(crate) source: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct BlurPass {
+    pub(crate) output: [f32; 2],
+    pub(crate) texel: [f32; 2],
+    pub(crate) destination: [f32; 4],
+    pub(crate) color: [f32; 4],
+}
+
 pub(crate) struct Pipelines {
     pub(crate) set_layout: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) surface: vk::Pipeline,
+    pub(crate) down: vk::Pipeline,
+    pub(crate) up: vk::Pipeline,
+    pub(crate) solid: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
 }
 
@@ -71,18 +84,22 @@ impl Pipelines {
                 None,
             )?
         };
-        let surface = pipeline(gpu, layout, format, SURFACE_SPIRV)?;
         Ok(Self {
+            surface: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_main", true)?,
+            down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
+            up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
+            solid: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_solid", true)?,
             set_layout,
             layout,
-            surface,
             sampler,
         })
     }
 
     pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
-            gpu.device.destroy_pipeline(self.surface, None);
+            for pipeline in [self.surface, self.down, self.up, self.solid] {
+                gpu.device.destroy_pipeline(pipeline, None);
+            }
             gpu.device.destroy_sampler(self.sampler, None);
             gpu.device.destroy_pipeline_layout(self.layout, None);
             gpu.device
@@ -96,6 +113,8 @@ fn pipeline(
     layout: vk::PipelineLayout,
     format: vk::Format,
     spirv: &[u8],
+    fragment: &std::ffi::CStr,
+    blend: bool,
 ) -> Result<vk::Pipeline, Error> {
     let code = ash::util::read_spv(&mut Cursor::new(spirv))?;
     let module = unsafe {
@@ -110,7 +129,7 @@ fn pipeline(
         vk::PipelineShaderStageCreateInfo::default()
             .stage(vk::ShaderStageFlags::FRAGMENT)
             .module(module)
-            .name(c"fs_main"),
+            .name(fragment),
     ];
     let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
     let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -125,7 +144,7 @@ fn pipeline(
     let multisample = vk::PipelineMultisampleStateCreateInfo::default()
         .rasterization_samples(vk::SampleCountFlags::TYPE_1);
     let blend_attachments = [vk::PipelineColorBlendAttachmentState::default()
-        .blend_enable(true)
+        .blend_enable(blend)
         .src_color_blend_factor(vk::BlendFactor::ONE)
         .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
         .color_blend_op(vk::BlendOp::ADD)
