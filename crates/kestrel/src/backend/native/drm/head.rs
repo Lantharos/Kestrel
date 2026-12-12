@@ -1,0 +1,389 @@
+use std::collections::HashMap;
+use std::os::fd::{AsRawFd, OwnedFd};
+
+use drm::Device as _;
+use drm::buffer::{DrmFourcc, DrmModifier, Handle as GemHandle, PlanarBuffer};
+use drm::control::atomic::AtomicModeReq;
+use drm::control::{
+    AtomicCommitFlags, Device as _, FbCmd2Flags, Mode, connector, crtc, framebuffer, plane,
+};
+
+use crate::Error;
+use crate::backend::OutputInfo;
+use crate::backend::native::cursor::{CursorPlane, Picture};
+use crate::backend::native::drm::device::{Card, Props};
+use crate::rect::Rect;
+use crate::render::NewTarget;
+
+const FIXED_POINT: u64 = 1 << 16;
+
+struct Framebuffer {
+    framebuffer: framebuffer::Handle,
+    gem: GemHandle,
+}
+
+struct Flip {
+    target: Option<(u32, u64)>,
+    damage_blob: Option<u64>,
+}
+
+pub(crate) struct Head {
+    pub(crate) info: OutputInfo,
+    pub(crate) connector: connector::Handle,
+    pub(crate) crtc: crtc::Handle,
+    pub(crate) pipe: u32,
+    primary: plane::Handle,
+    pub(crate) cursor: Option<CursorPlane>,
+    mode: Mode,
+    mode_blob: u64,
+    connector_props: Props,
+    crtc_props: Props,
+    primary_props: Props,
+    framebuffers: HashMap<u32, Framebuffer>,
+    in_flight: Option<Flip>,
+    shown: Option<(u32, u64)>,
+    pub(crate) modeset: bool,
+    pub(crate) vblank_requested: bool,
+    cursor_dirty: bool,
+    vrr: bool,
+    pub(crate) wants_vrr: bool,
+}
+
+pub(crate) struct Assignment {
+    pub(crate) connector: connector::Handle,
+    pub(crate) crtc: crtc::Handle,
+    pub(crate) pipe: u32,
+    pub(crate) primary: plane::Handle,
+    pub(crate) cursor: Option<plane::Handle>,
+    pub(crate) mode: Mode,
+    pub(crate) info: OutputInfo,
+}
+
+impl Head {
+    pub(crate) fn new(
+        card: &Card,
+        assignment: Assignment,
+        cursor_size: (u32, u32),
+    ) -> Result<Self, Error> {
+        let mode_blob = card.create_property_blob(&assignment.mode)?.into();
+        let cursor = match assignment.cursor {
+            Some(plane) => Some(CursorPlane::new(card, plane, cursor_size)?),
+            None => None,
+        };
+        Ok(Self {
+            connector_props: card.props(assignment.connector)?,
+            crtc_props: card.props(assignment.crtc)?,
+            primary_props: card.props(assignment.primary)?,
+            info: assignment.info,
+            connector: assignment.connector,
+            crtc: assignment.crtc,
+            pipe: assignment.pipe,
+            primary: assignment.primary,
+            cursor,
+            mode: assignment.mode,
+            mode_blob,
+            framebuffers: HashMap::new(),
+            in_flight: None,
+            shown: None,
+            modeset: true,
+            vblank_requested: false,
+            cursor_dirty: false,
+            vrr: false,
+            wants_vrr: false,
+        })
+    }
+
+    pub(crate) fn key(&self) -> u32 {
+        self.info.key
+    }
+
+    pub(crate) fn owns_plane(&self, plane: plane::Handle) -> bool {
+        self.primary == plane
+            || self
+                .cursor
+                .as_ref()
+                .is_some_and(|cursor| cursor.plane == plane)
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.in_flight.is_some() || self.vblank_requested
+    }
+
+    pub(crate) fn vrr_capable(&self) -> bool {
+        self.crtc_props.has("VRR_ENABLED") && self.connector_props.value("vrr_capable") == Some(1)
+    }
+
+    pub(crate) fn add_target(&mut self, card: &Card, target: NewTarget) -> Result<(), Error> {
+        let gem = card.prime_fd_to_buffer(std::os::fd::AsFd::as_fd(&target.memory))?;
+        let buffer = Planes {
+            target: &target,
+            gem,
+            modifiers: card.modifiers,
+        };
+        let flags = if card.modifiers {
+            FbCmd2Flags::MODIFIERS
+        } else {
+            FbCmd2Flags::empty()
+        };
+        let framebuffer = card.add_planar_framebuffer(&buffer, flags)?;
+        self.framebuffers
+            .insert(target.id, Framebuffer { framebuffer, gem });
+        Ok(())
+    }
+
+    pub(crate) fn remove_target(&mut self, card: &Card, id: u32) -> bool {
+        let Some(entry) = self.framebuffers.remove(&id) else {
+            return false;
+        };
+        let _ = card.destroy_framebuffer(entry.framebuffer);
+        let _ = card.close_buffer(entry.gem);
+        if self.shown.is_some_and(|(shown, _)| shown == id) {
+            self.shown = None;
+        }
+        true
+    }
+
+    pub(crate) fn present(
+        &mut self,
+        card: &Card,
+        target: u32,
+        release: u64,
+        fence: OwnedFd,
+        damage: &[Rect],
+    ) -> Result<(), Error> {
+        let framebuffer = self.framebuffers[&target].framebuffer;
+        let mut request = AtomicModeReq::new();
+        let mut flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
+        if self.modeset {
+            self.add_modeset(&mut request)?;
+            flags |= AtomicCommitFlags::ALLOW_MODESET;
+        }
+        let primary = self.primary.into();
+        request.add_raw_property(
+            primary,
+            self.primary_props.handle("FB_ID")?,
+            u32::from(framebuffer).into(),
+        );
+        request.add_raw_property(
+            primary,
+            self.primary_props.handle("IN_FENCE_FD")?,
+            fence.as_raw_fd() as u64,
+        );
+        let damage_blob = self.damage_blob(card, damage, &mut request)?;
+        if self.vrr != self.wants_vrr && self.vrr_capable() {
+            request.add_raw_property(
+                self.crtc.into(),
+                self.crtc_props.handle("VRR_ENABLED")?,
+                self.wants_vrr.into(),
+            );
+        }
+        self.add_cursor(&mut request)?;
+        if let Err(error) = card.atomic_commit(flags, request) {
+            if let Some(blob) = damage_blob {
+                let _ = card.destroy_property_blob(blob);
+            }
+            return Err(format!("could not show a frame on {}: {error}", self.info.name).into());
+        }
+        self.vrr = self.wants_vrr && self.vrr_capable();
+        self.modeset = false;
+        self.in_flight = Some(Flip {
+            target: Some((target, release)),
+            damage_blob,
+        });
+        Ok(())
+    }
+
+    fn add_modeset(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
+        let (width, height) = self.mode.size();
+        let (width, height) = (u64::from(width), u64::from(height));
+        request.add_raw_property(
+            self.connector.into(),
+            self.connector_props.handle("CRTC_ID")?,
+            u32::from(self.crtc).into(),
+        );
+        request.add_raw_property(
+            self.crtc.into(),
+            self.crtc_props.handle("MODE_ID")?,
+            self.mode_blob,
+        );
+        request.add_raw_property(self.crtc.into(), self.crtc_props.handle("ACTIVE")?, 1);
+        if self.vrr_capable() {
+            request.add_raw_property(self.crtc.into(), self.crtc_props.handle("VRR_ENABLED")?, 0);
+        }
+        let primary = self.primary.into();
+        for (name, value) in [
+            ("CRTC_ID", u64::from(u32::from(self.crtc))),
+            ("SRC_X", 0),
+            ("SRC_Y", 0),
+            ("SRC_W", width * FIXED_POINT),
+            ("SRC_H", height * FIXED_POINT),
+            ("CRTC_X", 0),
+            ("CRTC_Y", 0),
+            ("CRTC_W", width),
+            ("CRTC_H", height),
+        ] {
+            request.add_raw_property(primary, self.primary_props.handle(name)?, value);
+        }
+        Ok(())
+    }
+
+    fn damage_blob(
+        &self,
+        card: &Card,
+        damage: &[Rect],
+        request: &mut AtomicModeReq,
+    ) -> Result<Option<u64>, Error> {
+        if self.modeset || !self.primary_props.has("FB_DAMAGE_CLIPS") || damage.is_empty() {
+            return Ok(None);
+        }
+        let clips: Vec<[i32; 4]> = damage
+            .iter()
+            .map(|rect| [rect.x0, rect.y0, rect.x1, rect.y1])
+            .collect();
+        let blob: u64 = card.create_property_blob(clips.as_slice())?.into();
+        request.add_raw_property(
+            self.primary.into(),
+            self.primary_props.handle("FB_DAMAGE_CLIPS")?,
+            blob,
+        );
+        Ok(Some(blob))
+    }
+
+    fn add_cursor(&mut self, request: &mut AtomicModeReq) -> Result<(), Error> {
+        if let Some(cursor) = &mut self.cursor
+            && std::mem::take(&mut self.cursor_dirty)
+        {
+            cursor.add_to(request, self.crtc)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_cursor(
+        &mut self,
+        card: &Card,
+        picture: Option<&Picture>,
+        position: Option<(i32, i32)>,
+    ) -> Result<(), Error> {
+        let Some(cursor) = &mut self.cursor else {
+            return Ok(());
+        };
+        if let Some(picture) = picture {
+            cursor.draw(card, picture)?;
+            self.cursor_dirty = true;
+        }
+        self.cursor_dirty |= cursor.place(position);
+        if self.cursor_dirty && !self.busy() && !self.modeset {
+            self.commit_cursor(card)?;
+        }
+        Ok(())
+    }
+
+    fn commit_cursor(&mut self, card: &Card) -> Result<(), Error> {
+        let mut request = AtomicModeReq::new();
+        self.add_cursor(&mut request)?;
+        card.atomic_commit(
+            AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
+            request,
+        )?;
+        self.in_flight = Some(Flip {
+            target: None,
+            damage_blob: None,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn flipped(&mut self, card: &Card) -> Result<Option<(u32, u64)>, Error> {
+        let Some(flip) = self.in_flight.take() else {
+            return Ok(None);
+        };
+        if let Some(blob) = flip.damage_blob {
+            let _ = card.destroy_property_blob(blob);
+        }
+        let released = match flip.target {
+            Some(shown) => self.shown.replace(shown),
+            None => None,
+        };
+        if self.cursor_dirty {
+            self.commit_cursor(card)?;
+        }
+        Ok(released)
+    }
+
+    pub(crate) fn request_vblank(&mut self, card: &Card) -> Result<(), Error> {
+        if self.busy() || self.modeset {
+            return Ok(());
+        }
+        card.wait_vblank(
+            drm::VblankWaitTarget::Relative(1),
+            drm::VblankWaitFlags::EVENT,
+            self.pipe,
+            u32::from(self.crtc) as usize,
+        )?;
+        self.vblank_requested = true;
+        Ok(())
+    }
+
+    pub(crate) fn paused(&mut self) {
+        self.in_flight = None;
+        self.vblank_requested = false;
+        self.modeset = true;
+        self.cursor_dirty = true;
+        self.vrr = false;
+    }
+
+    pub(crate) fn destroy(mut self, card: &Card) {
+        let ids: Vec<u32> = self.framebuffers.keys().copied().collect();
+        for id in ids {
+            self.remove_target(card, id);
+        }
+        if let Some(cursor) = self.cursor.take() {
+            cursor.destroy(card);
+        }
+        let _ = card.destroy_property_blob(self.mode_blob);
+    }
+}
+
+struct Planes<'a> {
+    target: &'a NewTarget,
+    gem: GemHandle,
+    modifiers: bool,
+}
+
+impl PlanarBuffer for Planes<'_> {
+    fn size(&self) -> (u32, u32) {
+        self.target.size
+    }
+
+    fn format(&self) -> DrmFourcc {
+        DrmFourcc::try_from(self.target.fourcc).expect("targets use a known format")
+    }
+
+    fn modifier(&self) -> Option<DrmModifier> {
+        self.modifiers
+            .then(|| DrmModifier::from(self.target.modifier))
+    }
+
+    fn pitches(&self) -> [u32; 4] {
+        let mut pitches = [0; 4];
+        for (pitch, plane) in pitches.iter_mut().zip(&self.target.planes) {
+            *pitch = plane.stride;
+        }
+        pitches
+    }
+
+    fn handles(&self) -> [Option<GemHandle>; 4] {
+        let mut handles = [None; 4];
+        for handle in handles.iter_mut().take(self.target.planes.len()) {
+            *handle = Some(self.gem);
+        }
+        handles
+    }
+
+    fn offsets(&self) -> [u32; 4] {
+        let mut offsets = [0; 4];
+        for (offset, plane) in offsets.iter_mut().zip(&self.target.planes) {
+            *offset = plane.offset;
+        }
+        offsets
+    }
+}

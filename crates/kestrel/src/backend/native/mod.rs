@@ -1,0 +1,251 @@
+mod cursor;
+mod drm;
+mod input;
+mod session;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::os::fd::AsFd;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use libseat::SeatEvent;
+
+use crate::Error;
+use crate::backend::Event;
+use crate::poller::{BACKEND, Poller};
+use crate::render::Presentation;
+use crate::seat::DEFAULT_SHAPE;
+use crate::state::{CursorRequest, State};
+use cursor::Theme;
+use drm::Drm;
+use input::{Action, Input};
+use session::Session;
+
+const SESSION: u64 = BACKEND.start;
+const DISPLAY: u64 = BACKEND.start + 1;
+const INPUT: u64 = BACKEND.start + 2;
+const HOTPLUG: u64 = BACKEND.start + 3;
+
+pub(crate) struct Native {
+    session: Rc<RefCell<Session>>,
+    drm: Drm,
+    input: Input,
+    hotplug: udev::MonitorSocket,
+    theme: Theme,
+    shape: Option<u32>,
+    drawn: HashMap<u32, (u32, u32)>,
+    pending: Vec<Event>,
+}
+
+impl Native {
+    pub(crate) fn open() -> Result<Self, Error> {
+        let session = Session::open()?;
+        let path = primary_card()?;
+        let fd = session.borrow_mut().open_device(&path)?;
+        let mut drm = Drm::new(fd, &path)?;
+        let input = Input::new(session.clone())?;
+        let mut pending = vec![input.keymap_event()?];
+        if session.borrow().active() {
+            drm.probe(&mut pending)?;
+        }
+        let hotplug = udev::MonitorBuilder::new()?
+            .match_subsystem("drm")?
+            .listen()?;
+        let mut native = Self {
+            session,
+            drm,
+            input,
+            hotplug,
+            theme: Theme::load(),
+            shape: Some(DEFAULT_SHAPE),
+            drawn: HashMap::new(),
+            pending,
+        };
+        let mut queued = std::mem::take(&mut native.pending);
+        native.dispatch_session(&mut queued)?;
+        native.pending = queued;
+        Ok(native)
+    }
+
+    pub(crate) fn main_device(&self) -> Result<u64, Error> {
+        self.drm.device_number()
+    }
+
+    pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
+        poller.watch(self.session.borrow_mut().fd()?, SESSION)?;
+        poller.watch(self.drm.fd(), DISPLAY)?;
+        poller.watch(self.input.fd(), INPUT)?;
+        poller.watch(self.hotplug.as_fd(), HOTPLUG)
+    }
+
+    pub(crate) fn dispatch(&mut self, token: u64) -> Result<Vec<Event>, Error> {
+        let mut events = std::mem::take(&mut self.pending);
+        match token {
+            SESSION => self.dispatch_session(&mut events)?,
+            DISPLAY => self.drm.dispatch(&mut events)?,
+            INPUT => {
+                if let Some(Action::SwitchSession(target)) = self.input.dispatch(&mut events)? {
+                    self.session.borrow_mut().switch_to(target);
+                }
+            }
+            HOTPLUG => {
+                let ours = self
+                    .hotplug
+                    .iter()
+                    .any(|event| event.devnode().is_some_and(|node| node == self.drm.path));
+                if ours && self.session.borrow().active() {
+                    self.drm.probe(&mut events)?;
+                    self.drawn.clear();
+                }
+            }
+            _ => {}
+        }
+        Ok(events)
+    }
+
+    fn dispatch_session(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        loop {
+            let changes = self.session.borrow_mut().dispatch()?;
+            if changes.is_empty() {
+                return Ok(());
+            }
+            self.apply_session_changes(changes, events)?;
+        }
+    }
+
+    fn apply_session_changes(
+        &mut self,
+        changes: Vec<SeatEvent>,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        for change in changes {
+            match change {
+                SeatEvent::Disable => {
+                    self.input.suspend();
+                    self.drm.pause();
+                    self.drawn.clear();
+                    self.session.borrow_mut().acknowledge_disable()?;
+                    events.push(Event::SessionActive(false));
+                }
+                SeatEvent::Enable => {
+                    self.input.resume();
+                    self.drm.probe(events)?;
+                    events.push(Event::SessionActive(true));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ready(&self, output: u32) -> bool {
+        self.session.borrow().active() && self.drm.ready(output)
+    }
+
+    pub(crate) fn add_target(
+        &mut self,
+        output: u32,
+        target: crate::render::NewTarget,
+    ) -> Result<(), Error> {
+        self.drm.add_target(output, target)
+    }
+
+    pub(crate) fn remove_target(&mut self, id: u32) {
+        self.drm.remove_target(id);
+    }
+
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
+        self.drm.present(
+            output,
+            presentation.target,
+            presentation.release,
+            presentation.fence,
+            &presentation.damage,
+        )
+    }
+
+    pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
+        if self.session.borrow().active() {
+            self.drm.request_vblank(output)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn update_cursor(
+        &mut self,
+        state: &State,
+        requests: Vec<CursorRequest>,
+    ) -> Result<(), Error> {
+        for request in requests {
+            self.shape = match request {
+                CursorRequest::CursorShape(shape) => Some(shape),
+                CursorRequest::HideCursor => None,
+            };
+        }
+        if !self.session.borrow().active() {
+            return Ok(());
+        }
+        let (x, y) = state.seat.position;
+        let keys: Vec<u32> = self.drm.heads().iter().map(|head| head.info.key).collect();
+        for key in keys {
+            let Some(output) = state.output(key) else {
+                continue;
+            };
+            let inside = output.rect().contains(x, y);
+            let position = self.shape.filter(|_| inside).map(|_| {
+                (
+                    ((x - f64::from(output.origin.0)) * output.scale).floor() as i32,
+                    ((y - f64::from(output.origin.1)) * output.scale).floor() as i32,
+                )
+            });
+            let wanted = self.shape.map(|shape| (shape, output.scale_120()));
+            let picture = match wanted {
+                Some(wanted) if position.is_some() && self.drawn.get(&key) != Some(&wanted) => {
+                    let fits = self
+                        .drm
+                        .heads()
+                        .iter()
+                        .find(|head| head.info.key == key)
+                        .and_then(|head| head.cursor.as_ref())
+                        .map(|cursor| cursor.size());
+                    let picture =
+                        fits.and_then(|fits| self.theme.picture(wanted.0, output.scale, fits));
+                    self.drawn.insert(key, wanted);
+                    picture
+                }
+                _ => None,
+            };
+            self.drm.set_cursor(key, picture.as_ref(), position)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_vrr(&mut self, output: u32, wanted: bool) {
+        self.drm.set_vrr(output, wanted);
+    }
+}
+
+fn primary_card() -> Result<PathBuf, Error> {
+    let mut enumerator = udev::Enumerator::new()?;
+    enumerator.match_subsystem("drm")?;
+    enumerator.match_sysname("card[0-9]*")?;
+    let mut cards: Vec<(bool, PathBuf)> = enumerator
+        .scan_devices()?
+        .filter_map(|device| {
+            let node = device.devnode()?.to_owned();
+            let boot = device
+                .parent_with_subsystem("pci")
+                .ok()
+                .flatten()
+                .and_then(|pci| pci.attribute_value("boot_vga").map(|value| value == "1"))
+                .unwrap_or(false);
+            Some((boot, node))
+        })
+        .collect();
+    cards.sort_by_key(|(boot, _)| !boot);
+    cards
+        .into_iter()
+        .next()
+        .map(|(_, node)| node)
+        .ok_or_else(|| "there is no graphics card".into())
+}

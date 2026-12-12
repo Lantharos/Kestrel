@@ -6,9 +6,9 @@ use ash::vk;
 
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
+use crate::render::blur::BlurImages;
 use crate::render::pipeline::SurfaceDraw;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
-use crate::render::blur::BlurImages;
 use crate::render::{DrawItem, Renderer, Shape};
 
 pub(super) struct Access {

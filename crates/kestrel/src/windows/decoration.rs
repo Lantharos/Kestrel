@@ -83,7 +83,10 @@ impl State {
     }
 
     pub(crate) fn set_decorated(&mut self, id: &ObjectId, decorated: bool) {
-        let Some(usable) = self.windows.window(id).map(|window| self.window_rects(window).1)
+        let Some(usable) = self
+            .windows
+            .window(id)
+            .map(|window| self.window_rects(window).1)
         else {
             return;
         };

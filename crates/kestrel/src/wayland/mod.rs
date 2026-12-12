@@ -9,7 +9,6 @@ use wayland_server::backend::ClientData;
 
 pub(crate) use core::DmabufFeedback;
 
-
 pub(crate) struct ClientState;
 
 impl ClientData for ClientState {}

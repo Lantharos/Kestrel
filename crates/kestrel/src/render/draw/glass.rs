@@ -49,10 +49,7 @@ fn bounds(pieces: &[(Rect, Option<Shape>)]) -> Rect {
 
 impl Draw<'_> {
     pub(super) fn wants_wallpaper(&self, items: &[DrawItem]) -> bool {
-        let ready = self
-            .blur
-            .as_ref()
-            .is_none_or(|blur| blur.wallpaper_ready);
+        let ready = self.blur.as_ref().is_none_or(|blur| blur.wallpaper_ready);
         !ready
             && items.iter().any(|item| {
                 item.glass

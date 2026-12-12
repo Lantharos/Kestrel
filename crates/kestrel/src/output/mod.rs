@@ -50,6 +50,7 @@ impl Output {
         };
         output.apply_scale();
         output.usable = output.rect();
+        output.damage_all();
         Ok(output)
     }
 
@@ -68,8 +69,7 @@ impl Output {
     fn apply_scale(&mut self) {
         let scale_120 = self.info.scale_120.max(1);
         self.scale = f64::from(scale_120) / 120.0;
-        let logical =
-            |length: u32| ((length * 120 + scale_120 / 2) / scale_120).max(1) as i32;
+        let logical = |length: u32| ((length * 120 + scale_120 / 2) / scale_120).max(1) as i32;
         self.size = (logical(self.info.mode.0), logical(self.info.mode.1));
     }
 
@@ -118,7 +118,10 @@ impl State {
             .iter()
             .map(|output| {
                 let overlap = rect.intersect(output.rect());
-                (output, i64::from(overlap.width()) * i64::from(overlap.height()))
+                (
+                    output,
+                    i64::from(overlap.width()) * i64::from(overlap.height()),
+                )
             })
             .filter(|&(_, area)| area > 0)
             .max_by_key(|&(_, area)| area)
@@ -204,6 +207,7 @@ impl State {
             );
         }
         self.surface_scales_changed();
+        self.cursor_moved = true;
         self.arrange();
         self.fit_windows();
         self.damaged = true;

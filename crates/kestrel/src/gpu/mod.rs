@@ -153,7 +153,7 @@ fn pick_device(
             return Ok((physical, family as u32, drm.render_minor));
         }
     }
-    Err("no Vulkan 1.4 device matches the host compositor's GPU".into())
+    Err("no Vulkan 1.4 device matches the display's GPU".into())
 }
 
 fn supports_extensions(

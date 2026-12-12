@@ -104,7 +104,10 @@ impl State {
                 .collect();
             let bounds = output.rect();
             let mut usable = bounds;
-            for layer in on_output.iter().filter(|layer| layer.current.exclusive_zone > 0) {
+            for layer in on_output
+                .iter()
+                .filter(|layer| layer.current.exclusive_zone > 0)
+            {
                 let state = &layer.current;
                 placements.push((layer.surface.clone(), state.place(usable)));
                 let zone = state.exclusive_zone;
@@ -117,7 +120,10 @@ impl State {
                     _ => {}
                 }
             }
-            for layer in on_output.iter().filter(|layer| layer.current.exclusive_zone <= 0) {
+            for layer in on_output
+                .iter()
+                .filter(|layer| layer.current.exclusive_zone <= 0)
+            {
                 let state = &layer.current;
                 let area = if state.exclusive_zone < 0 {
                     bounds

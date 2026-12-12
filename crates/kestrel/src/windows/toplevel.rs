@@ -177,7 +177,10 @@ impl State {
     }
 
     pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {
-        let Some(usable) = self.windows.window(id).map(|window| self.window_rects(window).1)
+        let Some(usable) = self
+            .windows
+            .window(id)
+            .map(|window| self.window_rects(window).1)
         else {
             return;
         };
@@ -221,7 +224,10 @@ impl State {
     }
 
     pub(crate) fn set_fullscreen(&mut self, id: &ObjectId, fullscreen: bool) {
-        let Some(output) = self.windows.window(id).map(|window| self.window_rects(window).0)
+        let Some(output) = self
+            .windows
+            .window(id)
+            .map(|window| self.window_rects(window).0)
         else {
             return;
         };

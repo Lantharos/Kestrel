@@ -1,5 +1,6 @@
 mod event;
 pub(crate) mod host;
+mod native;
 
 pub(crate) use event::{Event, OutputInfo};
 
@@ -8,71 +9,112 @@ use crate::poller::{BACKEND, Poller};
 use crate::render::{NewTarget, Presentation};
 use crate::state::{CursorRequest, State};
 use host::Host;
+use native::Native;
 
 const INITIAL_SIZE: (u32, u32) = (1280, 800);
 
+pub(crate) enum Choice {
+    Automatic,
+    Nested,
+    Native,
+}
+
 pub(crate) enum Backend {
-    Host(Host),
+    Host(Box<Host>),
+    Native(Box<Native>),
 }
 
 impl Backend {
-    pub(crate) fn open() -> Result<Self, Error> {
-        Ok(Self::Host(Host::open(INITIAL_SIZE)?))
+    pub(crate) fn open(choice: Choice) -> Result<Self, Error> {
+        let nested = match choice {
+            Choice::Nested => true,
+            Choice::Native => false,
+            Choice::Automatic => std::env::var_os("WAYLAND_DISPLAY").is_some(),
+        };
+        Ok(if nested {
+            Self::Host(Box::new(Host::open(INITIAL_SIZE)?))
+        } else {
+            Self::Native(Box::new(Native::open()?))
+        })
     }
 
-    pub(crate) fn main_device(&self) -> u64 {
+    pub(crate) fn main_device(&self) -> Result<u64, Error> {
         match self {
-            Self::Host(host) => host.main_device(),
+            Self::Host(host) => Ok(host.main_device()),
+            Self::Native(native) => native.main_device(),
         }
     }
 
     pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
         match self {
             Self::Host(host) => poller.watch(host.fd(), BACKEND.start),
+            Self::Native(native) => native.watch(poller),
         }
     }
 
-    pub(crate) fn dispatch(&mut self, _token: u64) -> Result<Vec<Event>, Error> {
+    pub(crate) fn dispatch(&mut self, token: u64) -> Result<Vec<Event>, Error> {
         match self {
             Self::Host(host) => host.dispatch(),
+            Self::Native(native) => native.dispatch(token),
         }
     }
 
-    pub(crate) fn ready(&self, _output: u32) -> bool {
+    pub(crate) fn ready(&self, output: u32) -> bool {
         match self {
             Self::Host(host) => host.ready(),
+            Self::Native(native) => native.ready(output),
         }
     }
 
-    pub(crate) fn add_target(&mut self, _output: u32, target: NewTarget) -> Result<(), Error> {
+    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) -> Result<(), Error> {
         match self {
-            Self::Host(host) => host.add_target(target),
+            Self::Host(host) => {
+                host.add_target(target);
+                Ok(())
+            }
+            Self::Native(native) => native.add_target(output, target),
         }
-        Ok(())
     }
 
     pub(crate) fn remove_target(&mut self, id: u32) {
         match self {
             Self::Host(host) => host.remove_target(id),
+            Self::Native(native) => native.remove_target(id),
         }
     }
 
-    pub(crate) fn present(&mut self, _output: u32, presentation: Presentation) -> Result<(), Error> {
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
         match self {
-            Self::Host(host) => host.present(presentation),
+            Self::Host(host) => {
+                host.present(presentation);
+                Ok(())
+            }
+            Self::Native(native) => native.present(output, presentation),
         }
-        Ok(())
     }
 
-    pub(crate) fn request_frame(&mut self, _output: u32) -> Result<(), Error> {
+    pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
         match self {
-            Self::Host(host) => host.request_frame(),
+            Self::Host(host) => {
+                host.request_frame();
+                Ok(())
+            }
+            Self::Native(native) => native.request_frame(output),
         }
-        Ok(())
     }
 
-    pub(crate) fn update_cursor(&mut self, state: &mut State) {
-        let requests: Vec<CursorRequest> = state.cursor_requests.drain(..).collect();
+    pub(crate) fn set_variable_refresh(&mut self, output: u32, wanted: bool) {
+        if let Self::Native(native) = self {
+            native.set_vrr(output, wanted);
+        }
+    }
+
+    pub(crate) fn update_cursor(&mut self, state: &mut State) -> Result<(), Error> {
+        if state.cursor_requests.is_empty() && !state.cursor_moved {
+            return Ok(());
+        }
+        let requests = std::mem::take(&mut state.cursor_requests);
+        state.cursor_moved = false;
         match self {
             Self::Host(host) => {
                 for request in requests {
@@ -81,14 +123,16 @@ impl Backend {
                         CursorRequest::HideCursor => host.hide_cursor(),
                     }
                 }
+                Ok(())
             }
+            Self::Native(native) => native.update_cursor(state, requests),
         }
-        state.cursor_moved = false;
     }
 
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         match self {
             Self::Host(host) => host.flush(),
+            Self::Native(_) => Ok(()),
         }
     }
 }

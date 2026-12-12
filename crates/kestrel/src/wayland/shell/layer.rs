@@ -61,7 +61,11 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
         wl_surface.role = Role::Layer;
         let output = output
             .and_then(|output| output.data::<u32>().copied())
-            .or_else(|| state.output_at(state.seat.position).map(|output| output.key()));
+            .or_else(|| {
+                state
+                    .output_at(state.seat.position)
+                    .map(|output| output.key())
+            });
         let resource = data_init.init(id, surface.id());
         let pending = LayerState {
             layer,

@@ -1,0 +1,78 @@
+use std::collections::HashMap;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+
+use drm::control::{Device as _, ResourceHandle, property};
+use drm::{ClientCapability, Device as _, DriverCapability};
+
+use crate::Error;
+
+pub(crate) struct Card {
+    fd: OwnedFd,
+    pub(crate) modifiers: bool,
+}
+
+impl AsFd for Card {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}
+
+impl drm::Device for Card {}
+impl drm::control::Device for Card {}
+
+impl Card {
+    pub(crate) fn new(fd: OwnedFd) -> Result<Self, Error> {
+        let mut card = Self {
+            fd,
+            modifiers: false,
+        };
+        card.set_client_capability(ClientCapability::UniversalPlanes, true)?;
+        card.set_client_capability(ClientCapability::Atomic, true)
+            .map_err(|_| "the display driver has no atomic modesetting")?;
+        let _ = card.set_client_capability(ClientCapability::CursorPlaneHotspot, true);
+        card.modifiers = card
+            .get_driver_capability(DriverCapability::AddFB2Modifiers)
+            .is_ok_and(|supported| supported == 1);
+        Ok(card)
+    }
+
+    pub(crate) fn device_number(&self) -> Result<u64, Error> {
+        Ok(rustix::fs::fstat(&self.fd)?.st_rdev)
+    }
+
+    pub(crate) fn props<H: ResourceHandle>(&self, handle: H) -> Result<Props, Error> {
+        let set = self.get_properties(handle)?;
+        let (ids, values) = set.as_props_and_values();
+        let mut props = Props::default();
+        for (&id, &value) in ids.iter().zip(values) {
+            let info = self.get_property(id)?;
+            let name = info.name().to_string_lossy().into_owned();
+            props.handles.insert(name.clone(), id);
+            props.values.insert(name, value);
+        }
+        Ok(props)
+    }
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct Props {
+    handles: HashMap<String, property::Handle>,
+    values: HashMap<String, u64>,
+}
+
+impl Props {
+    pub(crate) fn handle(&self, name: &str) -> Result<property::Handle, Error> {
+        self.handles
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("the display driver has no {name} property").into())
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.handles.contains_key(name)
+    }
+
+    pub(crate) fn value(&self, name: &str) -> Option<u64> {
+        self.values.get(name).copied()
+    }
+}

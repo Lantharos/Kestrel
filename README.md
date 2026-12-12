@@ -2,17 +2,32 @@
 
 Kestrel is the compositor of [Luft](https://luft.computer). It is written in Rust, draws everything with Vulkan and speaks Wayland to apps and to the shell.
 
-For now it runs as a window inside another Wayland desktop, which is how it is developed and tested.
+Inside another Wayland desktop it runs as a window, which is how it is developed:
 
 ```sh
 cargo run -- gtk3-widget-factory
 ```
 
-Kestrel opens its window, listens on the next free `wayland-N` socket and starts the command given to it there.
+Started from a text console, it takes over the displays, keyboard, mouse and touchpad of the seat through logind or seatd:
+
+```sh
+kestrel roof
+```
+
+Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise; `--nested` or `--native` before the command picks one. Either way it listens on the next free `wayland-N` socket and starts the command given to it there.
+
+## On the console
+
+- Every connected display gets its own output, placed left to right, at its preferred mode and a default scale picked from its size and pixel density
+- Displays plugged in or removed later appear and disappear while Kestrel runs
+- Only what changed is drawn, and each display shows its next frame on its own refresh
+- The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`
+- Ctrl+Alt+F1 to F12 switch consoles, and Kestrel gives up and takes back its devices as the console changes
+- A display with variable refresh follows a fullscreen window only while that window says it shows a game, through `wp_content_type_v1`
 
 ## What apps get
 
-- Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports and fractional scale
+- Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports, fractional scale and content types
 - xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper. Popups keep 8px from the screen's edges and move in step with the frame that resizes them. The click that dismisses a popup goes no further, and a dismissed popup stays on screen, without input, until its client removes it
 - Pointer, keyboard, cursor shapes and the clipboard
 - Windows with squircle corners, an outline and a soft shadow, which grow in when they open, fade out when they close and fly to their taskbar button when minimized. Maximized and fullscreen windows are square, and a focused fullscreen window covers the shell's panels

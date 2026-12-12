@@ -342,7 +342,8 @@ impl Renderer {
                 .iter()
                 .fold(Rect::default(), |all, rect| all.union(*rect)),
         );
-        let index = view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
+        let index =
+            view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
         let region = glass::spread_region(
             items,
             view.history.since(view.targets[index].rendered, full),

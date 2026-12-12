@@ -1,0 +1,137 @@
+use drm::control::{Device as _, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
+
+use crate::Error;
+use crate::backend::OutputInfo;
+use crate::backend::native::drm::device::Card;
+use crate::backend::native::drm::edid;
+use crate::backend::native::drm::formats::plane_formats;
+use crate::backend::native::drm::head::{Assignment, Head};
+use crate::output::default_scale;
+
+pub(crate) const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
+const PRIMARY: u64 = 1;
+const CURSOR: u64 = 2;
+
+pub(crate) struct Probe<'a> {
+    pub(crate) card: &'a Card,
+    pub(crate) resources: ResourceHandles,
+    planes: Vec<(plane::Handle, plane::Info, u64)>,
+}
+
+impl<'a> Probe<'a> {
+    pub(crate) fn new(card: &'a Card) -> Result<Self, Error> {
+        let planes = card
+            .plane_handles()?
+            .into_iter()
+            .map(|handle| {
+                let info = card.get_plane(handle)?;
+                let kind = card.props(handle)?.value("type").unwrap_or_default();
+                Ok((handle, info, kind))
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Self {
+            card,
+            resources: card.resource_handles()?,
+            planes,
+        })
+    }
+
+    pub(crate) fn connected(&self) -> Result<Vec<connector::Info>, Error> {
+        let mut connected = Vec::new();
+        for &handle in self.resources.connectors() {
+            let info = self.card.get_connector(handle, true)?;
+            if info.state() == connector::State::Connected && !info.modes().is_empty() {
+                connected.push(info);
+            }
+        }
+        Ok(connected)
+    }
+
+    pub(crate) fn plane_handles(&self) -> impl Iterator<Item = plane::Handle> + '_ {
+        self.planes.iter().map(|(handle, _, _)| *handle)
+    }
+
+    pub(crate) fn assign(
+        &self,
+        connector: &connector::Info,
+        heads: &[Head],
+    ) -> Result<Option<Assignment>, Error> {
+        let used_crtcs: Vec<crtc::Handle> = heads.iter().map(|head| head.crtc).collect();
+        let mut crtcs = Vec::new();
+        for &encoder in connector.encoders() {
+            let encoder = self.card.get_encoder(encoder)?;
+            crtcs.extend(self.resources.filter_crtcs(encoder.possible_crtcs()));
+        }
+        let Some(crtc) = crtcs.into_iter().find(|crtc| !used_crtcs.contains(crtc)) else {
+            return Ok(None);
+        };
+        let pipe = self
+            .resources
+            .crtcs()
+            .iter()
+            .position(|&known| known == crtc)
+            .expect("the CRTC came from the resources") as u32;
+        let plane_of = |kind: u64| {
+            self.planes
+                .iter()
+                .find(|(_, info, plane_kind)| {
+                    *plane_kind == kind
+                        && self
+                            .resources
+                            .filter_crtcs(info.possible_crtcs())
+                            .contains(&crtc)
+                })
+                .map(|(handle, _, _)| *handle)
+        };
+        let Some(primary) = plane_of(PRIMARY) else {
+            return Ok(None);
+        };
+        let mode = *connector
+            .modes()
+            .iter()
+            .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+            .unwrap_or(&connector.modes()[0]);
+        let props = self.card.props(connector.handle())?;
+        let identity = props
+            .value("EDID")
+            .filter(|&blob| blob != 0)
+            .and_then(|blob| self.card.get_property_blob(blob).ok())
+            .and_then(|bytes| edid::identify(&bytes));
+        let physical_mm = connector
+            .size()
+            .map_or((0, 0), |(width, height)| (width as i32, height as i32));
+        let (width, height) = mode.size();
+        let (_, _, htotal) = mode.hsync();
+        let (_, _, vtotal) = mode.vsync();
+        let refresh = (u64::from(mode.clock()) * 1_000_000
+            / (u64::from(htotal) * u64::from(vtotal)).max(1)) as u32;
+        let size = (u32::from(width), u32::from(height));
+        let info = OutputInfo {
+            key: u32::from(connector.handle()),
+            name: format!(
+                "{}-{}",
+                connector.interface().as_str(),
+                connector.interface_id()
+            ),
+            make: identity
+                .as_ref()
+                .map_or_else(|| "Unknown".into(), |identity| identity.make.clone()),
+            model: identity.map_or_else(|| "Display".into(), |identity| identity.model),
+            physical_mm,
+            mode: size,
+            refresh,
+            scale_120: default_scale(size, physical_mm),
+            fourcc: XRGB8888,
+            formats: plane_formats(self.card, &self.card.props(primary)?, XRGB8888),
+        };
+        Ok(Some(Assignment {
+            connector: connector.handle(),
+            crtc,
+            pipe,
+            primary,
+            cursor: plane_of(CURSOR),
+            mode,
+            info,
+        }))
+    }
+}

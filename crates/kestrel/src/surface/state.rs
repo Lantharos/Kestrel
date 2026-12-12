@@ -40,6 +40,7 @@ pub(crate) struct Pending {
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
     pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
+    pub(crate) game: Option<bool>,
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
 }
@@ -73,6 +74,9 @@ impl Pending {
         }
         if newer.viewport_destination.is_some() {
             self.viewport_destination = newer.viewport_destination;
+        }
+        if newer.game.is_some() {
+            self.game = newer.game;
         }
     }
 }

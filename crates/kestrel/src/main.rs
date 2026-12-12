@@ -19,8 +19,16 @@ use std::process::ExitCode;
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn main() -> ExitCode {
-    let command: Vec<String> = std::env::args().skip(1).collect();
-    match event_loop::run(&command) {
+    let mut command: Vec<String> = std::env::args().skip(1).collect();
+    let choice = match command.first().map(String::as_str) {
+        Some("--native") => backend::Choice::Native,
+        Some("--nested") => backend::Choice::Nested,
+        _ => backend::Choice::Automatic,
+    };
+    if !matches!(choice, backend::Choice::Automatic) {
+        command.remove(0);
+    }
+    match event_loop::run(choice, &command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("kestrel: {error}");

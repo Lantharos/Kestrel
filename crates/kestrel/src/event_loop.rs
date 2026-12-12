@@ -4,16 +4,16 @@ use std::sync::Arc;
 use wayland_server::{Display, ListeningSocket};
 
 use crate::Error;
-use crate::backend::{Backend, Event};
+use crate::backend::{Backend, Choice, Event};
 use crate::poller::{BACKEND, DISPLAY, LISTENER, Poller, SETTINGS};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
 use crate::state::State;
 use crate::wayland::{self, ClientState};
 
-pub(crate) fn run(command: &[String]) -> Result<(), Error> {
-    let mut backend = Backend::open()?;
-    let renderer = Renderer::new(backend.main_device())?;
+pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
+    let mut backend = Backend::open(choice)?;
+    let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
     wayland::create_globals(&handle);
@@ -44,9 +44,13 @@ pub(crate) fn run(command: &[String]) -> Result<(), Error> {
     }
 
     while state.running {
-        backend.update_cursor(&mut state);
+        backend.update_cursor(&mut state)?;
+        let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
+        for &key in &keys {
+            backend.set_variable_refresh(key, state.wants_variable_refresh(key));
+        }
         state.render(&mut backend)?;
-        for key in state.outputs.iter().map(|output| output.key()).collect::<Vec<_>>() {
+        for key in keys {
             if backend.ready(key) && state.wants_frame(key) {
                 backend.request_frame(key)?;
             }
@@ -134,9 +138,7 @@ fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Resul
                 state.pointer_axis(AxisEvent::Direction { axis, direction })
             }
             Event::PointerFrame => state.pointer_frame(),
-            Event::Keymap { format, fd, size } => {
-                state.keymap_changed(Keymap { format, fd, size })
-            }
+            Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
             Event::KeyboardEnter { keys } => state.seat.pressed = keys,
             Event::KeyboardLeave => state.keyboard_left(),
             Event::Key { time, key, pressed } => state.key(time, key, pressed),

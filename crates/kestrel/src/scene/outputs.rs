@@ -13,8 +13,7 @@ impl State {
             let bounds = element.bounds();
             let outputs = entered.entry(element.surface.clone()).or_default();
             for output in &self.outputs {
-                if !bounds.intersect(output.rect()).is_empty() && !outputs.contains(&output.key())
-                {
+                if !bounds.intersect(output.rect()).is_empty() && !outputs.contains(&output.key()) {
                     outputs.push(output.key());
                 }
             }
@@ -92,7 +91,8 @@ impl State {
     fn shown_on(&self, surface: &ObjectId, output: u32) -> bool {
         self.surfaces.get(surface).is_some_and(|surface| {
             surface.outputs.contains(&output)
-                || surface.outputs.is_empty() && self.outputs.first().map(|o| o.key()) == Some(output)
+                || surface.outputs.is_empty()
+                    && self.outputs.first().map(|o| o.key()) == Some(output)
         })
     }
 
@@ -122,6 +122,21 @@ impl State {
                         .surfaces
                         .get(&element.surface)
                         .is_some_and(|surface| !surface.callbacks.is_empty())
+            })
+    }
+
+    pub(crate) fn wants_variable_refresh(&self, output: u32) -> bool {
+        self.windows
+            .stack
+            .iter()
+            .rev()
+            .find(|window| window.visible() && self.shown_on(&window.surface, output))
+            .is_some_and(|window| {
+                window.fullscreen
+                    && self
+                        .surfaces
+                        .get(&window.surface)
+                        .is_some_and(|surface| surface.game)
             })
     }
 }

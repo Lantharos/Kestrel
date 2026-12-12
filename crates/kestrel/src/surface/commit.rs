@@ -138,6 +138,9 @@ impl State {
         if let Some(destination) = pending.viewport_destination {
             surface.viewport_destination = destination;
         }
+        if let Some(game) = pending.game {
+            surface.game = game;
+        }
         if let Some(input) = pending.input {
             surface.input = input;
         }
