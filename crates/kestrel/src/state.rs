@@ -2,6 +2,7 @@ use crate::render::Material;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
+use wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1;
 
 use wayland_protocols::wp::linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1;
 use wayland_server::DisplayHandle;
@@ -29,6 +30,7 @@ pub(crate) struct GlassChoice {
 }
 
 pub(crate) struct State {
+    pub(crate) toplevel_lists: Vec<ExtForeignToplevelListV1>,
     pub(crate) glass_choice: GlassChoice,
     pub(crate) display: DisplayHandle,
     pub(crate) renderer: Renderer,
@@ -62,6 +64,7 @@ impl State {
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
+            toplevel_lists: Vec::new(),
             glass_choice: GlassChoice {
                 window: Material::Luca,
                 transient: Material::Luca,

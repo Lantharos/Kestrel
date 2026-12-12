@@ -1,0 +1,162 @@
+mod control;
+
+use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
+    ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
+    ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
+};
+use wayland_server::backend::{ClientId, ObjectId};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_manager_v1::KestrelToplevelControlManagerV1;
+
+pub(crate) use control::Controls;
+
+use crate::state::State;
+
+pub(crate) fn create_globals(display: &DisplayHandle) {
+    display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(1, ());
+}
+
+#[derive(Default)]
+pub(crate) struct Listing {
+    pub(crate) identifier: String,
+    pub(crate) title: String,
+    pub(crate) app_id: String,
+    pub(crate) handles: Vec<ExtForeignToplevelHandleV1>,
+    pub(crate) controls: Controls,
+}
+
+impl Listing {
+    fn describe(&self, handle: &ExtForeignToplevelHandleV1) {
+        handle.title(self.title.clone());
+        handle.app_id(self.app_id.clone());
+        handle.done();
+    }
+}
+
+impl State {
+    pub(crate) fn list_window(&mut self, surface: &ObjectId) {
+        let lists = self.toplevel_lists.clone();
+        for list in lists {
+            self.announce_to(&list, surface);
+        }
+    }
+
+    fn announce_to(&mut self, list: &ExtForeignToplevelListV1, surface: &ObjectId) {
+        let Some(client) = list.client() else {
+            return;
+        };
+        let Some(window) = self.windows.window_mut(surface) else {
+            return;
+        };
+        let Ok(handle) = client.create_resource::<ExtForeignToplevelHandleV1, _, State>(
+            &self.display,
+            list.version(),
+            surface.clone(),
+        ) else {
+            return;
+        };
+        list.toplevel(&handle);
+        handle.identifier(window.listing.identifier.clone());
+        window.listing.describe(&handle);
+        window.listing.handles.push(handle);
+    }
+
+    pub(crate) fn unlist_window(&mut self, surface: &ObjectId) {
+        if let Some(window) = self.windows.window_mut(surface) {
+            for handle in window.listing.handles.drain(..) {
+                handle.closed();
+            }
+        }
+    }
+
+    pub(crate) fn describe_window(
+        &mut self,
+        surface: &ObjectId,
+        title: Option<String>,
+        app_id: Option<String>,
+    ) {
+        let Some(window) = self.windows.window_mut(surface) else {
+            return;
+        };
+        if let Some(title) = title {
+            window.listing.title = title;
+        }
+        if let Some(app_id) = app_id {
+            window.listing.app_id = app_id;
+        }
+        for handle in &window.listing.handles {
+            window.listing.describe(handle);
+        }
+    }
+}
+
+impl GlobalDispatch<ExtForeignToplevelListV1, ()> for State {
+    fn bind(
+        state: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<ExtForeignToplevelListV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let list = data_init.init(resource, ());
+        let mapped: Vec<ObjectId> = state
+            .windows
+            .stack
+            .iter()
+            .filter(|window| window.mapped)
+            .map(|window| window.surface.clone())
+            .collect();
+        for surface in mapped {
+            state.announce_to(&list, &surface);
+        }
+        state.toplevel_lists.push(list);
+    }
+}
+
+impl Dispatch<ExtForeignToplevelListV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        list: &ExtForeignToplevelListV1,
+        request: ext_foreign_toplevel_list_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_foreign_toplevel_list_v1::Request::Stop = request {
+            state.toplevel_lists.retain(|known| known != list);
+            list.finished();
+        }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, list: &ExtForeignToplevelListV1, _: &()) {
+        state.toplevel_lists.retain(|known| known != list);
+    }
+}
+
+impl Dispatch<ExtForeignToplevelHandleV1, ObjectId> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtForeignToplevelHandleV1,
+        _: ext_foreign_toplevel_handle_v1::Request,
+        _: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: ClientId,
+        handle: &ExtForeignToplevelHandleV1,
+        surface: &ObjectId,
+    ) {
+        if let Some(window) = state.windows.window_mut(surface) {
+            window.listing.handles.retain(|known| known != handle);
+        }
+    }
+}

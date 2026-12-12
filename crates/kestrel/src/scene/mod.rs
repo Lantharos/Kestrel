@@ -74,7 +74,7 @@ impl State {
                 self.windows
                     .stack
                     .iter()
-                    .filter(|window| window.mapped)
+                    .filter(|window| window.visible())
                     .map(|window| window.surface.clone()),
             )
             .chain(layers(LAYER_TOP))

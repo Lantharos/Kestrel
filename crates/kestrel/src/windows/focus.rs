@@ -29,10 +29,37 @@ impl State {
                     if window.configured {
                         self.configure_window(&id);
                     }
+                    self.window_state_changed(&id);
                 }
             }
         }
         self.refocus();
+    }
+
+    pub(crate) fn activate_window(&mut self, id: &ObjectId) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let restored = std::mem::replace(&mut window.minimized, false);
+        if restored {
+            self.window_state_changed(id);
+        }
+        self.focus(Some(id.clone()));
+    }
+
+    pub(crate) fn minimize_window(&mut self, id: &ObjectId) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if window.minimized {
+            return;
+        }
+        window.minimized = true;
+        self.damaged = true;
+        if self.windows.focused.as_ref() == Some(id) {
+            self.focus(None);
+        }
+        self.window_state_changed(id);
     }
 
     pub(crate) fn refocus(&mut self) {
@@ -59,7 +86,7 @@ impl State {
             windows
                 .focused
                 .clone()
-                .filter(|id| windows.window(id).is_some_and(|window| window.mapped))
+                .filter(|id| windows.window(id).is_some_and(|window| window.visible()))
         };
         let target = popup.or_else(layer).or_else(window);
         if target.is_none()
@@ -68,7 +95,7 @@ impl State {
                 .stack
                 .iter()
                 .rev()
-                .find(|window| window.mapped)
+                .find(|window| window.visible())
                 .map(|window| window.surface.clone())
         {
             self.focus(Some(top));

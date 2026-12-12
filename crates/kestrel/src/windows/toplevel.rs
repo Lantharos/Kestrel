@@ -84,6 +84,7 @@ impl State {
             position
         };
         self.windows.stack.push(window);
+        self.list_window(id);
         self.focus(Some(id.clone()));
         self.damaged = true;
     }
@@ -96,6 +97,8 @@ impl State {
             return;
         }
         window.mapped = false;
+        window.minimized = false;
+        self.unlist_window(id);
         let children: Vec<ObjectId> = self
             .windows
             .popups

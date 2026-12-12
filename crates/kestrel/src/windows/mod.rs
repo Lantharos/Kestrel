@@ -19,6 +19,7 @@ pub(crate) use popup::Positioner;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Role;
+use crate::wayland::toplevels::Listing;
 
 pub(crate) struct Window {
     pub(crate) surface: ObjectId,
@@ -37,6 +38,14 @@ pub(crate) struct Window {
     pub(crate) restore: Option<Rect>,
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
+    pub(crate) minimized: bool,
+    pub(crate) listing: Listing,
+}
+
+impl Window {
+    pub(crate) fn visible(&self) -> bool {
+        self.mapped && !self.minimized
+    }
 }
 
 pub(crate) struct Popup {

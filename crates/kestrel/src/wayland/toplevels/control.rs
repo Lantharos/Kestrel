@@ -1,0 +1,144 @@
+use wayland_server::backend::{ClientId, ObjectId};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use kestrel_protocols::toplevel_control::server::{
+    kestrel_toplevel_control_manager_v1::{self, KestrelToplevelControlManagerV1},
+    kestrel_toplevel_control_v1::{self, KestrelToplevelControlV1},
+};
+
+use crate::state::State;
+
+#[derive(Default)]
+pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
+
+impl Controls {
+    fn send(&self, state: kestrel_toplevel_control_v1::State) {
+        for control in &self.0 {
+            control.state(state);
+        }
+    }
+}
+
+impl State {
+    fn control_state(&self, surface: &ObjectId) -> kestrel_toplevel_control_v1::State {
+        let mut flags = kestrel_toplevel_control_v1::State::empty();
+        if let Some(window) = self.windows.window(surface) {
+            flags.set(
+                kestrel_toplevel_control_v1::State::Activated,
+                window.activated,
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Minimized,
+                window.minimized,
+            );
+        }
+        flags
+    }
+
+    pub(crate) fn window_state_changed(&self, surface: &ObjectId) {
+        if let Some(window) = self.windows.window(surface) {
+            window.listing.controls.send(self.control_state(surface));
+        }
+    }
+}
+
+impl GlobalDispatch<KestrelToplevelControlManagerV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<KestrelToplevelControlManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        manager: &KestrelToplevelControlManagerV1,
+        request: kestrel_toplevel_control_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } = request
+        else {
+            return;
+        };
+        let surface = handle.data::<ObjectId>().cloned();
+        let control = data_init.init(id, surface.clone());
+        let Some(surface) = surface else {
+            return;
+        };
+        let flags = state.control_state(&surface);
+        let Some(window) = state.windows.window_mut(&surface) else {
+            return;
+        };
+        if window
+            .listing
+            .controls
+            .0
+            .iter()
+            .any(|known| known.id().same_client_as(&control.id()))
+        {
+            manager.post_error(
+                kestrel_toplevel_control_manager_v1::Error::ControlExists,
+                "the window already has a control object",
+            );
+            return;
+        }
+        control.state(flags);
+        window.listing.controls.0.push(control);
+    }
+}
+
+impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &KestrelToplevelControlV1,
+        request: kestrel_toplevel_control_v1::Request,
+        surface: &Option<ObjectId>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let Some(surface) = surface else {
+            return;
+        };
+        if !state
+            .windows
+            .window(surface)
+            .is_some_and(|window| window.mapped)
+        {
+            return;
+        }
+        match request {
+            kestrel_toplevel_control_v1::Request::Activate => state.activate_window(surface),
+            kestrel_toplevel_control_v1::Request::Minimize => state.minimize_window(surface),
+            kestrel_toplevel_control_v1::Request::Close => {
+                if let Some(window) = state.windows.window(surface) {
+                    window.toplevel.close();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: ClientId,
+        control: &KestrelToplevelControlV1,
+        surface: &Option<ObjectId>,
+    ) {
+        if let Some(window) = surface
+            .as_ref()
+            .and_then(|surface| state.windows.window_mut(surface))
+        {
+            window.listing.controls.0.retain(|known| known != control);
+        }
+    }
+}

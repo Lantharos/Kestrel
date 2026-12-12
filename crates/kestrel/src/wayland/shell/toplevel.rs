@@ -5,6 +5,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, New, Resource};
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::shell::raw;
+use crate::wayland::toplevels::Listing;
 use crate::windows::Window;
 
 const CAPABILITY_MAXIMIZE: u32 = 2;
@@ -37,6 +38,7 @@ impl State {
                     .collect(),
             );
         }
+        let identifier = format!("kestrel-{}", self.next_serial());
         self.windows.stack.insert(
             0,
             Window {
@@ -56,6 +58,11 @@ impl State {
                 restore: None,
                 min_size: (0, 0),
                 max_size: (0, 0),
+                minimized: false,
+                listing: Listing {
+                    identifier,
+                    ..Listing::default()
+                },
             },
         );
     }
@@ -99,6 +106,13 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
                     window.min_size = (width, height);
                 }
             }
+            xdg_toplevel::Request::SetTitle { title } => {
+                state.describe_window(surface, Some(title), None)
+            }
+            xdg_toplevel::Request::SetAppId { app_id } => {
+                state.describe_window(surface, None, Some(app_id))
+            }
+            xdg_toplevel::Request::SetMinimized => state.minimize_window(surface),
             xdg_toplevel::Request::SetMaximized => state.set_maximized(surface, true),
             xdg_toplevel::Request::UnsetMaximized => state.set_maximized(surface, false),
             xdg_toplevel::Request::SetFullscreen { .. } => state.set_fullscreen(surface, true),
