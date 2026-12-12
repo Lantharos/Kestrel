@@ -29,6 +29,7 @@ pub(crate) enum Role {
     Toplevel,
     Popup,
     Layer,
+    Decoration,
     Cursor,
 }
 

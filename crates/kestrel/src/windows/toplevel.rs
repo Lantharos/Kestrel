@@ -49,6 +49,7 @@ impl State {
             (true, true) => self.follow_resize(id, size.unwrap_or((0, 0))),
             (false, false) => {}
         }
+        self.configure_bar(id);
     }
 
     fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
@@ -70,14 +71,15 @@ impl State {
         };
         let mut window = self.windows.stack.remove(index);
         window.mapped = true;
+        let bar = window.bar_height();
         window.position = if window.fullscreen {
             (0, 0)
         } else if window.maximized {
-            (usable.x0, usable.y0)
+            (usable.x0, usable.y0 + bar)
         } else {
             let mut position = (
                 usable.x0 + (usable.width() - size.0).max(0) / 2,
-                usable.y0 + (usable.height() - size.1).max(0) / 2,
+                usable.y0 + bar + (usable.height() - size.1 - bar).max(0) / 2,
             );
             while occupied.contains(&position) {
                 position = (position.0 + CASCADE, position.1 + CASCADE);
@@ -170,6 +172,7 @@ impl State {
             .configure(window.size.0, window.size.1, states);
         window.xdg_surface.configure(serial);
         window.configured = true;
+        self.configure_bar(id);
     }
 
     pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {
@@ -192,9 +195,10 @@ impl State {
                 window.size.0,
                 window.size.1,
             ));
-            window.size = (usable.width(), usable.height());
+            let bar = window.bar_height();
+            window.size = (usable.width(), usable.height() - bar);
             if window.mapped {
-                window.position = (usable.x0, usable.y0);
+                window.position = (usable.x0, usable.y0 + bar);
             }
         } else if let Some(restore) = window.restore.take() {
             window.size = (restore.width(), restore.height());
@@ -255,10 +259,16 @@ impl State {
             .stack
             .iter_mut()
             .filter_map(|window| {
+                let bar = window.bar_height();
                 let target = if window.fullscreen {
                     output
                 } else if window.maximized {
-                    usable
+                    Rect::new(
+                        usable.x0,
+                        usable.y0 + bar,
+                        usable.width(),
+                        usable.height() - bar,
+                    )
                 } else {
                     return None;
                 };

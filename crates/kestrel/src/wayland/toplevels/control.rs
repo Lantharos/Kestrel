@@ -32,6 +32,10 @@ impl State {
                 kestrel_toplevel_control_v1::State::Minimized,
                 window.minimized,
             );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Decorated,
+                window.decorated,
+            );
         }
         flags
     }

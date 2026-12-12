@@ -33,6 +33,7 @@ pub(crate) struct GlassChoice {
 
 pub(crate) struct State {
     pub(crate) toplevel_lists: Vec<ExtForeignToplevelListV1>,
+    pub(crate) decoration_managers: usize,
     pub(crate) motions: Motions,
     pub(crate) glass_choice: GlassChoice,
     pub(crate) display: DisplayHandle,
@@ -71,6 +72,7 @@ impl State {
         let settings = Settings::new()?;
         Ok(Self {
             toplevel_lists: Vec::new(),
+            decoration_managers: 0,
             motions: Motions::default(),
             glass_choice: GlassChoice {
                 window: Material::Luca,

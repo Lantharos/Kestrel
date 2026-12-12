@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_decoration_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="kestrel_decoration_manager_v1" version="1">
+    <description summary="draw the title bars of other clients' windows">
+      A window that asks for server-side decorations gets room for a title
+      bar above its geometry, and the decorated state of its
+      kestrel_toplevel_control_v1 object says so. A shell fills that room
+      with a surface of its own through this manager.
+    </description>
+
+    <enum name="error">
+      <entry name="role" value="0" summary="the surface already has a role"/>
+      <entry name="decoration_exists" value="1"
+             summary="the window already has a title bar from this client"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroying the manager leaves decoration objects it created intact.
+      </description>
+    </request>
+
+    <request name="get_decoration">
+      <description summary="make a surface the title bar of a window">
+        Gives the surface the decoration role. The compositor shows it in
+        the room above the window, with the window's position, stacking,
+        corners and animations, while the window is decorated, mapped and
+        not fullscreen, and sends a configure event right away. If the
+        window is already closed, the object is inert and gets no events.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_decoration_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_decoration_v1" version="1">
+    <description summary="the title bar of one window">
+      Requests for a window that has closed are ignored.
+    </description>
+
+    <enum name="state" bitfield="true">
+      <entry name="activated" value="1" summary="the window has the keyboard"/>
+      <entry name="maximized" value="2" summary="the window fills the work area"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="remove the title bar">
+        The surface loses its role and the room above the window stays empty.
+      </description>
+    </request>
+
+    <request name="ack_configure">
+      <description summary="say which configure the next commit answers"/>
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="move">
+      <description summary="start moving the window with the pointer">
+        Answers a button press on the title bar, as xdg_toplevel.move does.
+      </description>
+      <arg name="seat" type="object" interface="wl_seat"/>
+      <arg name="serial" type="uint" summary="serial of the press"/>
+    </request>
+
+    <request name="toggle_maximized">
+      <description summary="maximize the window, or restore it"/>
+    </request>
+
+    <request name="minimize">
+      <description summary="hide the window until it is activated"/>
+    </request>
+
+    <request name="close">
+      <description summary="ask the window's client to close it"/>
+    </request>
+
+    <event name="configure">
+      <description summary="the size and state of the title bar">
+        Sent when the object is created and whenever the window's width or
+        state changes. The surface should be drawn at this size in surface
+        coordinates and committed after ack_configure.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+      <arg name="state" type="uint" enum="state"/>
+    </event>
+  </interface>
+</protocol>

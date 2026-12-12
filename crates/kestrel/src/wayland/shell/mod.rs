@@ -1,9 +1,11 @@
+mod decoration;
 mod layer;
 mod popup;
 mod toplevel;
 
 use std::sync::Mutex;
 
+use wayland_protocols::xdg::decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
 use wayland_protocols::xdg::shell::server::{xdg_positioner, xdg_surface, xdg_wm_base};
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 use wayland_server::backend::ObjectId;
@@ -19,6 +21,7 @@ use crate::windows::Positioner;
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
     display.create_global::<State, ZwlrLayerShellV1, ()>(5, ());
+    display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
 }
 
 pub(crate) fn raw<T: Into<u32>>(value: WEnum<T>) -> u32 {

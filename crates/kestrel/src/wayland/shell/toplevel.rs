@@ -64,6 +64,8 @@ impl State {
                     identifier,
                     ..Listing::default()
                 },
+                decorated: false,
+                bar: None,
             },
         );
     }

@@ -13,6 +13,7 @@ use wayland_server::protocol::{
 };
 
 use crate::state::{HostRequest, State};
+use crate::windows::Edge;
 
 pub(crate) const DEFAULT_SHAPE: u32 = 1;
 
@@ -45,6 +46,7 @@ pub(crate) struct Seat {
     pub(crate) modifiers: [u32; 4],
     pub(crate) pressed: Vec<u32>,
     pub(crate) swallowed: Vec<u32>,
+    pub(crate) edge: Option<Edge>,
     pub(crate) repeat: (i32, i32),
     pub(crate) cursor: Cursor,
     pub(crate) data_devices: Vec<WlDataDevice>,
@@ -65,6 +67,7 @@ impl Default for Seat {
             modifiers: [0; 4],
             pressed: Vec::new(),
             swallowed: Vec::new(),
+            edge: None,
             repeat: (25, 600),
             cursor: Cursor::Shape(DEFAULT_SHAPE),
             data_devices: Vec::new(),

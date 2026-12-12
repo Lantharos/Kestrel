@@ -1,4 +1,5 @@
 mod control;
+mod decoration;
 
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
     ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
@@ -7,6 +8,7 @@ use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
 use wayland_server::backend::{ClientId, ObjectId};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
+use kestrel_protocols::decoration::server::kestrel_decoration_manager_v1::KestrelDecorationManagerV1;
 use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_manager_v1::KestrelToplevelControlManagerV1;
 
 pub(crate) use control::Controls;
@@ -16,6 +18,7 @@ use crate::state::State;
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
     display.create_global::<State, KestrelToplevelControlManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelDecorationManagerV1, ()>(1, ());
 }
 
 #[derive(Default)]

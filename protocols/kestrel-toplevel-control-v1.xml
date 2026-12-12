@@ -61,6 +61,8 @@
     <enum name="state" bitfield="true">
       <entry name="activated" value="1" summary="the window has the keyboard"/>
       <entry name="minimized" value="2" summary="the window is hidden"/>
+      <entry name="decorated" value="4"
+             summary="the window wants a title bar from kestrel_decoration_v1"/>
     </enum>
 
     <request name="destroy" type="destructor">

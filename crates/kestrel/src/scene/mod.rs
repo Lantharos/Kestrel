@@ -156,7 +156,11 @@ impl State {
             if !window.visible() && !self.shows_while_hidden(&window.surface) {
                 continue;
             }
-            let Some(frame) = self.windows.frame(window, &self.surfaces) else {
+            let Some(frame) = self
+                .windows
+                .frame(window, &self.surfaces)
+                .map(|frame| window.outer(frame))
+            else {
                 continue;
             };
             let look = Look {
@@ -167,6 +171,11 @@ impl State {
             };
             let motion = self.window_motion(&window.surface, frame);
             let start = elements.len();
+            if let Some(bar) = &window.bar
+                && let Some(origin) = self.windows.surface_origin(&bar.surface)
+            {
+                self.push_tree(&bar.surface, origin, elements, !window.minimized);
+            }
             if let Some(origin) = self.windows.surface_origin(&window.surface) {
                 self.push_tree(&window.surface, origin, elements, !window.minimized);
             }

@@ -69,7 +69,20 @@ impl State {
 
     pub(crate) fn refocus_pointer(&mut self) {
         let target = self.scene.hit(&self.surfaces, self.seat.position);
-        self.set_pointer_focus(target);
+        let edge = self.edge_at(target.as_ref());
+        match &edge {
+            Some(edge) => {
+                self.set_pointer_focus(None);
+                self.set_cursor(Cursor::Shape(edge.cursor()));
+            }
+            None => {
+                if self.seat.edge.is_some() {
+                    self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
+                }
+                self.set_pointer_focus(target);
+            }
+        }
+        self.seat.edge = edge;
     }
 
     fn set_pointer_focus(&mut self, target: Option<ObjectId>) {
@@ -108,6 +121,11 @@ impl State {
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if pressed {
             self.seat.buttons += 1;
+            if let Some(edge) = self.seat.edge.clone() {
+                self.focus(Some(edge.window.clone()));
+                self.start_resize(&edge.window, edge.edges);
+                return;
+            }
             if self.click_focus() {
                 self.seat.swallowed.push(button);
                 return;

@@ -1,3 +1,5 @@
+mod decoration;
+mod edges;
 mod focus;
 mod grab;
 mod layer;
@@ -10,6 +12,8 @@ use wayland_protocols::xdg::shell::server::{
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 use wayland_server::backend::ObjectId;
 
+pub(crate) use decoration::Bar;
+pub(crate) use edges::Edge;
 pub(crate) use grab::Grab;
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
@@ -41,6 +45,8 @@ pub(crate) struct Window {
     pub(crate) minimized: bool,
     pub(crate) icon: Option<(ObjectId, Rect)>,
     pub(crate) listing: Listing,
+    pub(crate) decorated: bool,
+    pub(crate) bar: Option<Bar>,
 }
 
 impl Window {
@@ -138,6 +144,11 @@ impl Windows {
         if let Some(window) = self.window(surface) {
             return window.mapped.then_some(window.position);
         }
+        if let Some(window) = self.window_of_bar(surface) {
+            let bar = window.bar_height();
+            return (window.mapped && bar > 0)
+                .then_some((window.position.0, window.position.1 - bar));
+        }
         if let Some(popup) = self.popup(surface) {
             let parent = self.geometry_origin(popup.parent.as_ref()?)?;
             return popup
@@ -182,7 +193,10 @@ impl Windows {
         while let Some(parent) = self.popup(&current).and_then(|popup| popup.parent.clone()) {
             current = parent;
         }
-        current
+        match self.window_of_bar(&current) {
+            Some(window) => window.surface.clone(),
+            None => current,
+        }
     }
 
     pub(crate) fn popups_of<'a>(&'a self, root: &'a ObjectId) -> impl Iterator<Item = &'a Popup> {
@@ -201,11 +215,13 @@ impl State {
             Role::Toplevel => self.toplevel_committed(id),
             Role::Popup => self.popup_committed(id),
             Role::Layer => self.layer_committed(id),
+            Role::Decoration => self.damaged = true,
             Role::Cursor | Role::Subsurface | Role::None => {}
         }
     }
 
     pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
+        self.forget_bar(id);
         if self.windows.window(id).is_some() {
             self.unmap_window(id);
             self.windows.stack.retain(|window| window.surface != *id);
