@@ -1,11 +1,14 @@
 mod damage;
 mod frame;
+mod look;
 
 use std::collections::HashMap;
 
 use wayland_server::backend::ObjectId;
 
-use crate::rect::Rect;
+pub(crate) use look::{Look, Motion};
+
+use crate::rect::{Area, Rect};
 use crate::render::{Material, TextureId};
 use crate::seat::Cursor;
 use crate::state::State;
@@ -15,12 +18,34 @@ use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP};
 #[derive(Clone)]
 pub(crate) struct Element {
     pub(crate) surface: ObjectId,
+    pub(crate) window: Option<ObjectId>,
     pub(crate) rect: Rect,
     pub(crate) texture: TextureId,
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
     pub(crate) background: bool,
     pub(crate) glass: Option<(Material, Vec<Rect>)>,
+    pub(crate) look: Option<Look>,
+    pub(crate) shadow: bool,
+    pub(crate) motion: Motion,
+}
+
+impl Element {
+    pub(crate) fn shown(&self) -> Area {
+        self.motion.apply(Area::of(self.rect))
+    }
+
+    pub(crate) fn bounds(&self) -> Rect {
+        let content = self.shown().bounds();
+        match self
+            .look
+            .filter(|_| self.shadow)
+            .and_then(|look| look.shadow(self.motion))
+        {
+            Some(shadow) => content.union(shadow.bounds()),
+            None => content,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -68,26 +93,18 @@ impl State {
                 .filter(move |layer| layer.mapped && layer.current.layer == level)
                 .map(|layer| layer.surface.clone())
         };
-        let backgrounds: Vec<ObjectId> = layers(LAYER_BACKGROUND).collect();
-        let roots: Vec<ObjectId> = layers(LAYER_BOTTOM)
-            .chain(
-                self.windows
-                    .stack
-                    .iter()
-                    .filter(|window| window.visible())
-                    .map(|window| window.surface.clone()),
-            )
-            .chain(layers(LAYER_TOP))
-            .chain(layers(LAYER_OVERLAY))
-            .collect();
-        for root in &backgrounds {
-            self.push_root(root, &mut elements);
+        for root in layers(LAYER_BACKGROUND) {
+            self.push_root(&root, &mut elements);
         }
         for element in &mut elements {
             element.background = true;
         }
-        for root in &roots {
-            self.push_root(root, &mut elements);
+        for root in layers(LAYER_BOTTOM) {
+            self.push_root(&root, &mut elements);
+        }
+        self.push_windows(&mut elements);
+        for root in layers(LAYER_TOP).chain(layers(LAYER_OVERLAY)) {
+            self.push_root(&root, &mut elements);
         }
         if let Cursor::Surface {
             surface,
@@ -103,6 +120,61 @@ impl State {
             self.push_tree(surface, origin, &mut elements, false);
         }
         elements
+    }
+
+    fn push_windows(&self, elements: &mut Vec<Element>) {
+        let now = self.motions.now;
+        let mut ghosts = self.motions.ghosts.iter().peekable();
+        for (depth, window) in self.windows.stack.iter().enumerate() {
+            while let Some(ghost) = ghosts.next_if(|ghost| ghost.depth <= depth) {
+                elements.extend(ghost.element().map(|mut element| {
+                    if let Some(now) = now {
+                        element.motion = ghost.animation.motion(ghost.look.frame, now);
+                    }
+                    element
+                }));
+            }
+            if !window.visible() && !self.shows_while_hidden(&window.surface) {
+                continue;
+            }
+            let Some(frame) = self.windows.frame(window, &self.surfaces) else {
+                continue;
+            };
+            let look = Look {
+                frame,
+                rounded: !window.fullscreen,
+                shadow: !window.fullscreen && !window.maximized,
+                focused: window.activated,
+            };
+            let motion = self.window_motion(&window.surface, frame);
+            let start = elements.len();
+            if let Some(origin) = self.windows.surface_origin(&window.surface) {
+                self.push_tree(&window.surface, origin, elements, !window.minimized);
+            }
+            for (index, element) in elements[start..].iter_mut().enumerate() {
+                element.window = Some(window.surface.clone());
+                element.look = Some(look);
+                element.shadow = index == 0;
+                element.motion = motion;
+            }
+            let popups = elements.len();
+            for popup in self.windows.popups_of(&window.surface) {
+                if let Some(origin) = self.windows.surface_origin(&popup) {
+                    self.push_tree(&popup, origin, elements, true);
+                }
+            }
+            for element in &mut elements[popups..] {
+                element.motion = motion;
+            }
+        }
+        for ghost in ghosts {
+            elements.extend(ghost.element().map(|mut element| {
+                if let Some(now) = now {
+                    element.motion = ghost.animation.motion(ghost.look.frame, now);
+                }
+                element
+            }));
+        }
     }
 
     fn push_root(&self, root: &ObjectId, elements: &mut Vec<Element>) {
@@ -144,12 +216,16 @@ impl State {
                     let rect = Rect::new(origin.0, origin.1, width, height);
                     elements.push(Element {
                         surface: id.clone(),
+                        window: None,
                         rect,
                         texture: content.texture,
                         source: surface.source(),
                         input,
                         background: false,
                         glass: self.glass_of(surface, rect),
+                        look: None,
+                        shadow: false,
+                        motion: Motion::default(),
                     });
                 }
                 continue;

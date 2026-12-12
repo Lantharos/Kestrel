@@ -39,6 +39,7 @@ pub(crate) struct Window {
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) minimized: bool,
+    pub(crate) icon: Option<(ObjectId, Rect)>,
     pub(crate) listing: Listing,
 }
 
@@ -134,6 +135,23 @@ impl Windows {
             Some(geometry) => (x - geometry.x0, y - geometry.y0),
             None => (x, y),
         })
+    }
+
+    pub(crate) fn frame(
+        &self,
+        window: &Window,
+        surfaces: &std::collections::HashMap<ObjectId, crate::surface::Surface>,
+    ) -> Option<Rect> {
+        let (width, height) = match window.geometry {
+            Some(geometry) => (geometry.width(), geometry.height()),
+            None => surfaces.get(&window.surface)?.size()?,
+        };
+        Some(Rect::new(
+            window.position.0,
+            window.position.1,
+            width,
+            height,
+        ))
     }
 
     pub(crate) fn root_of(&self, surface: &ObjectId) -> ObjectId {

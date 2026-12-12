@@ -63,7 +63,7 @@ impl Textures {
                     .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
                     .usage(vk::ImageUsageFlags::SAMPLED)
                     .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                    .initial_layout(vk::ImageLayout::PREINITIALIZED)
+                    .initial_layout(vk::ImageLayout::UNDEFINED)
                     .push(&mut external)
                     .push(&mut explicit),
                 None,

@@ -1,12 +1,14 @@
 mod glass;
+mod shadow;
+mod snapshot;
 
 use ash::vk;
 
 use crate::gpu::color_range;
-use crate::rect::Rect;
+use crate::rect::{Area, Rect};
 use crate::render::pipeline::SurfaceDraw;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
-use crate::render::{DrawItem, Renderer};
+use crate::render::{DrawItem, Renderer, Shape};
 
 pub(super) struct Access {
     layout: vk::ImageLayout,
@@ -32,6 +34,7 @@ pub(super) const fn access(
 pub(crate) struct Draw<'a> {
     renderer: &'a mut Renderer,
     cmd: vk::CommandBuffer,
+    output: (u32, u32),
 }
 
 pub(super) const SAMPLED: Access = access(
@@ -54,7 +57,12 @@ pub(super) const ATTACHMENT: Access = access(
 impl<'a> Draw<'a> {
     pub(crate) fn new(renderer: &'a mut Renderer) -> Self {
         let cmd = renderer.frames[renderer.current].cmd;
-        Self { renderer, cmd }
+        let output = renderer.size;
+        Self {
+            renderer,
+            cmd,
+            output,
+        }
     }
 
     pub(crate) fn record_copies(&mut self, copies: &[PendingCopy]) {
@@ -115,7 +123,7 @@ impl<'a> Draw<'a> {
         let sampled: Vec<&DrawItem> = items
             .iter()
             .filter(|item| {
-                !item.destination.intersect(region).is_empty() || (wallpaper && item.background)
+                !item.bounds().intersect(region).is_empty() || (wallpaper && item.background)
             })
             .collect();
         let mut imported: Vec<TextureId> = sampled
@@ -163,7 +171,7 @@ impl<'a> Draw<'a> {
 
         let visible: Vec<&DrawItem> = items
             .iter()
-            .filter(|item| !item.destination.intersect(region).is_empty())
+            .filter(|item| !item.bounds().intersect(region).is_empty())
             .collect();
         self.draw(image, view, &visible, region, clear);
         self.barrier(image, &attachment(family), &shared);
@@ -187,6 +195,9 @@ impl<'a> Draw<'a> {
         let size = self.renderer.size;
         self.begin(view, size, region, Some(clear));
         for item in items {
+            if let Some(shadow) = item.shadow {
+                self.shadow(shadow);
+            }
             if let Some(glass) = &item.glass {
                 let rects: Vec<Rect> = glass
                     .rects
@@ -195,23 +206,31 @@ impl<'a> Draw<'a> {
                     .filter(|rect| !rect.is_empty())
                     .collect();
                 if !rects.is_empty() {
-                    self.glass(image, view, glass.material, &rects, region);
+                    self.glass(image, view, glass.material, &rects, region, item.shape);
                 }
             }
             let texture = self.renderer.textures.get(item.texture);
             let (view, opaque) = (texture.view, texture.format.opaque);
-            self.texture(view, item.destination, item.source, item.opacity, opaque);
+            self.texture(
+                view,
+                item.destination,
+                item.source,
+                item.opacity,
+                opaque,
+                item.shape,
+            );
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
     }
 
     pub(super) fn begin(
-        &self,
+        &mut self,
         view: vk::ImageView,
         size: (u32, u32),
         area: Rect,
         clear: Option<[f32; 4]>,
     ) {
+        self.output = size;
         let device = &self.renderer.gpu.device;
         let rect = vk::Rect2D {
             offset: vk::Offset2D {
@@ -324,39 +343,34 @@ impl<'a> Draw<'a> {
     pub(super) fn texture(
         &self,
         view: vk::ImageView,
-        destination: Rect,
+        destination: Area,
         source: [f32; 4],
         opacity: f32,
         opaque: bool,
+        shape: Option<Shape>,
     ) {
-        let size = self.renderer.size;
+        let size = self.output;
         self.bind_source(self.renderer.pipelines.surface, view);
         self.push(bytemuck::bytes_of(&SurfaceDraw {
             output: [size.0 as f32, size.1 as f32],
             opacity,
             ignore_alpha: if opaque { 1.0 } else { 0.0 },
-            destination: [
-                destination.x0 as f32,
-                destination.y0 as f32,
-                destination.width() as f32,
-                destination.height() as f32,
-            ],
+            destination: destination.array(),
             source,
+            shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
+            radius: shape.map_or(-1.0, |shape| shape.radius),
+            outline: shape.map_or(0.0, |shape| shape.outline),
+            padding: [0.0; 2],
         }));
     }
 
     fn acquire(&mut self, id: TextureId) {
         let family = self.renderer.gpu.family;
         let texture = self.renderer.textures.get(id);
-        let from_layout = if texture.layout == Layout::Fresh {
-            vk::ImageLayout::PREINITIALIZED
-        } else {
-            vk::ImageLayout::GENERAL
-        };
         self.barrier(
             texture.image,
             &access(
-                from_layout,
+                vk::ImageLayout::GENERAL,
                 vk::PipelineStageFlags2::NONE,
                 vk::AccessFlags2::NONE,
                 vk::QUEUE_FAMILY_FOREIGN_EXT,

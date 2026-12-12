@@ -34,15 +34,6 @@ impl Output {
         self.scale.ceil() as i32
     }
 
-    pub(crate) fn to_physical(&self, rect: Rect) -> Rect {
-        let scale = self.scale;
-        let x0 = (f64::from(rect.x0) * scale).round() as i32;
-        let y0 = (f64::from(rect.y0) * scale).round() as i32;
-        let x1 = (f64::from(rect.x1) * scale).round() as i32;
-        let y1 = (f64::from(rect.y1) * scale).round() as i32;
-        Rect::new(x0, y0, x1 - x0, y1 - y0)
-    }
-
     pub(crate) fn damage_to_physical(&self, rect: Rect) -> Rect {
         let scale = self.scale;
         let x0 = (f64::from(rect.x0) * scale).floor() as i32 - 1;

@@ -26,6 +26,39 @@ impl Textures {
         size: (u32, u32),
         format: ClientFormat,
     ) -> Result<TextureId, Error> {
+        self.create_owned(
+            gpu,
+            size,
+            format,
+            vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
+            Source::Shm,
+        )
+    }
+
+    pub(crate) fn create_snapshot(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+    ) -> Result<TextureId, Error> {
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
+            .expect("ARGB8888 is a client format");
+        self.create_owned(
+            gpu,
+            size,
+            format,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+            Source::Snapshot,
+        )
+    }
+
+    fn create_owned(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+        format: ClientFormat,
+        usage: vk::ImageUsageFlags,
+        source: Source,
+    ) -> Result<TextureId, Error> {
         let device = &gpu.device;
         let image = unsafe {
             device.create_image(
@@ -41,7 +74,7 @@ impl Textures {
                     .array_layers(1)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
+                    .usage(usage)
                     .sharing_mode(vk::SharingMode::EXCLUSIVE)
                     .initial_layout(vk::ImageLayout::UNDEFINED),
                 None,
@@ -66,7 +99,7 @@ impl Textures {
             memory,
             size,
             format,
-            source: Source::Shm,
+            source,
             layout: Layout::Fresh,
             last_used: 0,
         }))

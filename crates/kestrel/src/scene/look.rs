@@ -1,0 +1,88 @@
+use crate::rect::{Area, Rect};
+use crate::render::{ShadowDraw, Shape};
+
+const RADIUS: f32 = 15.0;
+const OUTLINE: f32 = 1.0;
+const FOCUSED_SHADOW: (f32, f32, f32) = (24.0, 8.0, 0.59);
+const SHADOW: (f32, f32, f32) = (14.0, 4.0, 0.35);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Look {
+    pub(crate) frame: Rect,
+    pub(crate) rounded: bool,
+    pub(crate) shadow: bool,
+    pub(crate) focused: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Motion {
+    pub(crate) scale: f32,
+    pub(crate) origin: (f32, f32),
+    pub(crate) offset: (f32, f32),
+    pub(crate) opacity: f32,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            origin: (0.0, 0.0),
+            offset: (0.0, 0.0),
+            opacity: 1.0,
+        }
+    }
+}
+
+impl Motion {
+    pub(crate) fn apply(self, area: Area) -> Area {
+        Area {
+            x: self.origin.0 + (area.x - self.origin.0) * self.scale + self.offset.0,
+            y: self.origin.1 + (area.y - self.origin.1) * self.scale + self.offset.1,
+            width: area.width * self.scale,
+            height: area.height * self.scale,
+        }
+    }
+}
+
+impl Look {
+    pub(crate) fn shape(self, motion: Motion) -> Option<Shape> {
+        self.rounded.then(|| Shape {
+            area: motion.apply(Area::of(self.frame)),
+            radius: RADIUS * motion.scale,
+            outline: OUTLINE,
+        })
+    }
+
+    pub(crate) fn shadow(self, motion: Motion) -> Option<ShadowDraw> {
+        let (blur, offset, alpha) = if self.focused { FOCUSED_SHADOW } else { SHADOW };
+        self.shadow.then(|| ShadowDraw {
+            frame: motion.apply(Area::of(self.frame)),
+            radius: if self.rounded {
+                RADIUS * motion.scale
+            } else {
+                0.0
+            },
+            blur: blur * motion.scale,
+            offset: offset * motion.scale,
+            alpha: alpha * motion.opacity,
+        })
+    }
+}
+
+pub(crate) fn scaled_shape(shape: Shape, scale: f32) -> Shape {
+    Shape {
+        area: shape.area.scale(scale),
+        radius: shape.radius * scale,
+        outline: shape.outline * scale,
+    }
+}
+
+pub(crate) fn scaled_shadow(shadow: ShadowDraw, scale: f32) -> ShadowDraw {
+    ShadowDraw {
+        frame: shadow.frame.scale(scale),
+        radius: shadow.radius * scale,
+        blur: shadow.blur * scale,
+        offset: shadow.offset * scale,
+        alpha: shadow.alpha,
+    }
+}

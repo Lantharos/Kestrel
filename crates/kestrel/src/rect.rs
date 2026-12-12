@@ -128,3 +128,60 @@ impl Rect {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Area {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+}
+
+impl Area {
+    pub(crate) fn of(rect: Rect) -> Self {
+        Self {
+            x: rect.x0 as f32,
+            y: rect.y0 as f32,
+            width: rect.width() as f32,
+            height: rect.height() as f32,
+        }
+    }
+
+    pub(crate) fn bounds(self) -> Rect {
+        let x0 = self.x.floor() as i32;
+        let y0 = self.y.floor() as i32;
+        let x1 = (self.x + self.width).ceil() as i32;
+        let y1 = (self.y + self.height).ceil() as i32;
+        Rect::new(x0, y0, x1 - x0, y1 - y0)
+    }
+
+    pub(crate) fn grow(self, by: f32) -> Self {
+        Self {
+            x: self.x - by,
+            y: self.y - by,
+            width: self.width + by * 2.0,
+            height: self.height + by * 2.0,
+        }
+    }
+
+    pub(crate) fn translate(self, dx: f32, dy: f32) -> Self {
+        Self {
+            x: self.x + dx,
+            y: self.y + dy,
+            ..self
+        }
+    }
+
+    pub(crate) fn scale(self, factor: f32) -> Self {
+        Self {
+            x: self.x * factor,
+            y: self.y * factor,
+            width: self.width * factor,
+            height: self.height * factor,
+        }
+    }
+
+    pub(crate) fn array(self) -> [f32; 4] {
+        [self.x, self.y, self.width, self.height]
+    }
+}

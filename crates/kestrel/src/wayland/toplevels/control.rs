@@ -6,6 +6,7 @@ use kestrel_protocols::toplevel_control::server::{
     kestrel_toplevel_control_v1::{self, KestrelToplevelControlV1},
 };
 
+use crate::rect::Rect;
 use crate::state::State;
 
 #[derive(Default)]
@@ -122,6 +123,18 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             kestrel_toplevel_control_v1::Request::Close => {
                 if let Some(window) = state.windows.window(surface) {
                     window.toplevel.close();
+                }
+            }
+            kestrel_toplevel_control_v1::Request::SetRectangle {
+                surface: shown_on,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if let Some(window) = state.windows.window_mut(surface) {
+                    window.icon = (width > 0 && height > 0)
+                        .then(|| (shown_on.id(), Rect::new(x, y, width, height)));
                 }
             }
             _ => {}

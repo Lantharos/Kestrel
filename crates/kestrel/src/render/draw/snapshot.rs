@@ -1,0 +1,62 @@
+use ash::vk;
+
+use crate::rect::Rect;
+use crate::render::DrawItem;
+use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
+use crate::render::texture::{Layout, Source, TextureId};
+
+const FRESH: super::Access = access(
+    vk::ImageLayout::UNDEFINED,
+    vk::PipelineStageFlags2::NONE,
+    vk::AccessFlags2::NONE,
+    vk::QUEUE_FAMILY_IGNORED,
+);
+
+impl Draw<'_> {
+    pub(crate) fn snapshot(&mut self, items: &[DrawItem], into: TextureId) {
+        let mut imported: Vec<TextureId> = items
+            .iter()
+            .map(|item| item.texture)
+            .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
+            .collect();
+        imported.sort_unstable();
+        imported.dedup();
+        for &id in &imported {
+            self.acquire(id);
+        }
+        let target = self.renderer.textures.get(into);
+        let (image, view, size) = (target.image, target.view, target.size);
+        self.barrier(image, &FRESH, &ATTACHMENT);
+        self.begin(
+            view,
+            size,
+            Rect::new(0, 0, size.0 as i32, size.1 as i32),
+            Some([0.0; 4]),
+        );
+        for item in items {
+            let texture = self.renderer.textures.get(item.texture);
+            let (view, opaque) = (texture.view, texture.format.opaque);
+            self.texture(
+                view,
+                item.destination,
+                item.source,
+                item.opacity,
+                opaque,
+                item.shape,
+            );
+        }
+        unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
+        self.barrier(image, &ATTACHMENT, &SAMPLED);
+        for &id in &imported {
+            self.release(id);
+        }
+        let serial = self.renderer.serial;
+        for item in items {
+            self.renderer.textures.get_mut(item.texture).last_used = serial;
+        }
+        let snapshot = self.renderer.textures.get_mut(into);
+        snapshot.layout = Layout::Sampled;
+        snapshot.last_used = serial;
+        self.output = self.renderer.size;
+    }
+}

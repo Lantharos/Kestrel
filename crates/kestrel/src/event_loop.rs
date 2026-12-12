@@ -106,7 +106,10 @@ fn handle_host(state: &mut State, host: &mut Host) -> Result<bool, Error> {
             HostEvent::Configured => {
                 state.output_changed(host.logical_size(), host.physical_size(), host.scale_120())?
             }
-            HostEvent::Frame => frame = true,
+            HostEvent::Frame => {
+                frame = true;
+                state.damaged |= state.animating();
+            }
             HostEvent::Close => state.running = false,
             HostEvent::PointerEnter { x, y, .. } => {
                 state.host_requests.push(state.seat_cursor_request());

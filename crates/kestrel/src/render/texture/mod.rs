@@ -2,6 +2,8 @@ mod dmabuf;
 mod format;
 mod shm;
 
+use std::collections::HashSet;
+
 use ash::vk;
 
 pub(crate) use dmabuf::{DmabufParams, DmabufPlane};
@@ -17,6 +19,7 @@ pub(crate) struct TextureId(u32);
 pub(crate) enum Source {
     Shm,
     Dmabuf,
+    Snapshot,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,6 +72,7 @@ pub(crate) struct Textures {
     slots: Vec<Option<Texture>>,
     free: Vec<u32>,
     doomed: Vec<TextureId>,
+    pinned: HashSet<TextureId>,
 }
 
 impl Textures {
@@ -101,8 +105,19 @@ impl Textures {
         self.doomed.push(id);
     }
 
+    pub(crate) fn pin(&mut self, id: TextureId) {
+        self.pinned.insert(id);
+    }
+
+    pub(crate) fn unpin(&mut self, id: TextureId) {
+        self.pinned.remove(&id);
+    }
+
     pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64) {
         self.doomed.retain(|&id| {
+            if self.pinned.contains(&id) {
+                return true;
+            }
             let slot = &mut self.slots[id.0 as usize];
             let texture = slot.as_ref().expect("doomed textures are still stored");
             if texture.last_used > completed {

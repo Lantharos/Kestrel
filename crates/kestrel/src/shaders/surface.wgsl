@@ -4,7 +4,12 @@ struct Draw {
     ignore_alpha: f32,
     destination: vec4<f32>,
     source: vec4<f32>,
+    shape: vec4<f32>,
+    radius: f32,
+    outline: f32,
 }
+
+const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
 
 var<immediate> draw: Draw;
 
@@ -30,5 +35,13 @@ fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
 fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     color.a = max(color.a, draw.ignore_alpha);
-    return color * draw.opacity;
+    if draw.radius < 0.0 {
+        return color * draw.opacity;
+    }
+    let distance = shape_distance(surface_in.position.xy, draw.shape, draw.radius);
+    if draw.outline > 0.0 {
+        let band = clamp(distance + draw.outline + 0.5, 0.0, 1.0) * OUTLINE.a;
+        color = color * (1.0 - band) + vec4<f32>(OUTLINE.rgb, 1.0) * band;
+    }
+    return color * clamp(0.5 - distance, 0.0, 1.0) * draw.opacity;
 }

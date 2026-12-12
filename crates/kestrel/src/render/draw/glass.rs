@@ -1,10 +1,10 @@
 use ash::vk;
 
-use crate::rect::Rect;
-use crate::render::DrawItem;
+use crate::rect::{Area, Rect};
 use crate::render::blur::{LUCA_LEVELS, LUCA_REACH, MARIS_LEVELS, MARIS_SURFACE, Material};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
+use crate::render::{DrawItem, Shape};
 
 const RELEASED: super::Access = access(
     vk::ImageLayout::UNDEFINED,
@@ -81,6 +81,7 @@ impl Draw<'_> {
                 item.source,
                 item.opacity,
                 texture.format.opaque,
+                item.shape,
             );
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
@@ -158,6 +159,7 @@ impl Draw<'_> {
                 texel(from.1, 1.0),
                 level_area,
                 [0.0; 4],
+                None,
             )));
             unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
             self.barrier(image, &ATTACHMENT, &SAMPLED);
@@ -174,6 +176,7 @@ impl Draw<'_> {
                 texel(larger_size, 0.5),
                 areas[index],
                 [0.0; 4],
+                None,
             )));
             unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
             self.barrier(image, &ATTACHMENT, &SAMPLED);
@@ -187,6 +190,7 @@ impl Draw<'_> {
         material: Material,
         rects: &[Rect],
         region: Rect,
+        shape: Option<Shape>,
     ) {
         let size = self.renderer.size;
         match material {
@@ -216,6 +220,7 @@ impl Draw<'_> {
                         texel(level_size, 0.5),
                         rect,
                         [0.0; 4],
+                        shape,
                     )));
                 }
             }
@@ -230,9 +235,18 @@ impl Draw<'_> {
                 let colour = [red * alpha, green * alpha, blue * alpha, alpha];
                 for &rect in rects {
                     self.scissor(rect);
-                    self.texture(wallpaper, rect, normalized(rect, size), 1.0, true);
+                    self.texture(
+                        wallpaper,
+                        Area::of(rect),
+                        normalized(rect, size),
+                        1.0,
+                        true,
+                        shape,
+                    );
                     self.bind_source(self.renderer.pipelines.solid, wallpaper);
-                    self.push(bytemuck::bytes_of(&pass(size, [0.0; 2], rect, colour)));
+                    self.push(bytemuck::bytes_of(&pass(
+                        size, [0.0; 2], rect, colour, shape,
+                    )));
                 }
             }
         }
@@ -240,16 +254,20 @@ impl Draw<'_> {
     }
 }
 
-fn pass(output: (u32, u32), texel: [f32; 2], destination: Rect, color: [f32; 4]) -> BlurPass {
+fn pass(
+    output: (u32, u32),
+    texel: [f32; 2],
+    destination: Rect,
+    color: [f32; 4],
+    shape: Option<Shape>,
+) -> BlurPass {
     BlurPass {
         output: [output.0 as f32, output.1 as f32],
         texel,
-        destination: [
-            destination.x0 as f32,
-            destination.y0 as f32,
-            destination.width() as f32,
-            destination.height() as f32,
-        ],
+        destination: Area::of(destination).array(),
         color,
+        shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
+        radius: shape.map_or(-1.0, |shape| shape.radius),
+        padding: [0.0; 3],
     }
 }

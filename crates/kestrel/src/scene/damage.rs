@@ -21,12 +21,18 @@ impl State {
         for element in elements {
             let before = damage.len();
             match previous.get(&element.surface) {
-                None => damage.push(element.rect),
-                Some(old) if old.rect != element.rect || old.background != element.background => {
-                    damage.push(old.rect);
-                    damage.push(element.rect);
+                None => damage.push(element.bounds()),
+                Some(old)
+                    if old.rect != element.rect
+                        || old.background != element.background
+                        || old.look != element.look
+                        || old.shadow != element.shadow
+                        || old.motion != element.motion =>
+                {
+                    damage.push(old.bounds());
+                    damage.push(element.bounds());
                 }
-                Some(old) if old.glass != element.glass => damage.push(element.rect),
+                Some(old) if old.glass != element.glass => damage.push(element.bounds()),
                 Some(_) => {
                     if let Some(surface) = self.surfaces.get(&element.surface) {
                         damage.extend(
@@ -51,7 +57,7 @@ impl State {
             .collect();
         for element in &self.scene.elements {
             if !current.contains_key(&element.surface) {
-                damage.push(element.rect);
+                damage.push(element.bounds());
                 wallpaper_changed |= element.background;
             }
         }
@@ -68,7 +74,7 @@ impl State {
             .collect();
         for (before, now) in kept_before.iter().zip(&kept_now) {
             if **before != now.surface {
-                damage.push(now.rect);
+                damage.push(now.bounds());
                 wallpaper_changed |= now.background;
             }
         }

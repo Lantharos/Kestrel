@@ -14,7 +14,7 @@ pub(crate) use texture::TextureId;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
-use crate::rect::Rect;
+use crate::rect::{Area, Rect};
 use blur::BlurImages;
 use draw::Draw;
 use frame::Frame;
@@ -27,11 +27,53 @@ const MAX_TARGETS: usize = 4;
 
 pub(crate) struct DrawItem {
     pub(crate) texture: TextureId,
-    pub(crate) destination: Rect,
+    pub(crate) destination: Area,
     pub(crate) source: [f32; 4],
     pub(crate) opacity: f32,
     pub(crate) background: bool,
     pub(crate) glass: Option<GlassDraw>,
+    pub(crate) shape: Option<Shape>,
+    pub(crate) shadow: Option<ShadowDraw>,
+}
+
+impl DrawItem {
+    pub(crate) fn bounds(&self) -> Rect {
+        let content = self.destination.bounds();
+        match &self.shadow {
+            Some(shadow) => content.union(shadow.bounds()),
+            None => content,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Shape {
+    pub(crate) area: Area,
+    pub(crate) radius: f32,
+    pub(crate) outline: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct ShadowDraw {
+    pub(crate) frame: Area,
+    pub(crate) radius: f32,
+    pub(crate) blur: f32,
+    pub(crate) offset: f32,
+    pub(crate) alpha: f32,
+}
+
+impl ShadowDraw {
+    pub(crate) fn caster(self) -> Area {
+        self.frame.translate(0.0, self.offset)
+    }
+
+    pub(crate) fn extent(self) -> Area {
+        self.caster().grow(self.blur * 1.5)
+    }
+
+    pub(crate) fn bounds(self) -> Rect {
+        self.extent().bounds()
+    }
 }
 
 pub(crate) struct GlassDraw {
@@ -184,6 +226,16 @@ impl Renderer {
             self.copies.push(copy);
         }
         Ok(())
+    }
+
+    pub(crate) fn snapshot(
+        &mut self,
+        items: &[DrawItem],
+        size: (u32, u32),
+    ) -> Result<TextureId, Error> {
+        let texture = self.textures.create_snapshot(&self.gpu, size)?;
+        Draw::new(self).snapshot(items, texture);
+        Ok(texture)
     }
 
     pub(crate) fn render(

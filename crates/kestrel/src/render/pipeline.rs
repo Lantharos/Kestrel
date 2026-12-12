@@ -8,6 +8,7 @@ use crate::gpu::Gpu;
 
 const SURFACE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/surface.spv"));
 const BLUR_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/blur.spv"));
+const SHADOW_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.spv"));
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -17,6 +18,10 @@ pub(crate) struct SurfaceDraw {
     pub(crate) ignore_alpha: f32,
     pub(crate) destination: [f32; 4],
     pub(crate) source: [f32; 4],
+    pub(crate) shape: [f32; 4],
+    pub(crate) radius: f32,
+    pub(crate) outline: f32,
+    pub(crate) padding: [f32; 2],
 }
 
 #[repr(C)]
@@ -26,6 +31,22 @@ pub(crate) struct BlurPass {
     pub(crate) texel: [f32; 2],
     pub(crate) destination: [f32; 4],
     pub(crate) color: [f32; 4],
+    pub(crate) shape: [f32; 4],
+    pub(crate) radius: f32,
+    pub(crate) padding: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct ShadowPass {
+    pub(crate) output: [f32; 2],
+    pub(crate) blur: f32,
+    pub(crate) alpha: f32,
+    pub(crate) destination: [f32; 4],
+    pub(crate) shape: [f32; 4],
+    pub(crate) hole: [f32; 4],
+    pub(crate) radius: f32,
+    pub(crate) padding: [f32; 3],
 }
 
 pub(crate) struct Pipelines {
@@ -35,6 +56,7 @@ pub(crate) struct Pipelines {
     pub(crate) down: vk::Pipeline,
     pub(crate) up: vk::Pipeline,
     pub(crate) solid: vk::Pipeline,
+    pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
 }
 
@@ -63,7 +85,11 @@ impl Pipelines {
         };
         let constants = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
-            .size(size_of::<SurfaceDraw>() as u32)];
+            .size(
+                size_of::<SurfaceDraw>()
+                    .max(size_of::<BlurPass>())
+                    .max(size_of::<ShadowPass>()) as u32,
+            )];
         let set_layouts = [set_layout];
         let layout = unsafe {
             device.create_pipeline_layout(
@@ -89,6 +115,7 @@ impl Pipelines {
             down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
             up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
             solid: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_solid", true)?,
+            shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
             layout,
             sampler,
@@ -97,7 +124,7 @@ impl Pipelines {
 
     pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
-            for pipeline in [self.surface, self.down, self.up, self.solid] {
+            for pipeline in [self.surface, self.down, self.up, self.solid, self.shadow] {
                 gpu.device.destroy_pipeline(pipeline, None);
             }
             gpu.device.destroy_sampler(self.sampler, None);

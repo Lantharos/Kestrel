@@ -3,6 +3,8 @@ struct Pass {
     texel: vec2<f32>,
     destination: vec4<f32>,
     color: vec4<f32>,
+    shape: vec4<f32>,
+    radius: f32,
 }
 
 var<immediate> pass_: Pass;
@@ -51,10 +53,10 @@ fn fs_up(in: PassOut) -> @location(0) vec4<f32> {
     sum += tap(in.uv + vec2<f32>(t.x, -t.y)) * 2.0;
     sum += tap(in.uv + vec2<f32>(0.0, -t.y * 2.0));
     sum += tap(in.uv + vec2<f32>(-t.x, -t.y)) * 2.0;
-    return sum / 12.0;
+    return sum / 12.0 * shape_coverage(in.position.xy, pass_.shape, pass_.radius);
 }
 
 @fragment
 fn fs_solid(in: PassOut) -> @location(0) vec4<f32> {
-    return pass_.color;
+    return pass_.color * shape_coverage(in.position.xy, pass_.shape, pass_.radius);
 }

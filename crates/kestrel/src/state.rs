@@ -1,3 +1,4 @@
+use crate::motion::Motions;
 use crate::render::Material;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
@@ -31,6 +32,7 @@ pub(crate) struct GlassChoice {
 
 pub(crate) struct State {
     pub(crate) toplevel_lists: Vec<ExtForeignToplevelListV1>,
+    pub(crate) motions: Motions,
     pub(crate) glass_choice: GlassChoice,
     pub(crate) display: DisplayHandle,
     pub(crate) renderer: Renderer,
@@ -65,6 +67,7 @@ impl State {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
             toplevel_lists: Vec::new(),
+            motions: Motions::default(),
             glass_choice: GlassChoice {
                 window: Material::Luca,
                 transient: Material::Luca,

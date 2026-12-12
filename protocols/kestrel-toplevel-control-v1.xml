@@ -81,6 +81,20 @@
       <description summary="ask the window's client to close it"/>
     </request>
 
+    <request name="set_rectangle">
+      <description summary="say where the window is shown">
+        Tells the compositor which part of a surface stands for this window,
+        such as its taskbar button, so minimizing and restoring can move
+        between the window and that place. The rectangle is in the surface's
+        coordinates. A width or height of 0 forgets it.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
     <event name="state">
       <description summary="whether the window is active or minimized">
         Sent when the object is created and whenever the state changes.

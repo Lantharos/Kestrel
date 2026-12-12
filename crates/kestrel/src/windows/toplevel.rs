@@ -3,6 +3,7 @@ use wayland_protocols::xdg::shell::server::xdg_toplevel::State as ToplevelState;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
+use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
 
@@ -85,6 +86,7 @@ impl State {
         };
         self.windows.stack.push(window);
         self.list_window(id);
+        self.animate(id, Kind::Open);
         self.focus(Some(id.clone()));
         self.damaged = true;
     }
@@ -96,8 +98,19 @@ impl State {
         if !window.mapped {
             return;
         }
+        let shown = !window.minimized;
         window.mapped = false;
         window.minimized = false;
+        self.motions.windows.remove(id);
+        if shown
+            && let Some(depth) = self
+                .windows
+                .stack
+                .iter()
+                .position(|window| window.surface == *id)
+        {
+            self.leave_ghost(id, depth);
+        }
         self.unlist_window(id);
         let children: Vec<ObjectId> = self
             .windows

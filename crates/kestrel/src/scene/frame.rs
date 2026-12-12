@@ -5,8 +5,10 @@ use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::host::{Dmabuf, Host};
+use crate::rect::Area;
 use crate::render::texture::ShmUpload;
 use crate::render::{DrawItem, GlassDraw};
+use crate::scene::look::{scaled_shadow, scaled_shape};
 use crate::state::State;
 use crate::surface::{Attached, BufferData};
 
@@ -19,6 +21,12 @@ impl State {
             return Ok(());
         }
         self.damaged = false;
+        self.advance_motions();
+        let snapshotting = self.snapshots_pending();
+        if snapshotting {
+            self.renderer.begin()?;
+            self.take_snapshots()?;
+        }
         let elements = self.build_scene();
         let (damage, wallpaper_changed) = self.scene_damage(&elements);
         self.scene.elements = elements;
@@ -29,30 +37,42 @@ impl State {
             .filter(|(_, surface)| matches!(surface.attached, Some(Attached::Shm(_))))
             .map(|(id, _)| id.clone())
             .collect();
-        if damage.is_empty() && uploads.is_empty() {
+        if damage.is_empty() && uploads.is_empty() && !snapshotting {
             return Ok(());
         }
-        self.renderer.begin()?;
+        if !snapshotting {
+            self.renderer.begin()?;
+        }
         for id in uploads {
             self.upload(&id)?;
         }
+        let scale = self.output.scale as f32;
         let items: Vec<DrawItem> = self
             .scene
             .elements
             .iter()
-            .map(|element| DrawItem {
-                texture: element.texture,
-                destination: self.output.to_physical(element.rect),
-                source: element.source,
-                opacity: 1.0,
-                background: element.background,
-                glass: element.glass.as_ref().map(|(material, rects)| GlassDraw {
-                    material: *material,
-                    rects: rects
-                        .iter()
-                        .map(|&rect| self.output.to_physical(rect))
-                        .collect(),
-                }),
+            .map(|element| {
+                let shape = element.look.and_then(|look| look.shape(element.motion));
+                DrawItem {
+                    texture: element.texture,
+                    destination: element.shown().scale(scale),
+                    source: element.source,
+                    opacity: element.motion.opacity,
+                    background: element.background,
+                    glass: element.glass.as_ref().map(|(material, rects)| GlassDraw {
+                        material: *material,
+                        rects: rects
+                            .iter()
+                            .map(|&rect| element.motion.apply(Area::of(rect)).scale(scale).bounds())
+                            .collect(),
+                    }),
+                    shape: shape.map(|shape| scaled_shape(shape, scale)),
+                    shadow: element
+                        .look
+                        .filter(|_| element.shadow)
+                        .and_then(|look| look.shadow(element.motion))
+                        .map(|shadow| scaled_shadow(shadow, scale)),
+                }
             })
             .collect();
         let damage: Vec<_> = damage
@@ -153,11 +173,12 @@ impl State {
     }
 
     pub(crate) fn wants_frame(&self) -> bool {
-        self.scene.elements.iter().any(|element| {
-            self.surfaces
-                .get(&element.surface)
-                .is_some_and(|surface| !surface.callbacks.is_empty())
-        })
+        self.animating()
+            || self.scene.elements.iter().any(|element| {
+                self.surfaces
+                    .get(&element.surface)
+                    .is_some_and(|surface| !surface.callbacks.is_empty())
+            })
     }
 
     fn enter_new_surfaces(&mut self) {

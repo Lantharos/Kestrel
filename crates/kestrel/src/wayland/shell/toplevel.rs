@@ -59,6 +59,7 @@ impl State {
                 min_size: (0, 0),
                 max_size: (0, 0),
                 minimized: false,
+                icon: None,
                 listing: Listing {
                     identifier,
                     ..Listing::default()

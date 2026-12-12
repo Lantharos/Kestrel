@@ -15,7 +15,8 @@ Kestrel opens its window, listens on the next free `wayland-N` socket and starts
 - Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports and fractional scale
 - xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper
 - Pointer, keyboard, cursor shapes and the clipboard
-- A window list for the shell through `ext_foreign_toplevel_list_v1`, which `kestrel_toplevel_control_v1` extends with activating, minimizing and closing windows
+- Windows with squircle corners, an outline and a soft shadow, which grow in when they open, fade out when they close and fly to their taskbar button when minimized
+- A window list for the shell through `ext_foreign_toplevel_list_v1`, which `kestrel_toplevel_control_v1` extends with activating, minimizing and closing windows and with telling Kestrel where each window's button is
 - Glass: a client marks the parts of a surface to blur with `ext_background_effect_v1`, and picks its material with `kestrel_glass_v1`, with both specs in [`protocols`](protocols)
 
 ## Layout
