@@ -4,7 +4,7 @@ use crate::rect::{Area, Rect};
 use crate::render::blur::{LUCA_LEVELS, LUCA_REACH, MARIS_LEVELS, MARIS_SURFACE, Material};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
-use crate::render::{DrawItem, Shape};
+use crate::render::{DrawItem, GlassDraw, Shape};
 
 const RELEASED: super::Access = access(
     vk::ImageLayout::UNDEFINED,
@@ -41,10 +41,10 @@ fn texel(size: (u32, u32), scale: f32) -> [f32; 2] {
     [scale / size.0 as f32, scale / size.1 as f32]
 }
 
-fn bounds(rects: &[Rect]) -> Rect {
-    rects
+fn bounds(pieces: &[(Rect, Option<Shape>)]) -> Rect {
+    pieces
         .iter()
-        .fold(Rect::default(), |all, rect| all.union(*rect))
+        .fold(Rect::default(), |all, (rect, _)| all.union(*rect))
 }
 
 impl Draw<'_> {
@@ -187,13 +187,12 @@ impl Draw<'_> {
         &mut self,
         image: vk::Image,
         view: vk::ImageView,
-        material: Material,
-        rects: &[Rect],
+        glass: &GlassDraw,
+        pieces: &[(Rect, Option<Shape>)],
         region: Rect,
-        shape: Option<Shape>,
     ) {
         let size = self.renderer.size;
-        match material {
+        match glass.material {
             Material::Luca => {
                 let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
                 unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
@@ -201,7 +200,7 @@ impl Draw<'_> {
                 self.blur_chain(
                     view,
                     size,
-                    bounds(rects).grow(LUCA_REACH).intersect(full),
+                    bounds(pieces).grow(LUCA_REACH).intersect(full),
                     LUCA_LEVELS,
                 );
                 self.barrier(image, &SAMPLED, &ATTACHMENT);
@@ -212,14 +211,14 @@ impl Draw<'_> {
                     .as_ref()
                     .expect("glass frames create blur images first");
                 let (level, level_size) = (blur.levels[0].view, blur.levels[0].size);
-                self.bind_source(self.renderer.pipelines.up, level);
-                for &rect in rects {
+                self.bind_source(self.renderer.pipelines.glass, level);
+                for &(rect, shape) in pieces {
                     self.scissor(rect);
                     self.push(bytemuck::bytes_of(&pass(
                         size,
                         texel(level_size, 0.5),
                         rect,
-                        [0.0; 4],
+                        glass.shade,
                         shape,
                     )));
                 }
@@ -233,7 +232,7 @@ impl Draw<'_> {
                 let wallpaper = blur.wallpaper_blur.view;
                 let [red, green, blue, alpha] = MARIS_SURFACE;
                 let colour = [red * alpha, green * alpha, blue * alpha, alpha];
-                for &rect in rects {
+                for &(rect, shape) in pieces {
                     self.scissor(rect);
                     self.texture(
                         wallpaper,
@@ -268,6 +267,7 @@ fn pass(
         color,
         shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
         radius: shape.map_or(-1.0, |shape| shape.radius),
-        padding: [0.0; 3],
+        round: shape.is_some_and(|shape| shape.round).into(),
+        padding: [0.0; 2],
     }
 }

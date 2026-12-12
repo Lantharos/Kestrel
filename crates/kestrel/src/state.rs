@@ -1,5 +1,6 @@
 use crate::motion::Motions;
 use crate::render::Material;
+use crate::settings::{Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -53,6 +54,8 @@ pub(crate) struct State {
     pub(crate) scene: Scene,
     pub(crate) host_requests: Vec<HostRequest>,
     pub(crate) running: bool,
+    pub(crate) settings: Settings,
+    pub(crate) scheme: Scheme,
     serial: u32,
     started: Instant,
 }
@@ -65,6 +68,7 @@ impl State {
         output: Output,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
+        let settings = Settings::new()?;
         Ok(Self {
             toplevel_lists: Vec::new(),
             motions: Motions::default(),
@@ -91,9 +95,20 @@ impl State {
             scene: Scene::default(),
             host_requests: Vec::new(),
             running: true,
+            scheme: settings.scheme(),
+            settings,
             serial: 0,
             started: Instant::now(),
         })
+    }
+
+    pub(crate) fn settings_changed(&mut self) {
+        self.settings.drain();
+        let scheme = self.settings.scheme();
+        if scheme != self.scheme {
+            self.scheme = scheme;
+            self.damaged = true;
+        }
     }
 
     pub(crate) fn next_serial(&mut self) -> u32 {

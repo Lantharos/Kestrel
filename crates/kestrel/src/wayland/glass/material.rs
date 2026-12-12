@@ -6,8 +6,10 @@ use kestrel_protocols::glass::server::{
     kestrel_glass_v1::{self, KestrelGlassV1},
 };
 
+use crate::rect::Rect;
 use crate::render::Material;
 use crate::state::State;
+use crate::surface::Corner;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GlassRole {
@@ -111,6 +113,12 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let kestrel_glass_v1::Request::SetCorners { corners } = request {
+            if let Some(known) = state.surfaces.get_mut(surface) {
+                known.pending.corners = Some(parse_corners(&corners));
+            }
+            return;
+        }
         let Some(glass) = state
             .surfaces
             .get_mut(surface)
@@ -143,4 +151,20 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             state.damaged = true;
         }
     }
+}
+
+fn parse_corners(bytes: &[u8]) -> Vec<Corner> {
+    let (entries, _) = bytes.as_chunks::<24>();
+    entries
+        .iter()
+        .map(|entry| {
+            let (values, _) = entry.as_chunks::<4>();
+            let value = |index: usize| i32::from_ne_bytes(values[index]);
+            Corner {
+                rect: Rect::new(value(0), value(1), value(2), value(3)),
+                radius: value(4) as f32,
+                round: value(5) == 1,
+            }
+        })
+        .collect()
 }

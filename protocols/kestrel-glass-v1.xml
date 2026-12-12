@@ -108,6 +108,22 @@
       <arg name="preference" type="uint" enum="preference"/>
     </request>
 
+    <enum name="corner_shape">
+      <entry name="squircle" value="0" summary="a continuous curve, as Luft draws corners"/>
+      <entry name="round" value="1" summary="a quarter circle"/>
+    </enum>
+
+    <request name="set_corners">
+      <description summary="round the corners of the glass">
+        Each entry is six int32 values, x, y, width, height, radius and a
+        corner_shape, in surface-local coordinates. A rectangle of the blur region that lies
+        inside an entry is clipped to its rounded corners. Like the blur
+        region, this is double-buffered and applied on the next
+        wl_surface.commit. The default is no rounded corners.
+      </description>
+      <arg name="corners" type="array"/>
+    </request>
+
     <event name="material">
       <description summary="the material the glass has">
         Sent when the object is created and whenever the material changes.

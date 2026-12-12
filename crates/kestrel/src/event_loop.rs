@@ -6,7 +6,7 @@ use wayland_server::{Display, ListeningSocket};
 use crate::Error;
 use crate::host::{Host, HostEvent};
 use crate::output::Output;
-use crate::poller::{DISPLAY, HOST, LISTENER, Poller};
+use crate::poller::{DISPLAY, HOST, LISTENER, Poller, SETTINGS};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
 use crate::state::{HostRequest, State};
@@ -36,6 +36,7 @@ pub(crate) fn run(command: &[String]) -> Result<(), Error> {
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
     let output = Output::new(host.logical_size(), host.physical_size(), host.scale_120());
     let mut state = State::new(handle.clone(), renderer, poller, output)?;
+    state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.arrange();
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
@@ -84,6 +85,7 @@ pub(crate) fn run(command: &[String]) -> Result<(), Error> {
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
                 }
+                SETTINGS => state.settings_changed(),
                 token => {
                     if !state.unblock(token) {
                         state.frame_finished(token);

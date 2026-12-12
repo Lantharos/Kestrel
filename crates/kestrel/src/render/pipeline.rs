@@ -21,7 +21,8 @@ pub(crate) struct SurfaceDraw {
     pub(crate) shape: [f32; 4],
     pub(crate) radius: f32,
     pub(crate) outline: f32,
-    pub(crate) padding: [f32; 2],
+    pub(crate) round: f32,
+    pub(crate) padding: f32,
 }
 
 #[repr(C)]
@@ -33,7 +34,8 @@ pub(crate) struct BlurPass {
     pub(crate) color: [f32; 4],
     pub(crate) shape: [f32; 4],
     pub(crate) radius: f32,
-    pub(crate) padding: [f32; 3],
+    pub(crate) round: f32,
+    pub(crate) padding: [f32; 2],
 }
 
 #[repr(C)]
@@ -55,6 +57,7 @@ pub(crate) struct Pipelines {
     pub(crate) surface: vk::Pipeline,
     pub(crate) down: vk::Pipeline,
     pub(crate) up: vk::Pipeline,
+    pub(crate) glass: vk::Pipeline,
     pub(crate) solid: vk::Pipeline,
     pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
@@ -114,6 +117,7 @@ impl Pipelines {
             surface: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_main", true)?,
             down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
             up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
+            glass: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_glass", true)?,
             solid: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_solid", true)?,
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
@@ -124,7 +128,14 @@ impl Pipelines {
 
     pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
-            for pipeline in [self.surface, self.down, self.up, self.solid, self.shadow] {
+            for pipeline in [
+                self.surface,
+                self.down,
+                self.up,
+                self.glass,
+                self.solid,
+                self.shadow,
+            ] {
                 gpu.device.destroy_pipeline(pipeline, None);
             }
             gpu.device.destroy_sampler(self.sampler, None);

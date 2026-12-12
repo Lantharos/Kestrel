@@ -9,8 +9,9 @@ use wayland_server::backend::ObjectId;
 pub(crate) use look::{Look, Motion};
 
 use crate::rect::{Area, Rect};
-use crate::render::{Material, TextureId};
+use crate::render::{GlassPiece, Material, TextureId};
 use crate::seat::Cursor;
+use crate::settings::Scheme;
 use crate::state::State;
 use crate::surface::Surface;
 use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP};
@@ -24,7 +25,7 @@ pub(crate) struct Element {
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
     pub(crate) background: bool,
-    pub(crate) glass: Option<(Material, Vec<Rect>)>,
+    pub(crate) glass: Option<(Material, Vec<GlassPiece>)>,
     pub(crate) look: Option<Look>,
     pub(crate) shadow: bool,
     pub(crate) motion: Motion,
@@ -51,6 +52,7 @@ impl Element {
 #[derive(Default)]
 pub(crate) struct Scene {
     pub(crate) elements: Vec<Element>,
+    pub(crate) scheme: Scheme,
 }
 
 impl Scene {
@@ -188,14 +190,24 @@ impl State {
         }
     }
 
-    fn glass_of(&self, surface: &Surface, rect: Rect) -> Option<(Material, Vec<Rect>)> {
+    fn glass_of(&self, surface: &Surface, rect: Rect) -> Option<(Material, Vec<GlassPiece>)> {
         let region = surface.blur.as_ref().filter(|region| !region.is_empty())?;
         let bounds = Rect::new(0, 0, rect.width(), rect.height());
-        let rects: Vec<Rect> = region
+        let rects: Vec<GlassPiece> = region
             .rects()
             .iter()
-            .map(|piece| piece.intersect(bounds).translate(rect.x0, rect.y0))
-            .filter(|piece| !piece.is_empty())
+            .map(|&piece| {
+                let corner = surface
+                    .corners
+                    .iter()
+                    .find(|corner| corner.rect.intersect(piece) == piece);
+                GlassPiece {
+                    rect: piece.intersect(bounds).translate(rect.x0, rect.y0),
+                    radius: corner.map_or(0.0, |corner| corner.radius),
+                    round: corner.is_some_and(|corner| corner.round),
+                }
+            })
+            .filter(|piece| !piece.rect.is_empty())
             .collect();
         (!rects.is_empty()).then(|| (self.glass_material(surface.glass.as_ref()), rects))
     }

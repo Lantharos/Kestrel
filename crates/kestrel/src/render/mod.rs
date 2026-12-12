@@ -51,6 +51,7 @@ pub(crate) struct Shape {
     pub(crate) area: Area,
     pub(crate) radius: f32,
     pub(crate) outline: f32,
+    pub(crate) round: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -76,9 +77,17 @@ impl ShadowDraw {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GlassPiece {
+    pub(crate) rect: Rect,
+    pub(crate) radius: f32,
+    pub(crate) round: bool,
+}
+
 pub(crate) struct GlassDraw {
     pub(crate) material: Material,
-    pub(crate) rects: Vec<Rect>,
+    pub(crate) pieces: Vec<GlassPiece>,
+    pub(crate) shade: [f32; 4],
 }
 
 pub(crate) struct Presentation {

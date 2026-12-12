@@ -50,6 +50,7 @@ impl Look {
             area: motion.apply(Area::of(self.frame)),
             radius: RADIUS * motion.scale,
             outline: OUTLINE,
+            round: false,
         })
     }
 
@@ -74,6 +75,7 @@ pub(crate) fn scaled_shape(shape: Shape, scale: f32) -> Shape {
         area: shape.area.scale(scale),
         radius: shape.radius * scale,
         outline: shape.outline * scale,
+        round: shape.round,
     }
 }
 

@@ -17,7 +17,7 @@ pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
 pub(crate) use region::Region;
-pub(crate) use state::{Pending, SyncPoint, ViewportSource};
+pub(crate) use state::{Corner, Pending, SyncPoint, ViewportSource};
 
 use crate::rect::Rect;
 use crate::render::TextureId;
@@ -68,6 +68,7 @@ pub(crate) struct Surface {
     pub(crate) viewport_destination: Option<(i32, i32)>,
     pub(crate) input: Option<Region>,
     pub(crate) blur: Option<Region>,
+    pub(crate) corners: Vec<Corner>,
     pub(crate) effect: bool,
     pub(crate) glass: Option<Glass>,
     pub(crate) damage: Vec<Rect>,
@@ -98,6 +99,7 @@ impl Surface {
             viewport_destination: None,
             input: None,
             blur: None,
+            corners: Vec::new(),
             effect: false,
             glass: None,
             damage: Vec::new(),

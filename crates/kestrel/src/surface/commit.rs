@@ -144,6 +144,9 @@ impl State {
         if let Some(blur) = pending.blur {
             surface.blur = blur;
         }
+        if let Some(corners) = pending.corners {
+            surface.corners = corners;
+        }
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);

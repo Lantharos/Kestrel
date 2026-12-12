@@ -7,6 +7,7 @@ struct Draw {
     shape: vec4<f32>,
     radius: f32,
     outline: f32,
+    round: f32,
 }
 
 const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
@@ -38,7 +39,7 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     if draw.radius < 0.0 {
         return color * draw.opacity;
     }
-    let distance = shape_distance(surface_in.position.xy, draw.shape, draw.radius);
+    let distance = shape_distance(surface_in.position.xy, draw.shape, draw.radius, draw.round);
     if draw.outline > 0.0 {
         let band = clamp(distance + draw.outline + 0.5, 0.0, 1.0) * OUTLINE.a;
         color = color * (1.0 - band) + vec4<f32>(OUTLINE.rgb, 1.0) * band;

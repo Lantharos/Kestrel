@@ -27,8 +27,8 @@ fn erf(x: f32) -> f32 {
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let sigma = max(shadow.blur * 0.5, 0.5);
-    let distance = shape_distance(position.xy, shadow.shape, shadow.radius);
+    let distance = shape_distance(position.xy, shadow.shape, shadow.radius, 0.0);
     let falloff = 0.5 - 0.5 * erf(distance / (sigma * 1.4142135));
-    let outside = 1.0 - shape_coverage(position.xy, shadow.hole, shadow.radius);
+    let outside = 1.0 - shape_coverage(position.xy, shadow.hole, shadow.radius, 0.0);
     return vec4<f32>(0.0, 0.0, 0.0, shadow.alpha * falloff * outside);
 }

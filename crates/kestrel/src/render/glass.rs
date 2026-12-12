@@ -7,9 +7,9 @@ fn areas(items: &[DrawItem], full: Rect) -> impl Iterator<Item = (Material, Rect
         .iter()
         .filter_map(|item| item.glass.as_ref())
         .flat_map(move |glass| {
-            glass.rects.iter().map(move |&rect| match glass.material {
-                Material::Luca => (Material::Luca, rect.grow(LUCA_REACH).intersect(full)),
-                Material::Maris => (Material::Maris, rect),
+            glass.pieces.iter().map(move |piece| match glass.material {
+                Material::Luca => (Material::Luca, piece.rect.grow(LUCA_REACH).intersect(full)),
+                Material::Maris => (Material::Maris, piece.rect),
             })
         })
 }

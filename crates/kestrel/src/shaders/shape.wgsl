@@ -17,14 +17,24 @@ fn squircle_distance(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
     return (l - 1.0) * reach / length(slope);
 }
 
-fn shape_distance(point: vec2<f32>, rect: vec4<f32>, radius: f32) -> f32 {
-    let half_size = rect.zw * 0.5;
-    return squircle_distance(point - rect.xy - half_size, half_size, radius);
+fn round_distance(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
+    let circle = min(radius, min(half_size.x, half_size.y));
+    let q = abs(p) - half_size + circle;
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - circle;
 }
 
-fn shape_coverage(point: vec2<f32>, rect: vec4<f32>, radius: f32) -> f32 {
+fn shape_distance(point: vec2<f32>, rect: vec4<f32>, radius: f32, round: f32) -> f32 {
+    let half_size = rect.zw * 0.5;
+    let p = point - rect.xy - half_size;
+    if round > 0.5 {
+        return round_distance(p, half_size, radius);
+    }
+    return squircle_distance(p, half_size, radius);
+}
+
+fn shape_coverage(point: vec2<f32>, rect: vec4<f32>, radius: f32, round: f32) -> f32 {
     if radius < 0.0 {
         return 1.0;
     }
-    return clamp(0.5 - shape_distance(point, rect, radius), 0.0, 1.0);
+    return clamp(0.5 - shape_distance(point, rect, radius, round), 0.0, 1.0);
 }

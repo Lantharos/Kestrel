@@ -7,7 +7,7 @@ use crate::Error;
 use crate::host::{Dmabuf, Host};
 use crate::rect::Area;
 use crate::render::texture::ShmUpload;
-use crate::render::{DrawItem, GlassDraw};
+use crate::render::{DrawItem, GlassDraw, GlassPiece};
 use crate::scene::look::{scaled_shadow, scaled_shape};
 use crate::state::State;
 use crate::surface::{Attached, BufferData};
@@ -28,7 +28,16 @@ impl State {
             self.take_snapshots()?;
         }
         let elements = self.build_scene();
-        let (damage, wallpaper_changed) = self.scene_damage(&elements);
+        let (mut damage, wallpaper_changed) = self.scene_damage(&elements);
+        if self.scene.scheme != self.scheme {
+            self.scene.scheme = self.scheme;
+            damage.extend(
+                elements
+                    .iter()
+                    .filter(|element| element.glass.is_some())
+                    .map(|element| element.bounds()),
+            );
+        }
         self.scene.elements = elements;
         self.enter_new_surfaces();
         let uploads: Vec<ObjectId> = self
@@ -47,6 +56,7 @@ impl State {
             self.upload(&id)?;
         }
         let scale = self.output.scale as f32;
+        let shade = self.scheme.glass_shade();
         let items: Vec<DrawItem> = self
             .scene
             .elements
@@ -59,12 +69,21 @@ impl State {
                     source: element.source,
                     opacity: element.motion.opacity,
                     background: element.background,
-                    glass: element.glass.as_ref().map(|(material, rects)| GlassDraw {
+                    glass: element.glass.as_ref().map(|(material, pieces)| GlassDraw {
                         material: *material,
-                        rects: rects
+                        pieces: pieces
                             .iter()
-                            .map(|&rect| element.motion.apply(Area::of(rect)).scale(scale).bounds())
+                            .map(|piece| GlassPiece {
+                                rect: element
+                                    .motion
+                                    .apply(Area::of(piece.rect))
+                                    .scale(scale)
+                                    .bounds(),
+                                radius: piece.radius * scale,
+                                round: piece.round,
+                            })
                             .collect(),
+                        shade,
                     }),
                     shape: shape.map(|shape| scaled_shape(shape, scale)),
                     shadow: element

@@ -20,6 +20,13 @@ pub(crate) struct ViewportSource {
     pub(crate) height: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Corner {
+    pub(crate) rect: Rect,
+    pub(crate) radius: f32,
+    pub(crate) round: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Pending {
     pub(crate) buffer: Option<Option<WlBuffer>>,
@@ -28,6 +35,7 @@ pub(crate) struct Pending {
     pub(crate) buffer_damage: Vec<Rect>,
     pub(crate) input: Option<Option<Region>>,
     pub(crate) blur: Option<Option<Region>>,
+    pub(crate) corners: Option<Vec<Corner>>,
     pub(crate) scale: Option<i32>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
@@ -52,6 +60,9 @@ impl Pending {
         }
         if newer.blur.is_some() {
             self.blur = newer.blur;
+        }
+        if newer.corners.is_some() {
+            self.corners = newer.corners;
         }
         if newer.scale.is_some() {
             self.scale = newer.scale;

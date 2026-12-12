@@ -8,6 +8,7 @@ mod rect;
 mod render;
 mod scene;
 mod seat;
+mod settings;
 mod state;
 mod surface;
 mod wayland;

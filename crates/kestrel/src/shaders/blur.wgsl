@@ -5,6 +5,7 @@ struct Pass {
     color: vec4<f32>,
     shape: vec4<f32>,
     radius: f32,
+    round: f32,
 }
 
 var<immediate> pass_: Pass;
@@ -42,21 +43,41 @@ fn fs_down(in: PassOut) -> @location(0) vec4<f32> {
     return sum / 8.0;
 }
 
+const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+
+fn upsample(uv: vec2<f32>) -> vec4<f32> {
+    let t = pass_.texel;
+    var sum = tap(uv + vec2<f32>(-t.x * 2.0, 0.0));
+    sum += tap(uv + vec2<f32>(-t.x, t.y)) * 2.0;
+    sum += tap(uv + vec2<f32>(0.0, t.y * 2.0));
+    sum += tap(uv + vec2<f32>(t.x, t.y)) * 2.0;
+    sum += tap(uv + vec2<f32>(t.x * 2.0, 0.0));
+    sum += tap(uv + vec2<f32>(t.x, -t.y)) * 2.0;
+    sum += tap(uv + vec2<f32>(0.0, -t.y * 2.0));
+    sum += tap(uv + vec2<f32>(-t.x, -t.y)) * 2.0;
+    return sum / 12.0;
+}
+
 @fragment
 fn fs_up(in: PassOut) -> @location(0) vec4<f32> {
-    let t = pass_.texel;
-    var sum = tap(in.uv + vec2<f32>(-t.x * 2.0, 0.0));
-    sum += tap(in.uv + vec2<f32>(-t.x, t.y)) * 2.0;
-    sum += tap(in.uv + vec2<f32>(0.0, t.y * 2.0));
-    sum += tap(in.uv + vec2<f32>(t.x, t.y)) * 2.0;
-    sum += tap(in.uv + vec2<f32>(t.x * 2.0, 0.0));
-    sum += tap(in.uv + vec2<f32>(t.x, -t.y)) * 2.0;
-    sum += tap(in.uv + vec2<f32>(0.0, -t.y * 2.0));
-    sum += tap(in.uv + vec2<f32>(-t.x, -t.y)) * 2.0;
-    return sum / 12.0 * shape_coverage(in.position.xy, pass_.shape, pass_.radius);
+    return upsample(in.uv) * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
+}
+
+@fragment
+fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
+    let color = upsample(in.uv);
+    let dim = pass_.color.x;
+    let lift = pass_.color.y;
+    let saturation = pass_.color.z;
+    let luma = dot(color.rgb, LUMA) / max(color.a, 0.001);
+    let dimmed = color.rgb * (1.0 - dim * smoothstep(0.3, 0.95, luma));
+    let lifted = mix(dimmed, vec3<f32>(color.a), lift * (1.0 - smoothstep(0.1, 0.9, luma)));
+    let grey = vec3<f32>(dot(lifted, LUMA));
+    let shaded = clamp(mix(grey, lifted, saturation), vec3<f32>(0.0), vec3<f32>(color.a));
+    return vec4<f32>(shaded, color.a) * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }
 
 @fragment
 fn fs_solid(in: PassOut) -> @location(0) vec4<f32> {
-    return pass_.color * shape_coverage(in.position.xy, pass_.shape, pass_.radius);
+    return pass_.color * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }

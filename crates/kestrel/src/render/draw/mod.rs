@@ -199,14 +199,26 @@ impl<'a> Draw<'a> {
                 self.shadow(shadow);
             }
             if let Some(glass) = &item.glass {
-                let rects: Vec<Rect> = glass
-                    .rects
+                let pieces: Vec<(Rect, Option<Shape>)> = glass
+                    .pieces
                     .iter()
-                    .map(|rect| rect.intersect(region))
-                    .filter(|rect| !rect.is_empty())
+                    .filter_map(|piece| {
+                        let rect = piece.rect.intersect(region);
+                        let shape = if piece.radius > 0.0 {
+                            Some(Shape {
+                                area: Area::of(piece.rect),
+                                radius: piece.radius,
+                                outline: 0.0,
+                                round: piece.round,
+                            })
+                        } else {
+                            item.shape
+                        };
+                        (!rect.is_empty()).then_some((rect, shape))
+                    })
                     .collect();
-                if !rects.is_empty() {
-                    self.glass(image, view, glass.material, &rects, region, item.shape);
+                if !pieces.is_empty() {
+                    self.glass(image, view, glass, &pieces, region);
                 }
             }
             let texture = self.renderer.textures.get(item.texture);
@@ -360,7 +372,8 @@ impl<'a> Draw<'a> {
             shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
-            padding: [0.0; 2],
+            round: shape.is_some_and(|shape| shape.round).into(),
+            padding: 0.0,
         }));
     }
 

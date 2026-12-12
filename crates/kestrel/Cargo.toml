@@ -13,6 +13,7 @@ ash.workspace = true
 bytemuck.workspace = true
 drm.workspace = true
 drm-ffi.workspace = true
+gvdb.workspace = true
 rustix.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
