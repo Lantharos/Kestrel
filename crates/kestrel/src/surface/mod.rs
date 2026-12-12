@@ -1,11 +1,13 @@
 mod buffer;
 mod commit;
+mod destroy;
 mod region;
 mod state;
 
 use std::collections::VecDeque;
 
 use wayland_protocols::wp::fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1;
+use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
@@ -142,6 +144,9 @@ impl Surface {
             return false;
         };
         Rect::new(0, 0, width, height).contains(x, y)
-            && self.input.as_ref().is_none_or(|region| region.contains(x, y))
+            && self
+                .input
+                .as_ref()
+                .is_none_or(|region| region.contains(x, y))
     }
 }

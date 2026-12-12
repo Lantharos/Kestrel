@@ -1,0 +1,258 @@
+use wayland_protocols::xdg::shell::server::xdg_surface;
+use wayland_protocols::xdg::shell::server::xdg_toplevel::State as ToplevelState;
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+
+use crate::rect::Rect;
+use crate::state::State;
+
+const CASCADE: i32 = 32;
+
+impl State {
+    pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
+        let has_content = self
+            .surfaces
+            .get(id)
+            .is_some_and(|surface| surface.content.is_some());
+        let surface_size = self.surfaces.get(id).and_then(|surface| surface.size());
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if !window.configured {
+            if has_content {
+                window.xdg_surface.post_error(
+                    xdg_surface::Error::UnconfiguredBuffer,
+                    "a buffer was attached before the first configure",
+                );
+                return;
+            }
+            self.configure_window(id);
+            return;
+        }
+        if let Some(geometry) = window.pending_geometry.take() {
+            window.geometry = Some(geometry);
+        }
+        let mapped = window.mapped;
+        let size = window
+            .geometry
+            .map(|geometry| (geometry.width(), geometry.height()))
+            .or(surface_size);
+        match (has_content, mapped) {
+            (true, false) => self.map_window(id, size.unwrap_or((0, 0))),
+            (false, true) => {
+                self.unmap_window(id);
+                if let Some(window) = self.windows.window_mut(id) {
+                    window.configured = false;
+                }
+            }
+            (true, true) => self.follow_resize(id, size.unwrap_or((0, 0))),
+            (false, false) => {}
+        }
+    }
+
+    fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
+        let usable = self.windows.usable;
+        let occupied: Vec<(i32, i32)> = self
+            .windows
+            .stack
+            .iter()
+            .filter(|window| window.mapped)
+            .map(|window| window.position)
+            .collect();
+        let Some(index) = self
+            .windows
+            .stack
+            .iter()
+            .position(|window| window.surface == *id)
+        else {
+            return;
+        };
+        let mut window = self.windows.stack.remove(index);
+        window.mapped = true;
+        window.position = if window.fullscreen {
+            (0, 0)
+        } else if window.maximized {
+            (usable.x0, usable.y0)
+        } else {
+            let mut position = (
+                usable.x0 + (usable.width() - size.0).max(0) / 2,
+                usable.y0 + (usable.height() - size.1).max(0) / 2,
+            );
+            while occupied.contains(&position) {
+                position = (position.0 + CASCADE, position.1 + CASCADE);
+            }
+            position
+        };
+        self.windows.stack.push(window);
+        self.focus(Some(id.clone()));
+        self.damaged = true;
+    }
+
+    pub(crate) fn unmap_window(&mut self, id: &ObjectId) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if !window.mapped {
+            return;
+        }
+        window.mapped = false;
+        let children: Vec<ObjectId> = self
+            .windows
+            .popups
+            .iter()
+            .filter(|popup| popup.parent.as_ref() == Some(id))
+            .map(|popup| popup.surface.clone())
+            .collect();
+        for child in children {
+            self.dismiss_popup(&child);
+        }
+        self.refocus();
+        self.damaged = true;
+    }
+
+    fn follow_resize(&mut self, id: &ObjectId, size: (i32, i32)) {
+        let Some(grab) = &self.windows.grab else {
+            return;
+        };
+        let Some((anchor, edges)) = grab.resize_anchor(id) else {
+            return;
+        };
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let (x, y) = window.position;
+        let left = edges & crate::windows::grab::EDGE_LEFT != 0;
+        let top = edges & crate::windows::grab::EDGE_TOP != 0;
+        let position = (
+            if left { anchor.x1 - size.0 } else { x },
+            if top { anchor.y1 - size.1 } else { y },
+        );
+        if position != window.position {
+            window.position = position;
+            self.damaged = true;
+        }
+    }
+
+    pub(crate) fn configure_window(&mut self, id: &ObjectId) {
+        let serial = self.next_serial();
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let mut states = Vec::new();
+        for (enabled, state) in [
+            (window.maximized, ToplevelState::Maximized),
+            (window.fullscreen, ToplevelState::Fullscreen),
+            (window.resizing, ToplevelState::Resizing),
+            (window.activated, ToplevelState::Activated),
+        ] {
+            if enabled {
+                states.extend_from_slice(&u32::from(state).to_ne_bytes());
+            }
+        }
+        window
+            .toplevel
+            .configure(window.size.0, window.size.1, states);
+        window.xdg_surface.configure(serial);
+        window.configured = true;
+    }
+
+    pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {
+        let usable = self.windows.usable;
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if window.maximized == maximized {
+            if !window.configured {
+                return;
+            }
+            self.configure_window(id);
+            return;
+        }
+        window.maximized = maximized;
+        if maximized {
+            window.restore = Some(Rect::new(
+                window.position.0,
+                window.position.1,
+                window.size.0,
+                window.size.1,
+            ));
+            window.size = (usable.width(), usable.height());
+            if window.mapped {
+                window.position = (usable.x0, usable.y0);
+            }
+        } else if let Some(restore) = window.restore.take() {
+            window.size = (restore.width(), restore.height());
+            window.position = (restore.x0, restore.y0);
+        } else {
+            window.size = (0, 0);
+        }
+        self.damaged = true;
+        if self
+            .windows
+            .window(id)
+            .is_some_and(|window| window.configured || window.mapped)
+        {
+            self.configure_window(id);
+        }
+    }
+
+    pub(crate) fn set_fullscreen(&mut self, id: &ObjectId, fullscreen: bool) {
+        let output = self.output.rect();
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if window.fullscreen != fullscreen {
+            window.fullscreen = fullscreen;
+            if fullscreen {
+                if window.restore.is_none() {
+                    window.restore = Some(Rect::new(
+                        window.position.0,
+                        window.position.1,
+                        window.size.0,
+                        window.size.1,
+                    ));
+                }
+                window.size = (output.width(), output.height());
+                if window.mapped {
+                    window.position = (0, 0);
+                }
+            } else if let Some(restore) = window.restore.take() {
+                window.size = (restore.width(), restore.height());
+                window.position = (restore.x0, restore.y0);
+            }
+            self.damaged = true;
+        }
+        if self
+            .windows
+            .window(id)
+            .is_some_and(|window| window.configured || window.mapped)
+        {
+            self.configure_window(id);
+        }
+    }
+
+    pub(crate) fn fit_windows(&mut self) {
+        let usable = self.windows.usable;
+        let output = self.output.rect();
+        let resized: Vec<ObjectId> = self
+            .windows
+            .stack
+            .iter_mut()
+            .filter_map(|window| {
+                let target = if window.fullscreen {
+                    output
+                } else if window.maximized {
+                    usable
+                } else {
+                    return None;
+                };
+                window.position = (target.x0, target.y0);
+                window.size = (target.width(), target.height());
+                Some(window.surface.clone())
+            })
+            .collect();
+        for id in resized {
+            self.configure_window(&id);
+        }
+    }
+}

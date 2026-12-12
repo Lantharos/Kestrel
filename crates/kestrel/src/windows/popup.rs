@@ -1,0 +1,258 @@
+use wayland_protocols::xdg::shell::server::xdg_surface;
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+
+use crate::rect::Rect;
+use crate::state::State;
+
+const SLIDE_X: u32 = 1;
+const SLIDE_Y: u32 = 2;
+const FLIP_X: u32 = 4;
+const FLIP_Y: u32 = 8;
+const RESIZE_X: u32 = 16;
+const RESIZE_Y: u32 = 32;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Positioner {
+    pub(crate) size: (i32, i32),
+    pub(crate) anchor_rect: Rect,
+    pub(crate) anchor: u32,
+    pub(crate) gravity: u32,
+    pub(crate) constraint: u32,
+    pub(crate) offset: (i32, i32),
+    pub(crate) reactive: bool,
+}
+
+fn horizontal(edge: u32) -> i32 {
+    match edge {
+        3 | 5 | 6 => -1,
+        4 | 7 | 8 => 1,
+        _ => 0,
+    }
+}
+
+fn vertical(edge: u32) -> i32 {
+    match edge {
+        1 | 5 | 7 => -1,
+        2 | 6 | 8 => 1,
+        _ => 0,
+    }
+}
+
+fn flip_horizontal(edge: u32) -> u32 {
+    match edge {
+        3 => 4,
+        4 => 3,
+        5 => 7,
+        7 => 5,
+        6 => 8,
+        8 => 6,
+        other => other,
+    }
+}
+
+fn flip_vertical(edge: u32) -> u32 {
+    match edge {
+        1 => 2,
+        2 => 1,
+        5 => 6,
+        6 => 5,
+        7 => 8,
+        8 => 7,
+        other => other,
+    }
+}
+
+fn axis(
+    anchor_start: i32,
+    anchor_end: i32,
+    anchor: i32,
+    gravity: i32,
+    size: i32,
+    offset: i32,
+) -> i32 {
+    let point = match anchor {
+        -1 => anchor_start,
+        1 => anchor_end,
+        _ => (anchor_start + anchor_end) / 2,
+    };
+    offset
+        + match gravity {
+            -1 => point - size,
+            1 => point,
+            _ => point - size / 2,
+        }
+}
+
+impl Positioner {
+    fn place_x(&self, anchor: u32, gravity: u32) -> i32 {
+        axis(
+            self.anchor_rect.x0,
+            self.anchor_rect.x1,
+            horizontal(anchor),
+            horizontal(gravity),
+            self.size.0,
+            self.offset.0,
+        )
+    }
+
+    fn place_y(&self, anchor: u32, gravity: u32) -> i32 {
+        axis(
+            self.anchor_rect.y0,
+            self.anchor_rect.y1,
+            vertical(anchor),
+            vertical(gravity),
+            self.size.1,
+            self.offset.1,
+        )
+    }
+
+    pub(crate) fn place(&self, bounds: Rect) -> Rect {
+        let (mut width, mut height) = self.size;
+        let mut x = self.place_x(self.anchor, self.gravity);
+        let mut y = self.place_y(self.anchor, self.gravity);
+        let overflows_x = |x: i32, width: i32| x < bounds.x0 || x + width > bounds.x1;
+        let overflows_y = |y: i32, height: i32| y < bounds.y0 || y + height > bounds.y1;
+
+        if overflows_x(x, width) && self.constraint & FLIP_X != 0 {
+            let flipped = self.place_x(flip_horizontal(self.anchor), flip_horizontal(self.gravity));
+            if !overflows_x(flipped, width) {
+                x = flipped;
+            }
+        }
+        if overflows_x(x, width) && self.constraint & SLIDE_X != 0 {
+            x = x.min(bounds.x1 - width).max(bounds.x0);
+        }
+        if overflows_x(x, width) && self.constraint & RESIZE_X != 0 {
+            let start = x.max(bounds.x0);
+            width = (x + width).min(bounds.x1) - start;
+            x = start;
+        }
+        if overflows_y(y, height) && self.constraint & FLIP_Y != 0 {
+            let flipped = self.place_y(flip_vertical(self.anchor), flip_vertical(self.gravity));
+            if !overflows_y(flipped, height) {
+                y = flipped;
+            }
+        }
+        if overflows_y(y, height) && self.constraint & SLIDE_Y != 0 {
+            y = y.min(bounds.y1 - height).max(bounds.y0);
+        }
+        if overflows_y(y, height) && self.constraint & RESIZE_Y != 0 {
+            let start = y.max(bounds.y0);
+            height = (y + height).min(bounds.y1) - start;
+            y = start;
+        }
+        Rect::new(x, y, width.max(1), height.max(1))
+    }
+}
+
+impl State {
+    pub(crate) fn place_popup(&mut self, id: &ObjectId) -> Option<Rect> {
+        let popup = self.windows.popup(id)?;
+        let parent = popup.parent.as_ref()?;
+        let origin = self.windows.geometry_origin(parent)?;
+        let bounds = self.output.rect().translate(-origin.0, -origin.1);
+        Some(popup.positioner.place(bounds))
+    }
+
+    pub(crate) fn configure_popup(&mut self, id: &ObjectId, token: Option<u32>) {
+        let Some(placement) = self.place_popup(id) else {
+            return;
+        };
+        let serial = self.next_serial();
+        let Some(popup) = self.windows.popup_mut(id) else {
+            return;
+        };
+        popup.placement = placement;
+        if let Some(token) = token {
+            popup.popup.repositioned(token);
+        }
+        popup.popup.configure(
+            placement.x0,
+            placement.y0,
+            placement.width(),
+            placement.height(),
+        );
+        popup.xdg_surface.configure(serial);
+        popup.configured = true;
+        self.damaged = true;
+    }
+
+    pub(crate) fn popup_committed(&mut self, id: &ObjectId) {
+        let has_content = self
+            .surfaces
+            .get(id)
+            .is_some_and(|surface| surface.content.is_some());
+        let Some(popup) = self.windows.popup(id) else {
+            return;
+        };
+        if !popup.configured {
+            if has_content {
+                popup.xdg_surface.post_error(
+                    xdg_surface::Error::UnconfiguredBuffer,
+                    "a buffer was attached before the first configure",
+                );
+                return;
+            }
+            self.configure_popup(id, None);
+            return;
+        }
+        let parent_mapped = popup
+            .parent
+            .as_ref()
+            .is_some_and(|parent| self.windows.geometry_origin(parent).is_some());
+        let Some(popup) = self.windows.popup_mut(id) else {
+            return;
+        };
+        if let Some(geometry) = popup.pending_geometry.take() {
+            popup.geometry = Some(geometry);
+        }
+        if has_content && !popup.mapped && parent_mapped {
+            popup.mapped = true;
+            if popup.grabbed {
+                self.refocus();
+            }
+        } else if !has_content && popup.mapped {
+            self.dismiss_popup(id);
+        }
+        self.damaged = true;
+    }
+
+    pub(crate) fn dismiss_popup(&mut self, id: &ObjectId) {
+        self.dismiss_popups_above(id);
+        if let Some(popup) = self.windows.popup_mut(id)
+            && popup.mapped
+        {
+            popup.mapped = false;
+            popup.popup.popup_done();
+        }
+        self.refocus();
+        self.damaged = true;
+    }
+
+    pub(crate) fn dismiss_popups_above(&mut self, id: &ObjectId) {
+        let children: Vec<ObjectId> = self
+            .windows
+            .popups
+            .iter()
+            .filter(|popup| popup.parent.as_ref() == Some(id) && popup.mapped)
+            .map(|popup| popup.surface.clone())
+            .collect();
+        for child in children {
+            self.dismiss_popup(&child);
+        }
+    }
+
+    pub(crate) fn dismiss_grabbed_popups(&mut self) {
+        let grabbed: Vec<ObjectId> = self
+            .windows
+            .popups
+            .iter()
+            .filter(|popup| popup.grabbed && popup.mapped)
+            .map(|popup| popup.surface.clone())
+            .collect();
+        for id in grabbed.into_iter().rev() {
+            self.dismiss_popup(&id);
+        }
+    }
+}

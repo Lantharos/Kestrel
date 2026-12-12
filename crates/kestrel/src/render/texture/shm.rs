@@ -103,7 +103,8 @@ impl Textures {
             let row_bytes = rect.width() as usize * bytes_per_pixel;
             let start = written;
             for row in rect.y0..rect.y1 {
-                let source = row as usize * upload.stride as usize + rect.x0 as usize * bytes_per_pixel;
+                let source =
+                    row as usize * upload.stride as usize + rect.x0 as usize * bytes_per_pixel;
                 slice.bytes[written..written + row_bytes]
                     .copy_from_slice(&upload.pixels[source..source + row_bytes]);
                 written += row_bytes;

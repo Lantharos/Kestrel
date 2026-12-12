@@ -29,7 +29,10 @@ impl Rect {
     }
 
     pub(crate) fn contains(self, x: f64, y: f64) -> bool {
-        x >= f64::from(self.x0) && x < f64::from(self.x1) && y >= f64::from(self.y0) && y < f64::from(self.y1)
+        x >= f64::from(self.x0)
+            && x < f64::from(self.x1)
+            && y >= f64::from(self.y0)
+            && y < f64::from(self.y1)
     }
 
     pub(crate) fn union(self, other: Self) -> Self {
@@ -80,15 +83,6 @@ impl Rect {
             y0: self.y0.div_euclid(divisor),
             x1: (self.x1 + divisor - 1).div_euclid(divisor),
             y1: (self.y1 + divisor - 1).div_euclid(divisor),
-        }
-    }
-
-    pub(crate) fn grow(self, by: i32) -> Self {
-        Self {
-            x0: self.x0 - by,
-            y0: self.y0 - by,
-            x1: self.x1 + by,
-            y1: self.y1 + by,
         }
     }
 }

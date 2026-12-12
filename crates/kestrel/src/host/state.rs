@@ -1,5 +1,7 @@
 use wayland_client::globals::GlobalListContents;
-use wayland_client::protocol::{wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_surface};
+use wayland_client::protocol::{
+    wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_surface,
+};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,

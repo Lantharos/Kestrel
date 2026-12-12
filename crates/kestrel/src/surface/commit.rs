@@ -18,7 +18,10 @@ impl State {
         };
         let pending = std::mem::take(&mut surface.pending);
         let blocker = self.blocker_for(id, &pending);
-        let surface = self.surfaces.get_mut(id).expect("the surface was found above");
+        let surface = self
+            .surfaces
+            .get_mut(id)
+            .expect("the surface was found above");
         surface.queue.push_back(Queued { pending, blocker });
         self.drain(id);
     }
@@ -90,11 +93,17 @@ impl State {
 
     fn drain(&mut self, id: &ObjectId) {
         while let Some(surface) = self.surfaces.get_mut(id)
-            && surface.queue.front().is_some_and(|queued| queued.blocker.is_none())
+            && surface
+                .queue
+                .front()
+                .is_some_and(|queued| queued.blocker.is_none())
         {
             let queued = surface.queue.pop_front().expect("the front was checked");
             if self.is_synchronized(id) {
-                let surface = self.surfaces.get_mut(id).expect("the surface was found above");
+                let surface = self
+                    .surfaces
+                    .get_mut(id)
+                    .expect("the surface was found above");
                 match &mut surface.cached {
                     Some(cached) => cached.merge(queued.pending),
                     None => surface.cached = Some(queued.pending),
@@ -137,14 +146,21 @@ impl State {
         surface.callbacks.extend(pending.callbacks);
 
         let scale = surface.scale.max(1);
-        let viewported = surface.viewport_source.is_some() || surface.viewport_destination.is_some();
+        let viewported =
+            surface.viewport_source.is_some() || surface.viewport_destination.is_some();
         let whole = Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4);
-        let surface_damage = pending.damage.iter().copied().chain(
+        let surface_damage =
             pending
-                .buffer_damage
+                .damage
                 .iter()
-                .map(|rect| if viewported { whole } else { rect.scale_down(scale) }),
-        );
+                .copied()
+                .chain(pending.buffer_damage.iter().map(|rect| {
+                    if viewported {
+                        whole
+                    } else {
+                        rect.scale_down(scale)
+                    }
+                }));
         surface.damage.extend(surface_damage);
         let buffer_damage: Vec<Rect> = pending
             .buffer_damage
@@ -175,7 +191,12 @@ impl State {
         if let Some(stack) = surface.pending_stack.take() {
             surface.stack = stack;
         }
-        let children: Vec<ObjectId> = surface.stack.iter().filter(|child| *child != id).cloned().collect();
+        let children: Vec<ObjectId> = surface
+            .stack
+            .iter()
+            .filter(|child| *child != id)
+            .cloned()
+            .collect();
         for child in children {
             let Some(surface) = self.surfaces.get_mut(&child) else {
                 continue;
@@ -194,7 +215,16 @@ impl State {
 }
 
 fn is_signalled(fence: &std::os::fd::OwnedFd) -> bool {
-    let mut fds = [rustix::event::PollFd::new(fence, rustix::event::PollFlags::IN)];
-    rustix::event::poll(&mut fds, Some(&rustix::time::Timespec { tv_sec: 0, tv_nsec: 0 }))
-        .is_ok_and(|ready| ready > 0)
+    let mut fds = [rustix::event::PollFd::new(
+        fence,
+        rustix::event::PollFlags::IN,
+    )];
+    rustix::event::poll(
+        &mut fds,
+        Some(&rustix::time::Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        }),
+    )
+    .is_ok_and(|ready| ready > 0)
 }

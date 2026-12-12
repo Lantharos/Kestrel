@@ -114,10 +114,6 @@ impl Host {
         self.state.size
     }
 
-    pub(crate) fn scale(&self) -> f64 {
-        f64::from(self.state.scale) / f64::from(SCALE_DENOMINATOR)
-    }
-
     pub(crate) fn scale_120(&self) -> u32 {
         self.state.scale
     }
@@ -152,7 +148,9 @@ impl Host {
 
     pub(crate) fn flush(&self) -> Result<(), Error> {
         match self.connection.flush() {
-            Err(WaylandError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+            Err(WaylandError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                Ok(())
+            }
             result => Ok(result?),
         }
     }

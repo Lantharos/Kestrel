@@ -6,7 +6,7 @@ pub(crate) mod texture;
 
 use std::os::fd::OwnedFd;
 
-pub(crate) use output::{NewTarget, TargetPlane};
+pub(crate) use output::NewTarget;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
@@ -57,7 +57,11 @@ pub(crate) struct Renderer {
 }
 
 impl Renderer {
-    pub(crate) fn new(main_device: u64, formats: &[(u32, u64)], size: (u32, u32)) -> Result<Self, Error> {
+    pub(crate) fn new(
+        main_device: u64,
+        formats: &[(u32, u64)],
+        size: (u32, u32),
+    ) -> Result<Self, Error> {
         let gpu = Gpu::new(main_device)?;
         let format = OutputFormat::choose(&gpu, formats)?;
         let pipelines = Pipelines::new(&gpu, format.vk)?;
@@ -126,10 +130,6 @@ impl Renderer {
         Ok(())
     }
 
-    pub(crate) fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
     pub(crate) fn take_new_targets(&mut self) -> Vec<NewTarget> {
         std::mem::take(&mut self.new_targets)
     }
@@ -156,13 +156,14 @@ impl Renderer {
         Ok(())
     }
 
-    pub(crate) fn upload(&mut self, texture: TextureId, upload: &ShmUpload<'_>) -> Result<(), Error> {
-        let copy = self.textures.stage(
-            &self.gpu,
-            &mut self.staging[self.current],
-            texture,
-            upload,
-        )?;
+    pub(crate) fn upload(
+        &mut self,
+        texture: TextureId,
+        upload: &ShmUpload<'_>,
+    ) -> Result<(), Error> {
+        let copy =
+            self.textures
+                .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?;
         if !copy.regions.is_empty() {
             self.copies.push(copy);
         }

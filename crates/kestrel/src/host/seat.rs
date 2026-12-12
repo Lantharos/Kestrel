@@ -58,7 +58,6 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
             } => {
                 state.enter_serial = Some(serial);
                 HostEvent::PointerEnter {
-                    serial,
                     x: surface_x,
                     y: surface_y,
                 }
@@ -91,7 +90,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
                 axis: raw(axis),
                 value,
             },
-            wl_pointer::Event::AxisSource { axis_source } => HostEvent::AxisSource(raw(axis_source)),
+            wl_pointer::Event::AxisSource { axis_source } => {
+                HostEvent::AxisSource(raw(axis_source))
+            }
             wl_pointer::Event::AxisStop { time, axis } => HostEvent::AxisStop {
                 time,
                 axis: raw(axis),

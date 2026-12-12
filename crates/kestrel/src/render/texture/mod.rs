@@ -47,7 +47,11 @@ impl Texture {
     }
 }
 
-fn create_view(gpu: &Gpu, image: vk::Image, format: vk::Format) -> Result<vk::ImageView, vk::Result> {
+fn create_view(
+    gpu: &Gpu,
+    image: vk::Image,
+    format: vk::Format,
+) -> Result<vk::ImageView, vk::Result> {
     unsafe {
         gpu.device.create_image_view(
             &vk::ImageViewCreateInfo::default()

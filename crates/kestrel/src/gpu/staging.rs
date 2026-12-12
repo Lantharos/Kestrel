@@ -28,7 +28,9 @@ impl Staging {
     pub(crate) fn allocate(&mut self, gpu: &Gpu, len: u64) -> Result<Slice<'_>, Error> {
         loop {
             match self.chunks.get(self.current) {
-                Some(chunk) if self.used.next_multiple_of(ALIGNMENT) + len <= chunk.capacity() => break,
+                Some(chunk) if self.used.next_multiple_of(ALIGNMENT) + len <= chunk.capacity() => {
+                    break;
+                }
                 Some(_) if self.current + 1 < self.chunks.len() => {
                     self.current += 1;
                     self.used = 0;

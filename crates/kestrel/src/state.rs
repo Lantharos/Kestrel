@@ -1,0 +1,89 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::os::fd::OwnedFd;
+use std::time::Instant;
+
+use wayland_protocols::wp::linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1;
+use wayland_server::DisplayHandle;
+use wayland_server::backend::ObjectId;
+use wayland_server::protocol::wl_buffer::WlBuffer;
+
+use crate::output::Output;
+use crate::poller::Poller;
+use crate::render::{Renderer, TextureId};
+use crate::scene::Scene;
+use crate::seat::Seat;
+use crate::surface::Surface;
+use crate::wayland::DmabufFeedback;
+use crate::windows::Windows;
+
+pub(crate) enum HostRequest {
+    CursorShape(u32),
+    HideCursor,
+}
+
+pub(crate) struct State {
+    pub(crate) display: DisplayHandle,
+    pub(crate) renderer: Renderer,
+    pub(crate) poller: Poller,
+    pub(crate) surfaces: HashMap<ObjectId, Surface>,
+    pub(crate) dmabuf_textures: HashMap<ObjectId, TextureId>,
+    pub(crate) orphaned_textures: HashSet<TextureId>,
+    pub(crate) dmabuf_feedback: DmabufFeedback,
+    pub(crate) frame_fences: VecDeque<(u64, OwnedFd)>,
+    pub(crate) frame_tokens: HashSet<u64>,
+    pub(crate) releases: Vec<(u64, WlBuffer)>,
+    pub(crate) blockers: HashMap<u64, ObjectId>,
+    pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
+    pub(crate) damaged: bool,
+    pub(crate) windows: Windows,
+    pub(crate) seat: Seat,
+    pub(crate) output: Output,
+    pub(crate) scene: Scene,
+    pub(crate) host_requests: Vec<HostRequest>,
+    pub(crate) running: bool,
+    serial: u32,
+    started: Instant,
+}
+
+impl State {
+    pub(crate) fn new(
+        display: DisplayHandle,
+        renderer: Renderer,
+        poller: Poller,
+        output: Output,
+    ) -> Result<Self, crate::Error> {
+        let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
+        Ok(Self {
+            display,
+            renderer,
+            poller,
+            surfaces: HashMap::new(),
+            dmabuf_textures: HashMap::new(),
+            orphaned_textures: HashSet::new(),
+            dmabuf_feedback,
+            frame_fences: VecDeque::new(),
+            frame_tokens: HashSet::new(),
+            releases: Vec::new(),
+            blockers: HashMap::new(),
+            syncobj_surfaces: HashMap::new(),
+            damaged: true,
+            windows: Windows::default(),
+            seat: Seat::default(),
+            output,
+            scene: Scene::default(),
+            host_requests: Vec::new(),
+            running: true,
+            serial: 0,
+            started: Instant::now(),
+        })
+    }
+
+    pub(crate) fn next_serial(&mut self) -> u32 {
+        self.serial = self.serial.wrapping_add(1);
+        self.serial
+    }
+
+    pub(crate) fn now(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+}

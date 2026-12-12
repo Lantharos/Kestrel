@@ -15,7 +15,12 @@ pub(crate) struct ClientFormat {
     pub(crate) bytes_per_pixel: u32,
 }
 
-const fn format(code: &[u8; 4], vk: vk::Format, opaque: bool, bytes_per_pixel: u32) -> ClientFormat {
+const fn format(
+    code: &[u8; 4],
+    vk: vk::Format,
+    opaque: bool,
+    bytes_per_pixel: u32,
+) -> ClientFormat {
     ClientFormat {
         fourcc: u32::from_le_bytes(*code),
         vk,

@@ -1,0 +1,185 @@
+mod focus;
+mod grab;
+mod layer;
+mod popup;
+mod toplevel;
+
+use wayland_protocols::xdg::shell::server::{
+    xdg_popup::XdgPopup, xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel,
+};
+use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
+use wayland_server::backend::ObjectId;
+
+pub(crate) use grab::Grab;
+pub(crate) use layer::{
+    KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
+};
+pub(crate) use popup::Positioner;
+
+use crate::rect::Rect;
+use crate::state::State;
+use crate::surface::Role;
+
+pub(crate) struct Window {
+    pub(crate) surface: ObjectId,
+    pub(crate) xdg_surface: XdgSurface,
+    pub(crate) toplevel: XdgToplevel,
+    pub(crate) position: (i32, i32),
+    pub(crate) geometry: Option<Rect>,
+    pub(crate) pending_geometry: Option<Rect>,
+    pub(crate) configured: bool,
+    pub(crate) mapped: bool,
+    pub(crate) maximized: bool,
+    pub(crate) fullscreen: bool,
+    pub(crate) activated: bool,
+    pub(crate) resizing: bool,
+    pub(crate) size: (i32, i32),
+    pub(crate) restore: Option<Rect>,
+    pub(crate) min_size: (i32, i32),
+    pub(crate) max_size: (i32, i32),
+}
+
+pub(crate) struct Popup {
+    pub(crate) surface: ObjectId,
+    pub(crate) xdg_surface: XdgSurface,
+    pub(crate) popup: XdgPopup,
+    pub(crate) parent: Option<ObjectId>,
+    pub(crate) positioner: Positioner,
+    pub(crate) placement: Rect,
+    pub(crate) geometry: Option<Rect>,
+    pub(crate) pending_geometry: Option<Rect>,
+    pub(crate) configured: bool,
+    pub(crate) mapped: bool,
+    pub(crate) grabbed: bool,
+}
+
+pub(crate) struct LayerSurface {
+    pub(crate) surface: ObjectId,
+    pub(crate) resource: ZwlrLayerSurfaceV1,
+    pub(crate) pending: LayerState,
+    pub(crate) current: LayerState,
+    pub(crate) rect: Rect,
+    pub(crate) configured_size: Option<(i32, i32)>,
+    pub(crate) committed: bool,
+    pub(crate) mapped: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Windows {
+    pub(crate) stack: Vec<Window>,
+    pub(crate) popups: Vec<Popup>,
+    pub(crate) layers: Vec<LayerSurface>,
+    pub(crate) usable: Rect,
+    pub(crate) focused: Option<ObjectId>,
+    pub(crate) grab: Option<Grab>,
+}
+
+impl Windows {
+    pub(crate) fn window(&self, surface: &ObjectId) -> Option<&Window> {
+        self.stack.iter().find(|window| window.surface == *surface)
+    }
+
+    pub(crate) fn window_mut(&mut self, surface: &ObjectId) -> Option<&mut Window> {
+        self.stack
+            .iter_mut()
+            .find(|window| window.surface == *surface)
+    }
+
+    pub(crate) fn popup(&self, surface: &ObjectId) -> Option<&Popup> {
+        self.popups.iter().find(|popup| popup.surface == *surface)
+    }
+
+    pub(crate) fn popup_mut(&mut self, surface: &ObjectId) -> Option<&mut Popup> {
+        self.popups
+            .iter_mut()
+            .find(|popup| popup.surface == *surface)
+    }
+
+    pub(crate) fn layer_mut(&mut self, surface: &ObjectId) -> Option<&mut LayerSurface> {
+        self.layers
+            .iter_mut()
+            .find(|layer| layer.surface == *surface)
+    }
+
+    pub(crate) fn geometry_origin(&self, surface: &ObjectId) -> Option<(i32, i32)> {
+        if let Some(window) = self.window(surface) {
+            return window.mapped.then_some(window.position);
+        }
+        if let Some(popup) = self.popup(surface) {
+            let parent = self.geometry_origin(popup.parent.as_ref()?)?;
+            return popup
+                .mapped
+                .then_some((parent.0 + popup.placement.x0, parent.1 + popup.placement.y0));
+        }
+        let layer = self.layers.iter().find(|layer| layer.surface == *surface)?;
+        layer.mapped.then_some((layer.rect.x0, layer.rect.y0))
+    }
+
+    pub(crate) fn surface_origin(&self, surface: &ObjectId) -> Option<(i32, i32)> {
+        let (x, y) = self.geometry_origin(surface)?;
+        let geometry = self
+            .window(surface)
+            .and_then(|window| window.geometry)
+            .or_else(|| self.popup(surface).and_then(|popup| popup.geometry));
+        Some(match geometry {
+            Some(geometry) => (x - geometry.x0, y - geometry.y0),
+            None => (x, y),
+        })
+    }
+
+    pub(crate) fn root_of(&self, surface: &ObjectId) -> ObjectId {
+        let mut current = surface.clone();
+        while let Some(parent) = self.popup(&current).and_then(|popup| popup.parent.clone()) {
+            current = parent;
+        }
+        current
+    }
+
+    pub(crate) fn popups_of(&self, root: &ObjectId) -> Vec<ObjectId> {
+        self.popups
+            .iter()
+            .filter(|popup| popup.mapped && self.root_of(&popup.surface) == *root)
+            .map(|popup| popup.surface.clone())
+            .collect()
+    }
+}
+
+impl State {
+    pub(crate) fn role_committed(&mut self, id: &ObjectId) {
+        let Some(role) = self.surfaces.get(id).map(|surface| surface.role) else {
+            return;
+        };
+        match role {
+            Role::Toplevel => self.toplevel_committed(id),
+            Role::Popup => self.popup_committed(id),
+            Role::Layer => self.layer_committed(id),
+            Role::Cursor | Role::Subsurface | Role::None => {}
+        }
+    }
+
+    pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
+        if self.windows.window(id).is_some() {
+            self.unmap_window(id);
+            self.windows.stack.retain(|window| window.surface != *id);
+        }
+        if self.windows.popup(id).is_some() {
+            self.dismiss_popups_above(id);
+            self.windows.popups.retain(|popup| popup.surface != *id);
+            self.refocus();
+        }
+        if self.windows.layers.iter().any(|layer| layer.surface == *id) {
+            self.windows.layers.retain(|layer| layer.surface != *id);
+            self.arrange();
+            self.refocus();
+        }
+        if self
+            .windows
+            .grab
+            .as_ref()
+            .is_some_and(|grab| grab.window() == id)
+        {
+            self.windows.grab = None;
+        }
+        self.damaged = true;
+    }
+}

@@ -1,0 +1,121 @@
+mod keyboard;
+mod pointer;
+
+pub(crate) use pointer::AxisEvent;
+
+use std::os::fd::OwnedFd;
+
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+use wayland_server::protocol::{
+    wl_data_device::WlDataDevice, wl_data_source::WlDataSource, wl_keyboard::WlKeyboard,
+    wl_pointer::WlPointer,
+};
+
+use crate::state::{HostRequest, State};
+
+pub(crate) const DEFAULT_SHAPE: u32 = 1;
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Cursor {
+    Shape(u32),
+    Surface {
+        surface: ObjectId,
+        hotspot: (i32, i32),
+        base_offset: (i32, i32),
+    },
+    Hidden,
+}
+
+pub(crate) struct Keymap {
+    pub(crate) format: u32,
+    pub(crate) fd: OwnedFd,
+    pub(crate) size: u32,
+}
+
+pub(crate) struct Seat {
+    pub(crate) pointers: Vec<WlPointer>,
+    pub(crate) keyboards: Vec<WlKeyboard>,
+    pub(crate) position: (f64, f64),
+    pub(crate) pointer_focus: Option<ObjectId>,
+    pub(crate) buttons: u32,
+    pub(crate) keyboard_focus: Option<ObjectId>,
+    pub(crate) keymap: Option<Keymap>,
+    pub(crate) modifiers: [u32; 4],
+    pub(crate) pressed: Vec<u32>,
+    pub(crate) repeat: (i32, i32),
+    pub(crate) cursor: Cursor,
+    pub(crate) data_devices: Vec<WlDataDevice>,
+    pub(crate) selection: Option<WlDataSource>,
+}
+
+impl Default for Seat {
+    fn default() -> Self {
+        Self {
+            pointers: Vec::new(),
+            keyboards: Vec::new(),
+            position: (0.0, 0.0),
+            pointer_focus: None,
+            buttons: 0,
+            keyboard_focus: None,
+            keymap: None,
+            modifiers: [0; 4],
+            pressed: Vec::new(),
+            repeat: (25, 600),
+            cursor: Cursor::Shape(DEFAULT_SHAPE),
+            data_devices: Vec::new(),
+            selection: None,
+        }
+    }
+}
+
+impl Seat {
+    pub(crate) fn pointers_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlPointer> {
+        self.pointers
+            .iter()
+            .filter(move |pointer| pointer.id().same_client_as(surface))
+    }
+
+    pub(crate) fn keyboards_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlKeyboard> {
+        self.keyboards
+            .iter()
+            .filter(move |keyboard| keyboard.id().same_client_as(surface))
+    }
+}
+
+impl State {
+    pub(crate) fn seat_cursor_request(&self) -> HostRequest {
+        match &self.seat.cursor {
+            Cursor::Shape(shape) => HostRequest::CursorShape(*shape),
+            Cursor::Surface { .. } | Cursor::Hidden => HostRequest::HideCursor,
+        }
+    }
+
+    pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
+        if self.seat.cursor == cursor {
+            return;
+        }
+        let was_surface = matches!(self.seat.cursor, Cursor::Surface { .. });
+        self.host_requests.push(match &cursor {
+            Cursor::Shape(shape) => HostRequest::CursorShape(*shape),
+            Cursor::Surface { .. } | Cursor::Hidden => HostRequest::HideCursor,
+        });
+        if was_surface || matches!(cursor, Cursor::Surface { .. }) {
+            self.damaged = true;
+        }
+        self.seat.cursor = cursor;
+    }
+
+    pub(crate) fn seat_forget(&mut self, id: &ObjectId) {
+        if self.seat.pointer_focus.as_ref() == Some(id) {
+            self.seat.pointer_focus = None;
+            self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
+        }
+        if self.seat.keyboard_focus.as_ref() == Some(id) {
+            self.seat.keyboard_focus = None;
+        }
+        if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
+            self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
+        }
+    }
+}

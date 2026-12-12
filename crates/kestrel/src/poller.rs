@@ -28,7 +28,12 @@ impl Poller {
     }
 
     pub(crate) fn watch(&self, fd: impl AsFd, token: u64) -> Result<(), Error> {
-        Ok(epoll::add(&self.epoll, fd, EventData::new_u64(token), EventFlags::IN)?)
+        Ok(epoll::add(
+            &self.epoll,
+            fd,
+            EventData::new_u64(token),
+            EventFlags::IN,
+        )?)
     }
 
     pub(crate) fn own(&mut self, fd: OwnedFd) -> Result<u64, Error> {
@@ -47,7 +52,11 @@ impl Poller {
 
     pub(crate) fn wait(&mut self) -> Result<Vec<u64>, Error> {
         self.events.clear();
-        epoll::wait(&self.epoll, rustix::buffer::spare_capacity(&mut self.events), None)?;
+        epoll::wait(
+            &self.epoll,
+            rustix::buffer::spare_capacity(&mut self.events),
+            None,
+        )?;
         Ok(self.events.iter().map(|event| event.data.u64()).collect())
     }
 }

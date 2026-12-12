@@ -23,7 +23,11 @@ pub(crate) struct DmabufParams {
 }
 
 impl Textures {
-    pub(crate) fn import_dmabuf(&mut self, gpu: &Gpu, params: &DmabufParams) -> Result<TextureId, Error> {
+    pub(crate) fn import_dmabuf(
+        &mut self,
+        gpu: &Gpu,
+        params: &DmabufParams,
+    ) -> Result<TextureId, Error> {
         let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
         if !shares_one_buffer(&params.planes)? {
             return Err("dmabuf planes from separate buffers are not supported".into());

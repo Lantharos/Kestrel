@@ -1,0 +1,131 @@
+use std::os::fd::AsFd;
+
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard};
+
+use crate::seat::Keymap;
+use crate::state::State;
+
+impl State {
+    pub(crate) fn set_keyboard_focus(&mut self, target: Option<ObjectId>) {
+        if self.seat.keyboard_focus == target {
+            return;
+        }
+        let serial = self.next_serial();
+        if let Some(old) = self.seat.keyboard_focus.take()
+            && let Some(surface) = self.surfaces.get(&old)
+        {
+            for keyboard in self.seat.keyboards_for(&old) {
+                keyboard.leave(serial, &surface.resource);
+            }
+        }
+        if let Some(new) = &target
+            && let Some(surface) = self.surfaces.get(new)
+        {
+            for keyboard in self.seat.keyboards_for(new) {
+                self.enter_keyboard(keyboard, &surface.resource, serial);
+            }
+        }
+        let focused = target.is_some();
+        self.seat.keyboard_focus = target;
+        if focused {
+            self.announce_selection();
+        }
+    }
+
+    pub(crate) fn enter_keyboard(
+        &self,
+        keyboard: &WlKeyboard,
+        surface: &wayland_server::protocol::wl_surface::WlSurface,
+        serial: u32,
+    ) {
+        let keys = self
+            .seat
+            .pressed
+            .iter()
+            .flat_map(|key| key.to_ne_bytes())
+            .collect();
+        keyboard.enter(serial, surface, keys);
+        let [depressed, latched, locked, group] = self.seat.modifiers;
+        keyboard.modifiers(serial, depressed, latched, locked, group);
+    }
+
+    pub(crate) fn introduce_keyboard(&mut self, keyboard: &WlKeyboard) {
+        if let Some(keymap) = &self.seat.keymap {
+            send_keymap(keyboard, keymap);
+        }
+        if keyboard.version() >= 4 {
+            keyboard.repeat_info(self.seat.repeat.0, self.seat.repeat.1);
+        }
+        if let Some(focus) = self.seat.keyboard_focus.clone()
+            && focus.same_client_as(&keyboard.id())
+        {
+            let serial = self.next_serial();
+            if let Some(surface) = self.surfaces.get(&focus) {
+                self.enter_keyboard(keyboard, &surface.resource, serial);
+            }
+        }
+    }
+
+    pub(crate) fn keymap_changed(&mut self, keymap: Keymap) {
+        for keyboard in &self.seat.keyboards {
+            send_keymap(keyboard, &keymap);
+        }
+        self.seat.keymap = Some(keymap);
+    }
+
+    pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {
+        if pressed {
+            self.seat.pressed.push(key);
+        } else {
+            self.seat.pressed.retain(|held| *held != key);
+        }
+        let Some(focus) = self.seat.keyboard_focus.clone() else {
+            return;
+        };
+        let serial = self.next_serial();
+        let state = if pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
+        for keyboard in self.seat.keyboards_for(&focus) {
+            keyboard.key(serial, time, key, state);
+        }
+    }
+
+    pub(crate) fn modifiers_changed(&mut self, modifiers: [u32; 4]) {
+        self.seat.modifiers = modifiers;
+        let Some(focus) = self.seat.keyboard_focus.clone() else {
+            return;
+        };
+        let serial = self.next_serial();
+        let [depressed, latched, locked, group] = modifiers;
+        for keyboard in self.seat.keyboards_for(&focus) {
+            keyboard.modifiers(serial, depressed, latched, locked, group);
+        }
+    }
+
+    pub(crate) fn repeat_changed(&mut self, rate: i32, delay: i32) {
+        self.seat.repeat = (rate, delay);
+        for keyboard in self
+            .seat
+            .keyboards
+            .iter()
+            .filter(|keyboard| keyboard.version() >= 4)
+        {
+            keyboard.repeat_info(rate, delay);
+        }
+    }
+
+    pub(crate) fn keyboard_left(&mut self) {
+        self.seat.pressed.clear();
+        self.modifiers_changed([0; 4]);
+    }
+}
+
+fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
+    let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
+    keyboard.keymap(format, keymap.fd.as_fd(), keymap.size);
+}

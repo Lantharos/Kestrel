@@ -1,0 +1,218 @@
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+use wayland_server::protocol::wl_pointer::{Axis, AxisRelativeDirection, AxisSource, ButtonState};
+
+use crate::seat::{Cursor, DEFAULT_SHAPE};
+use crate::state::State;
+use crate::windows::KEYBOARD_EXCLUSIVE;
+
+const KEYBOARD_ON_DEMAND: u32 = 2;
+
+pub(crate) enum AxisEvent {
+    Value { time: u32, axis: u32, value: f64 },
+    Source(u32),
+    Stop { time: u32, axis: u32 },
+    Value120 { axis: u32, value: i32 },
+    Direction { axis: u32, direction: u32 },
+}
+
+impl State {
+    pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
+        self.seat.position = position;
+        if matches!(self.seat.cursor, Cursor::Surface { .. }) {
+            self.damaged = true;
+        }
+        if self.update_grab() {
+            return;
+        }
+        if self.seat.buttons == 0 {
+            self.refocus_pointer();
+        }
+        let Some(focus) = self.seat.pointer_focus.clone() else {
+            return;
+        };
+        let Some((x, y)) = self.local_position(&focus) else {
+            return;
+        };
+        for pointer in self.seat.pointers_for(&focus) {
+            pointer.motion(time, x, y);
+        }
+    }
+
+    pub(crate) fn pointer_left(&mut self) {
+        self.set_pointer_focus(None);
+    }
+
+    fn local_position(&self, surface: &ObjectId) -> Option<(f64, f64)> {
+        let origin = self.global_origin(surface)?;
+        Some((
+            self.seat.position.0 - f64::from(origin.0),
+            self.seat.position.1 - f64::from(origin.1),
+        ))
+    }
+
+    pub(crate) fn refocus_pointer(&mut self) {
+        let target = self.scene.hit(&self.surfaces, self.seat.position);
+        self.set_pointer_focus(target);
+    }
+
+    fn set_pointer_focus(&mut self, target: Option<ObjectId>) {
+        if self.seat.pointer_focus == target {
+            return;
+        }
+        let serial = self.next_serial();
+        if let Some(old) = self.seat.pointer_focus.take()
+            && let Some(surface) = self.surfaces.get(&old)
+        {
+            for pointer in self.seat.pointers_for(&old) {
+                pointer.leave(serial, &surface.resource);
+                if pointer.version() >= 5 {
+                    pointer.frame();
+                }
+            }
+        }
+        match &target {
+            Some(new) => {
+                if let (Some(surface), Some((x, y))) =
+                    (self.surfaces.get(new), self.local_position(new))
+                {
+                    for pointer in self.seat.pointers_for(new) {
+                        pointer.enter(serial, &surface.resource, x, y);
+                        if pointer.version() >= 5 {
+                            pointer.frame();
+                        }
+                    }
+                }
+            }
+            None => self.set_cursor(Cursor::Shape(DEFAULT_SHAPE)),
+        }
+        self.seat.pointer_focus = target;
+    }
+
+    pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
+        if pressed {
+            self.seat.buttons += 1;
+            self.click_focus();
+        } else {
+            self.seat.buttons = self.seat.buttons.saturating_sub(1);
+            if self.end_grab() {
+                self.refocus_pointer();
+                return;
+            }
+        }
+        if let Some(focus) = self.seat.pointer_focus.clone() {
+            let serial = self.next_serial();
+            let state = if pressed {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            };
+            for pointer in self.seat.pointers_for(&focus) {
+                pointer.button(serial, time, button, state);
+            }
+        }
+        if !pressed && self.seat.buttons == 0 {
+            self.refocus_pointer();
+        }
+    }
+
+    fn click_focus(&mut self) {
+        let Some(focus) = self.seat.pointer_focus.clone() else {
+            self.dismiss_grabbed_popups();
+            return;
+        };
+        let root = self.windows.root_of(&self.root_surface(&focus));
+        let grabbing_client = self
+            .windows
+            .popups
+            .iter()
+            .find(|popup| popup.grabbed && popup.mapped)
+            .map(|popup| popup.surface.clone());
+        if let Some(popup) = grabbing_client
+            && (!popup.same_client_as(&focus)
+                || self.windows.popup(&self.root_surface(&focus)).is_none())
+        {
+            self.dismiss_grabbed_popups();
+        }
+        if self.windows.window(&root).is_some() {
+            if self.windows.focused.as_ref() != Some(&root)
+                || self.windows.stack.last().map(|window| &window.surface) != Some(&root)
+            {
+                self.focus(Some(root));
+            }
+        } else if let Some(layer) = self.windows.layer_mut(&root)
+            && matches!(
+                layer.current.keyboard,
+                KEYBOARD_ON_DEMAND | KEYBOARD_EXCLUSIVE
+            )
+        {
+            self.set_keyboard_focus(Some(root));
+        }
+    }
+
+    pub(crate) fn root_surface(&self, surface: &ObjectId) -> ObjectId {
+        let mut current = surface.clone();
+        while let Some(parent) = self
+            .surfaces
+            .get(&current)
+            .and_then(|surface| surface.subsurface.as_ref())
+            .map(|subsurface| subsurface.parent.clone())
+        {
+            current = parent;
+        }
+        current
+    }
+
+    pub(crate) fn pointer_axis(&mut self, event: AxisEvent) {
+        let Some(focus) = self.seat.pointer_focus.clone() else {
+            return;
+        };
+        for pointer in self.seat.pointers_for(&focus) {
+            let version = pointer.version();
+            match event {
+                AxisEvent::Value { time, axis, value } => {
+                    if let Ok(axis) = Axis::try_from(axis) {
+                        pointer.axis(time, axis, value);
+                    }
+                }
+                AxisEvent::Source(source) if version >= 5 => {
+                    if let Ok(source) = AxisSource::try_from(source) {
+                        pointer.axis_source(source);
+                    }
+                }
+                AxisEvent::Stop { time, axis } if version >= 5 => {
+                    if let Ok(axis) = Axis::try_from(axis) {
+                        pointer.axis_stop(time, axis);
+                    }
+                }
+                AxisEvent::Value120 { axis, value } if version >= 8 => {
+                    if let Ok(axis) = Axis::try_from(axis) {
+                        pointer.axis_value120(axis, value);
+                    }
+                }
+                AxisEvent::Direction { axis, direction } if version >= 9 => {
+                    if let (Ok(axis), Ok(direction)) = (
+                        Axis::try_from(axis),
+                        AxisRelativeDirection::try_from(direction),
+                    ) {
+                        pointer.axis_relative_direction(axis, direction);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn pointer_frame(&mut self) {
+        let Some(focus) = self.seat.pointer_focus.clone() else {
+            return;
+        };
+        for pointer in self
+            .seat
+            .pointers_for(&focus)
+            .filter(|pointer| pointer.version() >= 5)
+        {
+            pointer.frame();
+        }
+    }
+}

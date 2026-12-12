@@ -9,6 +9,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 
 use crate::Error;
 use crate::rect::Rect;
+use crate::render::TextureId;
 use crate::render::texture::{ClientFormat, DmabufParams};
 use crate::state::State;
 use crate::surface::{Attached, Content, SyncPoint};
@@ -27,7 +28,14 @@ pub(crate) struct ShmPool {
 impl ShmPool {
     pub(crate) fn new(fd: &OwnedFd, len: usize) -> Result<Self, Error> {
         let pointer = unsafe {
-            rustix::mm::mmap(std::ptr::null_mut(), len, ProtFlags::READ, MapFlags::SHARED, fd, 0)?
+            rustix::mm::mmap(
+                std::ptr::null_mut(),
+                len,
+                ProtFlags::READ,
+                MapFlags::SHARED,
+                fd,
+                0,
+            )?
         };
         Ok(Self {
             mapping: Mutex::new(Mapping { pointer, len }),
@@ -35,11 +43,17 @@ impl ShmPool {
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.mapping.lock().expect("the pool lock is never poisoned").len
+        self.mapping
+            .lock()
+            .expect("the pool lock is never poisoned")
+            .len
     }
 
     pub(crate) fn resize(&self, len: usize) -> Result<(), Error> {
-        let mut mapping = self.mapping.lock().expect("the pool lock is never poisoned");
+        let mut mapping = self
+            .mapping
+            .lock()
+            .expect("the pool lock is never poisoned");
         if len <= mapping.len {
             return Ok(());
         }
@@ -50,14 +64,20 @@ impl ShmPool {
     }
 
     pub(crate) fn with_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
-        let mapping = self.mapping.lock().expect("the pool lock is never poisoned");
+        let mapping = self
+            .mapping
+            .lock()
+            .expect("the pool lock is never poisoned");
         read(unsafe { std::slice::from_raw_parts(mapping.pointer.cast(), mapping.len) })
     }
 }
 
 impl Drop for ShmPool {
     fn drop(&mut self) {
-        let mapping = self.mapping.get_mut().expect("the pool lock is never poisoned");
+        let mapping = self
+            .mapping
+            .get_mut()
+            .expect("the pool lock is never poisoned");
         let _ = unsafe { rustix::mm::munmap(mapping.pointer, mapping.len) };
     }
 }
@@ -77,9 +97,11 @@ pub(crate) struct DmabufBuffer {
 impl Attached {
     fn is_reattached(&self, buffer: Option<&WlBuffer>) -> bool {
         match self {
-            Attached::Shm(previous) | Attached::Dmabuf { buffer: previous, release: None } => {
-                buffer == Some(previous)
-            }
+            Attached::Shm(previous)
+            | Attached::Dmabuf {
+                buffer: previous,
+                release: None,
+            } => buffer == Some(previous),
             Attached::Dmabuf { .. } => false,
         }
     }
@@ -113,7 +135,8 @@ impl State {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
-        let fresh = surface.content.map(|content| content.texture) != content.map(|content| content.texture);
+        let replaced = surface.content.map(|content| content.texture);
+        let fresh = replaced != content.map(|content| content.texture);
         surface.content = content;
         match (buffer, content) {
             (Some(buffer), Some(content)) => match buffer.data::<BufferData>() {
@@ -137,6 +160,20 @@ impl State {
         }
         if let Some((attached, last_used)) = previous {
             self.release(attached, last_used);
+        }
+        if let Some(texture) = replaced.filter(|_| fresh) {
+            self.retire_texture(texture);
+        }
+    }
+
+    pub(crate) fn retire_texture(&mut self, texture: TextureId) {
+        let shown = self.surfaces.values().any(|surface| {
+            surface
+                .content
+                .is_some_and(|content| content.texture == texture)
+        });
+        if !shown && self.orphaned_textures.remove(&texture) {
+            self.renderer.textures.remove(texture);
         }
     }
 
@@ -169,24 +206,10 @@ impl State {
                     buffer_size: shm.size,
                 })
             }
-            BufferData::Dmabuf(dmabuf) => {
-                let texture = match self.dmabuf_textures.get(&buffer.id()) {
-                    Some(&texture) => texture,
-                    None => {
-                        let imported = self
-                            .renderer
-                            .import_dmabuf(&dmabuf.params)
-                            .inspect_err(|error| eprintln!("kestrel: dmabuf import: {error}"))
-                            .ok()?;
-                        self.dmabuf_textures.insert(buffer.id(), imported);
-                        imported
-                    }
-                };
-                Some(Content {
-                    texture,
-                    buffer_size: dmabuf.params.size,
-                })
-            }
+            BufferData::Dmabuf(dmabuf) => Some(Content {
+                texture: *self.dmabuf_textures.get(&buffer.id())?,
+                buffer_size: dmabuf.params.size,
+            }),
         }
     }
 

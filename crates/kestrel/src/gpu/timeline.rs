@@ -19,7 +19,11 @@ impl Timeline {
         })
     }
 
-    pub(crate) fn notify_when_signalled(&self, point: u64, eventfd: BorrowedFd<'_>) -> Result<(), Error> {
+    pub(crate) fn notify_when_signalled(
+        &self,
+        point: u64,
+        eventfd: BorrowedFd<'_>,
+    ) -> Result<(), Error> {
         self.node.notify_when_signalled(self.handle, point, eventfd)
     }
 

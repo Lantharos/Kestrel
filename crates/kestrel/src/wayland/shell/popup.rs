@@ -1,0 +1,95 @@
+use std::sync::Mutex;
+
+use wayland_protocols::xdg::shell::server::{xdg_popup, xdg_surface, xdg_wm_base};
+use wayland_server::backend::ObjectId;
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, New, Resource};
+
+use crate::rect::Rect;
+use crate::state::State;
+use crate::surface::Role;
+use crate::windows::{Popup, Positioner};
+
+impl State {
+    pub(super) fn create_popup(
+        &mut self,
+        xdg_surface: &xdg_surface::XdgSurface,
+        surface: &ObjectId,
+        parent: Option<ObjectId>,
+        positioner: Positioner,
+        id: New<xdg_popup::XdgPopup>,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let Some(wl_surface) = self.surfaces.get_mut(surface) else {
+            return;
+        };
+        if wl_surface.role != Role::None && wl_surface.role != Role::Popup
+            || self.windows.popup(surface).is_some()
+        {
+            xdg_surface.post_error(xdg_wm_base::Error::Role, "the surface already has a role");
+            return;
+        }
+        if positioner.size == (0, 0) {
+            xdg_surface.post_error(
+                xdg_wm_base::Error::InvalidPositioner,
+                "the positioner has no size",
+            );
+            return;
+        }
+        wl_surface.role = Role::Popup;
+        let popup = data_init.init(id, surface.clone());
+        self.windows.popups.push(Popup {
+            surface: surface.clone(),
+            xdg_surface: xdg_surface.clone(),
+            popup,
+            parent,
+            positioner,
+            placement: Rect::default(),
+            geometry: None,
+            pending_geometry: None,
+            configured: false,
+            mapped: false,
+            grabbed: false,
+        });
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &xdg_popup::XdgPopup,
+        request: xdg_popup::Request,
+        surface: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_popup::Request::Grab { .. } => {
+                if let Some(popup) = state.windows.popup_mut(surface) {
+                    popup.grabbed = true;
+                }
+            }
+            xdg_popup::Request::Reposition { positioner, token } => {
+                let positioner = *positioner
+                    .data::<Mutex<Positioner>>()
+                    .expect("positioners carry their state")
+                    .lock()
+                    .expect("positioner locks are never poisoned");
+                if let Some(popup) = state.windows.popup_mut(surface) {
+                    popup.positioner = positioner;
+                    state.configure_popup(surface, Some(token));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        _: &xdg_popup::XdgPopup,
+        surface: &ObjectId,
+    ) {
+        state.windows_forget(surface);
+    }
+}

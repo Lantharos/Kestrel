@@ -74,10 +74,15 @@ impl Dispatch<wl_region::WlRegion, Mutex<Region>> for State {
     }
 }
 
-pub(crate) fn region_snapshot(region: &wl_region::WlRegion) -> Region {
+fn region_snapshot(region: &wl_region::WlRegion) -> Region {
     region
         .data::<Mutex<Region>>()
-        .map(|region| region.lock().expect("region locks are never poisoned").clone())
+        .map(|region| {
+            region
+                .lock()
+                .expect("region locks are never poisoned")
+                .clone()
+        })
         .unwrap_or_default()
 }
 
@@ -105,7 +110,10 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
         match request {
             wl_surface::Request::Attach { buffer, x, y } => {
                 if (x, y) != (0, 0) && resource.version() >= 5 {
-                    resource.post_error(wl_surface::Error::InvalidOffset, "attach offsets moved to wl_surface.offset");
+                    resource.post_error(
+                        wl_surface::Error::InvalidOffset,
+                        "attach offsets moved to wl_surface.offset",
+                    );
                     return;
                 }
                 pending.buffer = Some(buffer);
@@ -132,7 +140,8 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
             }
             wl_surface::Request::SetBufferScale { scale } => {
                 if scale < 1 {
-                    resource.post_error(wl_surface::Error::InvalidScale, "buffer scales start at 1");
+                    resource
+                        .post_error(wl_surface::Error::InvalidScale, "buffer scales start at 1");
                     return;
                 }
                 pending.scale = Some(scale);
@@ -145,7 +154,12 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
         }
     }
 
-    fn destroyed(state: &mut Self, _: wayland_server::backend::ClientId, resource: &wl_surface::WlSurface, _: &()) {
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        resource: &wl_surface::WlSurface,
+        _: &(),
+    ) {
         state.destroy_surface(&resource.id());
     }
 }
