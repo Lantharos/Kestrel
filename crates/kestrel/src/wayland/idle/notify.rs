@@ -1,0 +1,59 @@
+use std::time::Duration;
+
+use wayland_protocols::ext::idle_notify::v1::server::{
+    ext_idle_notification_v1::{self, ExtIdleNotificationV1},
+    ext_idle_notifier_v1::{self, ExtIdleNotifierV1},
+};
+use wayland_server::backend::ClientId;
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use crate::state::State;
+
+impl GlobalDispatch<ExtIdleNotifierV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<ExtIdleNotifierV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<ExtIdleNotifierV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ExtIdleNotifierV1,
+        request: ext_idle_notifier_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_idle_notifier_v1::Request::GetIdleNotification { id, timeout, .. } = request {
+            let notification = data_init.init(id, ());
+            state
+                .idle
+                .add(notification, Duration::from_millis(timeout.into()));
+        }
+    }
+}
+
+impl Dispatch<ExtIdleNotificationV1, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtIdleNotificationV1,
+        _: ext_idle_notification_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, notification: &ExtIdleNotificationV1, _: &()) {
+        state.idle.remove(&notification.id());
+    }
+}

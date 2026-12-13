@@ -1,5 +1,6 @@
 mod core;
 pub(crate) mod glass;
+mod idle;
 mod seat;
 pub(crate) mod shell;
 pub(crate) mod toplevels;
@@ -18,5 +19,6 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     shell::create_globals(display);
     seat::create_globals(display);
     glass::create_globals(display);
+    idle::create_globals(display);
     toplevels::create_globals(display);
 }

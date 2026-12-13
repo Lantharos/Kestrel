@@ -1,6 +1,8 @@
+mod idle;
 mod keyboard;
 mod pointer;
 
+pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
 
 use std::os::fd::OwnedFd;

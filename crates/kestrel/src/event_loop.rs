@@ -5,7 +5,7 @@ use wayland_server::{Display, ListeningSocket};
 
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
-use crate::poller::{BACKEND, DISPLAY, LISTENER, Poller, SETTINGS};
+use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
 use crate::state::State;
@@ -29,6 +29,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
     let mut state = State::new(handle.clone(), renderer, poller)?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
+    state.poller.watch(state.idle.fd(), IDLE)?;
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
@@ -74,6 +75,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                     display.dispatch_clients(&mut state)?;
                 }
                 SETTINGS => state.settings_changed(),
+                IDLE => state.idle_timer_fired(),
                 token => {
                     if !state.unblock(token) {
                         state.frame_finished(token);
@@ -91,6 +93,9 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
 
 fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Result<(), Error> {
     for event in backend.dispatch(token)? {
+        if is_input(&event) {
+            state.idle.input();
+        }
         match event {
             Event::OutputAdded(info) => state.add_output(info)?,
             Event::OutputChanged(info) => state.change_output(info)?,
@@ -152,4 +157,16 @@ fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Resul
         }
     }
     Ok(())
+}
+
+fn is_input(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::PointerMotion { .. }
+            | Event::PointerRelative { .. }
+            | Event::PointerAbsolute { .. }
+            | Event::PointerButton { .. }
+            | Event::Axis { .. }
+            | Event::Key { .. }
+    )
 }

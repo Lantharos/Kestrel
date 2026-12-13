@@ -8,6 +8,7 @@ use crate::Error;
 pub(crate) const LISTENER: u64 = 1;
 pub(crate) const DISPLAY: u64 = 2;
 pub(crate) const SETTINGS: u64 = 3;
+pub(crate) const IDLE: u64 = 4;
 pub(crate) const BACKEND: std::ops::Range<u64> = 8..16;
 const FIRST_DYNAMIC: u64 = BACKEND.end;
 

@@ -15,7 +15,7 @@ use crate::output::Output;
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::Scene;
-use crate::seat::Seat;
+use crate::seat::{Idle, Seat};
 use crate::surface::Surface;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
@@ -51,6 +51,7 @@ pub(crate) struct State {
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
     pub(crate) seat: Seat,
+    pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
@@ -93,6 +94,7 @@ impl State {
             damaged: true,
             windows: Windows::default(),
             seat: Seat::default(),
+            idle: Idle::new()?,
             outputs: Vec::new(),
             scene: Scene::default(),
             cursor_requests: Vec::new(),
