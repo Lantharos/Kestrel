@@ -22,6 +22,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Displays plugged in or removed later appear and disappear while Kestrel runs
 - Only what changed is drawn, and each display shows its next frame on its own refresh
 - The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`
+- Keys follow the first keyboard layout and the layout options picked in Settings, and change as soon as they do
 - Ctrl+Alt+F1 to F12 switch consoles, and Kestrel gives up and takes back its devices as the console changes
 - A display with variable refresh follows a fullscreen window only while that window says it shows a game, through `wp_content_type_v1`
 

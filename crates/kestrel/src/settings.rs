@@ -9,6 +9,8 @@ use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use crate::Error;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
+const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
+const XKB_OPTIONS: &str = "/org/gnome/desktop/input-sources/xkb-options";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -24,6 +26,13 @@ impl Scheme {
             Self::Dark => [0.55, 0.0, 1.0, 0.0],
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Layout {
+    pub(crate) layout: String,
+    pub(crate) variant: String,
+    pub(crate) options: String,
 }
 
 pub(crate) struct Settings {
@@ -62,6 +71,30 @@ impl Settings {
             .and_then(|file| file.hash_table().ok()?.get::<String>(COLOR_SCHEME).ok())
             .is_some_and(|scheme| scheme == "prefer-dark");
         if dark { Scheme::Dark } else { Scheme::Light }
+    }
+
+    pub(crate) fn layout(&self) -> Layout {
+        let Ok(file) = File::from_file(&self.database) else {
+            return Layout::default();
+        };
+        let Ok(table) = file.hash_table() else {
+            return Layout::default();
+        };
+        let source = table
+            .get::<Vec<(String, String)>>(INPUT_SOURCES)
+            .unwrap_or_default()
+            .into_iter()
+            .find_map(|(kind, source)| (kind == "xkb").then_some(source))
+            .unwrap_or_default();
+        let (layout, variant) = source.split_once('+').unwrap_or((&source, ""));
+        Layout {
+            layout: layout.to_owned(),
+            variant: variant.to_owned(),
+            options: table
+                .get::<Vec<String>>(XKB_OPTIONS)
+                .unwrap_or_default()
+                .join(","),
+        }
     }
 }
 

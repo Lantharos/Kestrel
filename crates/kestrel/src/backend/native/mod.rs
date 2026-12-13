@@ -16,6 +16,7 @@ use crate::backend::Event;
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::seat::DEFAULT_SHAPE;
+use crate::settings::Layout;
 use crate::state::{CursorRequest, State};
 use cursor::Theme;
 use drm::Drm;
@@ -39,12 +40,12 @@ pub(crate) struct Native {
 }
 
 impl Native {
-    pub(crate) fn open() -> Result<Self, Error> {
+    pub(crate) fn open(layout: &Layout) -> Result<Self, Error> {
         let session = Session::open()?;
         let path = primary_card()?;
         let fd = session.borrow_mut().open_device(&path)?;
         let mut drm = Drm::new(fd, &path)?;
-        let input = Input::new(session.clone())?;
+        let input = Input::new(session.clone(), layout)?;
         let mut pending = vec![input.keymap_event()?];
         if session.borrow().active() {
             drm.probe(&mut pending)?;
@@ -66,6 +67,12 @@ impl Native {
         native.dispatch_session(&mut queued)?;
         native.pending = queued;
         Ok(native)
+    }
+
+    pub(crate) fn set_layout(&mut self, layout: &Layout) -> Result<Vec<Event>, Error> {
+        let mut events = Vec::new();
+        self.input.set_layout(layout, &mut events)?;
+        Ok(events)
     }
 
     pub(crate) fn main_device(&self) -> Result<u64, Error> {

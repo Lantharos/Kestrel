@@ -7,6 +7,7 @@ pub(crate) use event::{Event, OutputInfo};
 use crate::Error;
 use crate::poller::{BACKEND, Poller};
 use crate::render::{NewTarget, Presentation};
+use crate::settings::Layout;
 use crate::state::{CursorRequest, State};
 use host::Host;
 use native::Native;
@@ -25,7 +26,7 @@ pub(crate) enum Backend {
 }
 
 impl Backend {
-    pub(crate) fn open(choice: Choice) -> Result<Self, Error> {
+    pub(crate) fn open(choice: Choice, layout: &Layout) -> Result<Self, Error> {
         let nested = match choice {
             Choice::Nested => true,
             Choice::Native => false,
@@ -34,7 +35,7 @@ impl Backend {
         Ok(if nested {
             Self::Host(Box::new(Host::open(INITIAL_SIZE)?))
         } else {
-            Self::Native(Box::new(Native::open()?))
+            Self::Native(Box::new(Native::open(layout)?))
         })
     }
 
@@ -56,6 +57,13 @@ impl Backend {
         match self {
             Self::Host(host) => host.dispatch(),
             Self::Native(native) => native.dispatch(token),
+        }
+    }
+
+    pub(crate) fn set_layout(&mut self, layout: &Layout) -> Result<Vec<Event>, Error> {
+        match self {
+            Self::Host(_) => Ok(Vec::new()),
+            Self::Native(native) => native.set_layout(layout),
         }
     }
 

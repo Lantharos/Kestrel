@@ -1,6 +1,6 @@
 use crate::motion::Motions;
 use crate::render::Material;
-use crate::settings::{Scheme, Settings};
+use crate::settings::{Layout, Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -59,6 +59,7 @@ pub(crate) struct State {
     pub(crate) running: bool,
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
+    pub(crate) layout: Layout,
     serial: u32,
     started: Instant,
 }
@@ -68,9 +69,9 @@ impl State {
         display: DisplayHandle,
         renderer: Renderer,
         poller: Poller,
+        settings: Settings,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
-        let settings = Settings::new()?;
         Ok(Self {
             toplevel_lists: Vec::new(),
             decoration_managers: 0,
@@ -101,19 +102,26 @@ impl State {
             cursor_moved: true,
             running: true,
             scheme: settings.scheme(),
+            layout: settings.layout(),
             settings,
             serial: 0,
             started: Instant::now(),
         })
     }
 
-    pub(crate) fn settings_changed(&mut self) {
+    pub(crate) fn settings_changed(&mut self) -> Option<&Layout> {
         self.settings.drain();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;
             self.damaged = true;
         }
+        let layout = self.settings.layout();
+        if layout == self.layout {
+            return None;
+        }
+        self.layout = layout;
+        Some(&self.layout)
     }
 
     pub(crate) fn session_active(&mut self, active: bool) {

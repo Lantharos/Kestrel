@@ -5,12 +5,14 @@ use xkbcommon::xkb;
 
 use crate::Error;
 use crate::backend::Event;
+use crate::settings::Layout;
 
 const EVDEV_OFFSET: u32 = 8;
 const FIRST_VT_KEYSYM: u32 = xkb::keysyms::KEY_XF86Switch_VT_1;
 const LAST_VT_KEYSYM: u32 = xkb::keysyms::KEY_XF86Switch_VT_12;
 
 pub(crate) struct Keyboard {
+    context: xkb::Context,
     state: xkb::State,
     keymap: String,
     modifiers: [u32; 4],
@@ -18,24 +20,35 @@ pub(crate) struct Keyboard {
 }
 
 impl Keyboard {
-    pub(crate) fn new() -> Result<Self, Error> {
+    pub(crate) fn new(layout: &Layout) -> Result<Self, Error> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = xkb::Keymap::new_from_names(
-            &context,
-            "",
-            "",
-            "",
-            "",
-            None,
-            xkb::KEYMAP_COMPILE_NO_FLAGS,
-        )
-        .ok_or("the keyboard layout could not be compiled")?;
+        let keymap = compile(&context, layout)?;
         Ok(Self {
             state: xkb::State::new(&keymap),
             keymap: keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1),
+            context,
             modifiers: [0; 4],
             swallowed: Vec::new(),
         })
+    }
+
+    pub(crate) fn set_layout(
+        &mut self,
+        layout: &Layout,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        let keymap = compile(&self.context, layout)?;
+        self.state = xkb::State::new(&keymap);
+        self.keymap = keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+        self.modifiers = [0; 4];
+        events.push(self.keymap_event()?);
+        events.push(Event::Modifiers {
+            depressed: 0,
+            latched: 0,
+            locked: 0,
+            group: 0,
+        });
+        Ok(())
     }
 
     pub(crate) fn keymap_event(&self) -> Result<Event, Error> {
@@ -94,6 +107,19 @@ impl Keyboard {
         }
         None
     }
+}
+
+fn compile(context: &xkb::Context, layout: &Layout) -> Result<xkb::Keymap, Error> {
+    xkb::Keymap::new_from_names(
+        context,
+        "",
+        "",
+        &layout.layout,
+        &layout.variant,
+        (!layout.options.is_empty()).then(|| layout.options.clone()),
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .ok_or_else(|| format!("the keyboard layout {layout:?} could not be compiled").into())
 }
 
 fn sealed_memfd(text: &str) -> Result<OwnedFd, Error> {

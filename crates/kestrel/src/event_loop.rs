@@ -8,11 +8,13 @@ use crate::backend::{Backend, Choice, Event};
 use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
+use crate::settings::Settings;
 use crate::state::State;
 use crate::wayland::{self, ClientState};
 
 pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
-    let mut backend = Backend::open(choice)?;
+    let settings = Settings::new()?;
+    let mut backend = Backend::open(choice, &settings.layout())?;
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
@@ -27,7 +29,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
-    let mut state = State::new(handle.clone(), renderer, poller)?;
+    let mut state = State::new(handle.clone(), renderer, poller, settings)?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
@@ -74,7 +76,12 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
                 }
-                SETTINGS => state.settings_changed(),
+                SETTINGS => {
+                    if let Some(layout) = state.settings_changed() {
+                        let events = backend.set_layout(layout)?;
+                        handle_events(&mut state, events)?;
+                    }
+                }
                 IDLE => state.idle_timer_fired(),
                 token => {
                     if !state.unblock(token) {
@@ -92,7 +99,12 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
 }
 
 fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Result<(), Error> {
-    for event in backend.dispatch(token)? {
+    let events = backend.dispatch(token)?;
+    handle_events(state, events)
+}
+
+fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
+    for event in events {
         if is_input(&event) {
             state.idle.input();
         }

@@ -13,6 +13,7 @@ use input::{DeviceCapability, Libinput, LibinputInterface};
 use crate::Error;
 use crate::backend::Event;
 use crate::backend::native::session::Session;
+use crate::settings::Layout;
 use keyboard::Keyboard;
 
 const SOURCE_WHEEL: u32 = 0;
@@ -45,14 +46,14 @@ pub(crate) enum Action {
 }
 
 impl Input {
-    pub(crate) fn new(session: Rc<RefCell<Session>>) -> Result<Self, Error> {
+    pub(crate) fn new(session: Rc<RefCell<Session>>, layout: &Layout) -> Result<Self, Error> {
         let mut libinput = Libinput::new_with_udev(Interface(session));
         libinput
             .udev_assign_seat("seat0")
             .map_err(|()| "libinput could not use seat0")?;
         Ok(Self {
             libinput,
-            keyboard: Keyboard::new()?,
+            keyboard: Keyboard::new(layout)?,
         })
     }
 
@@ -62,6 +63,14 @@ impl Input {
 
     pub(crate) fn keymap_event(&self) -> Result<Event, Error> {
         self.keyboard.keymap_event()
+    }
+
+    pub(crate) fn set_layout(
+        &mut self,
+        layout: &Layout,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        self.keyboard.set_layout(layout, events)
     }
 
     pub(crate) fn suspend(&mut self) {
