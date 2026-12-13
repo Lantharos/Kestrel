@@ -8,6 +8,7 @@ use kestrel_protocols::toplevel_control::server::{
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::wayland::toplevels::Icon;
 
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
@@ -16,6 +17,12 @@ impl Controls {
     fn send(&self, state: kestrel_toplevel_control_v1::State) {
         for control in &self.0 {
             control.state(state);
+        }
+    }
+
+    pub(crate) fn send_icon(&self, icon: &Icon) {
+        for control in &self.0 {
+            icon.send(control);
         }
     }
 }
@@ -105,6 +112,7 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
             return;
         }
         control.state(flags);
+        window.listing.icon.send(&control);
         window.listing.controls.0.push(control);
     }
 }

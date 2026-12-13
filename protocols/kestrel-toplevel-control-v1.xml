@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="1">
+  <interface name="kestrel_toplevel_control_manager_v1" version="2">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -44,7 +44,7 @@
     <request name="get_control">
       <description summary="get the control object of a window">
         Creates the control object of a listed window. The compositor sends
-        the state event right away. Asking twice for the same window is a
+        the state event right away, and the window's icon if it set one. Asking twice for the same window is a
         control_exists error. If the window is already closed, the object
         is inert and gets no events.
       </description>
@@ -53,7 +53,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="1">
+  <interface name="kestrel_toplevel_control_v1" version="2">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -112,6 +112,28 @@
         Sent when the object is created and whenever the state changes.
       </description>
       <arg name="state" type="uint" enum="state"/>
+    </event>
+
+    <event name="icon_buffer" since="2">
+      <description summary="one image of the window's icon">
+        Sent before the icon event for each image of the icon the window
+        set through xdg_toplevel_icon_v1. The file holds size by size
+        pixels of premultiplied ARGB8888, rows packed without padding,
+        and is sealed against writes.
+      </description>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint" summary="width and height in pixels"/>
+      <arg name="scale" type="int" summary="the scale the image is drawn for"/>
+    </event>
+
+    <event name="icon" since="2">
+      <description summary="the window's icon">
+        Sent when the window sets or clears its icon, after the icon_buffer
+        events of its images. The name is an icon theme name, null when the
+        icon only has images. A window with no icon of its own has neither
+        a name nor images, and the shell picks one from its app ID.
+      </description>
+      <arg name="name" type="string" allow-null="true"/>
     </event>
   </interface>
 </protocol>
