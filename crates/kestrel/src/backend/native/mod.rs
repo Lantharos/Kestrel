@@ -1,6 +1,7 @@
 mod cursor;
 mod drm;
 mod input;
+mod master;
 mod session;
 
 use std::cell::RefCell;
@@ -21,17 +22,20 @@ use crate::state::{CursorRequest, State};
 use cursor::Theme;
 use drm::Drm;
 use input::{Action, Input};
+use master::MasterWait;
 use session::Session;
 
 const SESSION: u64 = BACKEND.start;
 const DISPLAY: u64 = BACKEND.start + 1;
 const INPUT: u64 = BACKEND.start + 2;
 const HOTPLUG: u64 = BACKEND.start + 3;
+const MASTER: u64 = BACKEND.start + 4;
 
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
     drm: Drm,
     input: Input,
+    master: MasterWait,
     hotplug: udev::MonitorSocket,
     theme: Theme,
     shape: Option<u32>,
@@ -44,12 +48,9 @@ impl Native {
         let session = Session::open()?;
         let path = primary_card()?;
         let fd = session.borrow_mut().open_device(&path)?;
-        let mut drm = Drm::new(fd, &path)?;
+        let drm = Drm::new(fd, &path)?;
         let input = Input::new(session.clone(), layout)?;
-        let mut pending = vec![input.keymap_event()?];
-        if session.borrow().active() {
-            drm.probe(&mut pending)?;
-        }
+        let pending = vec![input.keymap_event()?];
         let hotplug = udev::MonitorBuilder::new()?
             .match_subsystem("drm")?
             .listen()?;
@@ -57,6 +58,7 @@ impl Native {
             session,
             drm,
             input,
+            master: MasterWait::new()?,
             hotplug,
             theme: Theme::load(),
             shape: Some(DEFAULT_SHAPE),
@@ -64,6 +66,9 @@ impl Native {
             pending,
         };
         let mut queued = std::mem::take(&mut native.pending);
+        if native.session.borrow().active() {
+            native.take_over(&mut queued)?;
+        }
         native.dispatch_session(&mut queued)?;
         native.pending = queued;
         Ok(native)
@@ -83,6 +88,7 @@ impl Native {
         poller.watch(self.session.borrow_mut().fd()?, SESSION)?;
         poller.watch(self.drm.fd(), DISPLAY)?;
         poller.watch(self.input.fd(), INPUT)?;
+        poller.watch(self.master.fd(), MASTER)?;
         poller.watch(self.hotplug.as_fd(), HOTPLUG)
     }
 
@@ -101,9 +107,15 @@ impl Native {
                     .hotplug
                     .iter()
                     .any(|event| event.devnode().is_some_and(|node| node == self.drm.path));
-                if ours && self.session.borrow().active() {
+                if ours && self.session.borrow().active() && !self.master.waiting() {
                     self.drm.probe(&mut events)?;
                     self.drawn.clear();
+                }
+            }
+            MASTER => {
+                self.master.drain();
+                if self.session.borrow().active() {
+                    self.take_over(&mut events)?;
                 }
             }
             _ => {}
@@ -129,6 +141,7 @@ impl Native {
         for change in changes {
             match change {
                 SeatEvent::Disable => {
+                    self.master.stop()?;
                     self.input.suspend();
                     self.drm.pause();
                     self.drawn.clear();
@@ -137,11 +150,20 @@ impl Native {
                 }
                 SeatEvent::Enable => {
                     self.input.resume();
-                    self.drm.probe(events)?;
-                    events.push(Event::SessionActive(true));
+                    self.take_over(events)?;
                 }
             }
         }
+        Ok(())
+    }
+
+    fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        if !self.drm.is_master() {
+            return self.master.try_later();
+        }
+        self.master.stop()?;
+        self.drm.probe(events)?;
+        events.push(Event::SessionActive(true));
         Ok(())
     }
 

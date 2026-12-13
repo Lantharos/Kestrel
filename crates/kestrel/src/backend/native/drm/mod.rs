@@ -237,6 +237,13 @@ impl Drm {
         Ok(())
     }
 
+    pub(crate) fn is_master(&self) -> bool {
+        !matches!(
+            drm_ffi::auth::auth_magic_token(self.fd(), 0),
+            Err(error) if error.raw_os_error() == Some(rustix::io::Errno::ACCESS.raw_os_error())
+        )
+    }
+
     pub(crate) fn pause(&mut self) {
         for head in &mut self.heads {
             head.paused();
