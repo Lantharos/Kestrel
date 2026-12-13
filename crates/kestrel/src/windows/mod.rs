@@ -147,9 +147,9 @@ impl Windows {
             return window.mapped.then_some(window.position);
         }
         if let Some(window) = self.window_of_bar(surface) {
-            let bar = window.bar_height();
-            return (window.mapped && bar > 0)
-                .then_some((window.position.0, window.position.1 - bar));
+            return window
+                .mapped
+                .then_some((window.position.0, window.position.1 - window.bar_height()));
         }
         if let Some(popup) = self.popup(surface) {
             let parent = self.geometry_origin(popup.parent.as_ref()?)?;

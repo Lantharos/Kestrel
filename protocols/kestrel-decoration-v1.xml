@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_decoration_manager_v1" version="1">
+  <interface name="kestrel_decoration_manager_v1" version="2">
     <description summary="draw the title bars of other clients' windows">
       A window that asks for server-side decorations gets room for a title
       bar above its geometry, and the decorated state of its
@@ -50,6 +50,10 @@
         corners and animations, while the window is decorated, mapped and
         not fullscreen, and sends a configure event right away. If the
         window is already closed, the object is inert and gets no events.
+
+        A window that draws its own title bar can have a decoration object
+        too. Its height is then 0 and its surface isn't shown, but popups
+        and show_menu still work, so the shell can open window menus for it.
       </description>
       <arg name="id" type="new_id" interface="kestrel_decoration_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>
@@ -57,7 +61,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_decoration_v1" version="1">
+  <interface name="kestrel_decoration_v1" version="2">
     <description summary="the title bar of one window">
       Requests for a window that has closed are ignored.
     </description>
@@ -109,14 +113,26 @@
 
     <event name="configure">
       <description summary="the size and state of the title bar">
-        Sent when the object is created and whenever the window's width or
-        state changes. The surface should be drawn at this size in surface
+        Sent when the object is created and whenever the window's width,
+        state or title bar height changes. The height is 0 while the window
+        is fullscreen or draws its own title bar. The surface should be drawn at this size in surface
         coordinates and committed after ack_configure.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="width" type="uint"/>
       <arg name="height" type="uint"/>
       <arg name="state" type="uint" enum="state"/>
+    </event>
+
+    <event name="show_menu" since="2">
+      <description summary="the window asks for its window menu">
+        Sent when the window's client asks for the window menu, as a title
+        bar it draws itself does on a right click. The point is in the
+        title bar surface's coordinates, where the window starts at the
+        configured height.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
     </event>
   </interface>
 </protocol>

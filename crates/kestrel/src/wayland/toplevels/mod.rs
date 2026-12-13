@@ -18,7 +18,7 @@ use crate::state::State;
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
     display.create_global::<State, KestrelToplevelControlManagerV1, ()>(1, ());
-    display.create_global::<State, KestrelDecorationManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
 }
 
 #[derive(Default)]

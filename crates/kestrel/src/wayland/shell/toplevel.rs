@@ -121,6 +121,9 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::UnsetMaximized => state.set_maximized(surface, false),
             xdg_toplevel::Request::SetFullscreen { .. } => state.set_fullscreen(surface, true),
             xdg_toplevel::Request::UnsetFullscreen => state.set_fullscreen(surface, false),
+            xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
+                state.show_window_menu(surface, (x, y))
+            }
             _ => {}
         }
     }

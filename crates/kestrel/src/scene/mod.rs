@@ -173,6 +173,7 @@ impl State {
             let motion = self.window_motion(&window.surface, frame);
             let start = elements.len();
             if let Some(bar) = &window.bar
+                && window.bar_height() > 0
                 && let Some(origin) = self.windows.surface_origin(&bar.surface)
             {
                 self.push_tree(&bar.surface, origin, elements, !window.minimized);

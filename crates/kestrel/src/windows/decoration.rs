@@ -1,4 +1,5 @@
 use kestrel_protocols::decoration::server::kestrel_decoration_v1::{self, KestrelDecorationV1};
+use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
@@ -10,7 +11,7 @@ const TITLEBAR: i32 = 40;
 pub(crate) struct Bar {
     pub(crate) surface: ObjectId,
     pub(crate) resource: KestrelDecorationV1,
-    pub(crate) sent: Option<(u32, kestrel_decoration_v1::State)>,
+    pub(crate) sent: Option<(u32, u32, kestrel_decoration_v1::State)>,
 }
 
 impl Window {
@@ -70,16 +71,33 @@ impl State {
             .or(surface_width)
             .unwrap_or(window.size.0)
             .max(0) as u32;
-        let wanted = (width, window.bar_state());
+        let wanted = (width, window.bar_height() as u32, window.bar_state());
         if bar.sent == Some(wanted) {
             return;
         }
         let serial = self.next_serial();
         let window = self.windows.window_mut(id).expect("found above");
         let bar = window.bar.as_mut().expect("found above");
-        bar.resource
-            .configure(serial, wanted.0, TITLEBAR as u32, wanted.1);
+        bar.resource.configure(serial, wanted.0, wanted.1, wanted.2);
         bar.sent = Some(wanted);
+    }
+
+    pub(crate) fn show_window_menu(&self, id: &ObjectId, (x, y): (i32, i32)) {
+        let Some(window) = self.windows.window(id).filter(|window| window.mapped) else {
+            return;
+        };
+        let Some(bar) = window
+            .bar
+            .as_ref()
+            .filter(|bar| bar.resource.version() >= 2)
+        else {
+            return;
+        };
+        let (left, top) = window
+            .geometry
+            .map_or((0, 0), |geometry| (geometry.x0, geometry.y0));
+        bar.resource
+            .show_menu(x - left, y - top + window.bar_height());
     }
 
     pub(crate) fn set_decorated(&mut self, id: &ObjectId, decorated: bool) {
