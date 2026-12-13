@@ -32,12 +32,21 @@ impl Dispatch<ExtIdleNotifierV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let ext_idle_notifier_v1::Request::GetIdleNotification { id, timeout, .. } = request {
-            let notification = data_init.init(id, ());
-            state
-                .idle
-                .add(notification, Duration::from_millis(timeout.into()));
-        }
+        let (id, timeout, obeys_inhibitors) = match request {
+            ext_idle_notifier_v1::Request::GetIdleNotification { id, timeout, .. } => {
+                (id, timeout, true)
+            }
+            ext_idle_notifier_v1::Request::GetInputIdleNotification { id, timeout, .. } => {
+                (id, timeout, false)
+            }
+            _ => return,
+        };
+        let notification = data_init.init(id, ());
+        state.idle.add(
+            notification,
+            Duration::from_millis(timeout.into()),
+            obeys_inhibitors,
+        );
     }
 }
 

@@ -11,10 +11,12 @@ use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::state::State;
+use crate::surface::Role;
 
 pub(crate) struct Notification {
     pub(crate) resource: ExtIdleNotificationV1,
     pub(crate) timeout: Duration,
+    pub(crate) obeys_inhibitors: bool,
     since: Instant,
     idle: bool,
 }
@@ -24,6 +26,7 @@ pub(crate) struct Idle {
     armed: Option<Instant>,
     last_input: Instant,
     notifications: Vec<Notification>,
+    pub(crate) inhibitors: Vec<(ObjectId, ObjectId)>,
 }
 
 impl Idle {
@@ -36,6 +39,7 @@ impl Idle {
             armed: None,
             last_input: Instant::now(),
             notifications: Vec::new(),
+            inhibitors: Vec::new(),
         })
     }
 
@@ -43,11 +47,17 @@ impl Idle {
         self.timer.as_fd()
     }
 
-    pub(crate) fn add(&mut self, resource: ExtIdleNotificationV1, timeout: Duration) {
+    pub(crate) fn add(
+        &mut self,
+        resource: ExtIdleNotificationV1,
+        timeout: Duration,
+        obeys_inhibitors: bool,
+    ) {
         let since = Instant::now();
         self.notifications.push(Notification {
             resource,
             timeout,
+            obeys_inhibitors,
             since,
             idle: false,
         });
@@ -75,13 +85,16 @@ impl Idle {
         }
     }
 
-    fn expire(&mut self) {
+    fn expire(&mut self, inhibited: bool) {
         let mut buffer = [0u8; 8];
         let _ = rustix::io::read(&self.timer, &mut buffer);
         self.armed = None;
         let now = Instant::now();
         let mut earliest = None::<Instant>;
         for notification in self.notifications.iter_mut().filter(|n| !n.idle) {
+            if inhibited && notification.obeys_inhibitors {
+                notification.since = now;
+            }
             let deadline = notification.since.max(self.last_input) + notification.timeout;
             if deadline <= now {
                 notification.resource.idled();
@@ -117,6 +130,38 @@ impl Idle {
 
 impl State {
     pub(crate) fn idle_timer_fired(&mut self) {
-        self.idle.expire();
+        let inhibited = self.idle_inhibited();
+        self.idle.expire(inhibited);
+    }
+
+    fn idle_inhibited(&self) -> bool {
+        self.idle
+            .inhibitors
+            .iter()
+            .any(|(_, surface)| self.surface_shown(surface))
+    }
+
+    fn surface_shown(&self, id: &ObjectId) -> bool {
+        let mut id = id.clone();
+        while let Some(parent) = self
+            .surfaces
+            .get(&id)
+            .and_then(|surface| surface.subsurface.as_ref())
+            .map(|subsurface| subsurface.parent.clone())
+        {
+            id = parent;
+        }
+        let Some(surface) = self.surfaces.get(&id) else {
+            return false;
+        };
+        match surface.role {
+            Role::Toplevel => self.windows.window(&id).is_some_and(|w| w.visible()),
+            Role::Layer => self
+                .windows
+                .layers
+                .iter()
+                .any(|layer| layer.surface == id && layer.mapped && !layer.closed),
+            _ => false,
+        }
     }
 }
