@@ -86,11 +86,13 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 token if XWAYLAND.contains(&token) => state.xwayland_event(token),
                 LISTENER => {
                     while let Some(stream) = listener.accept()? {
+                        let capture = crate::capture::allowed(&stream);
                         handle.clone().insert_client(
                             stream,
                             Arc::new(ClientState {
                                 inputs: state.activation.inputs,
                                 xwayland: false,
+                                capture,
                             }),
                         )?;
                     }

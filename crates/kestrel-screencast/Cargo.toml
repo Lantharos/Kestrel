@@ -1,0 +1,18 @@
+[package]
+name = "kestrel-screencast"
+description = "Screenshots and PipeWire screencasts of Kestrel's displays"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pipewire.workspace = true
+png.workspace = true
+rustix.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+
+[lints]
+workspace = true

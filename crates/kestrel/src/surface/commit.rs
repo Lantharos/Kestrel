@@ -199,6 +199,9 @@ impl State {
         }
         self.apply_children(id);
         self.role_committed(id);
+        if !self.captures.sessions.is_empty() {
+            self.capture_committed(id);
+        }
         self.damaged = true;
     }
 

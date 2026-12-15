@@ -105,15 +105,10 @@ impl State {
             let items: Vec<DrawItem> = ghost
                 .pending
                 .iter()
-                .map(|piece| DrawItem {
-                    texture: piece.texture,
-                    destination: Area::of(piece.rect.translate(-frame.x0, -frame.y0)).scale(scale),
-                    source: piece.source,
-                    opacity: 1.0,
-                    background: false,
-                    glass: None,
-                    shape: None,
-                    shadow: None,
+                .map(|piece| {
+                    let destination =
+                        Area::of(piece.rect.translate(-frame.x0, -frame.y0)).scale(scale);
+                    DrawItem::plain(piece.texture, destination, piece.source)
                 })
                 .collect();
             let size = (

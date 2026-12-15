@@ -278,6 +278,7 @@ impl State {
     pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
         self.forget_bar(id);
         if self.windows.window(id).is_some() {
+            self.stop_captures(&crate::capture::Source::Window(id.clone()));
             self.unmap_window(id);
             self.windows.stack.retain(|window| window.surface != *id);
         }

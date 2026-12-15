@@ -1,4 +1,5 @@
 mod glass;
+mod readback;
 mod shadow;
 mod snapshot;
 
@@ -11,7 +12,7 @@ use crate::render::pipeline::SurfaceDraw;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
 
-pub(super) struct Access {
+pub(crate) struct Access {
     layout: vk::ImageLayout,
     stage: vk::PipelineStageFlags2,
     access: vk::AccessFlags2,
@@ -44,9 +45,10 @@ pub(crate) struct TargetDraw {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
     pub(crate) fresh: bool,
+    pub(crate) readbacks: Vec<(vk::Buffer, u32)>,
 }
 
-pub(super) const SAMPLED: Access = access(
+pub(crate) const SAMPLED: Access = access(
     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
     vk::PipelineStageFlags2::FRAGMENT_SHADER,
     vk::AccessFlags2::SHADER_SAMPLED_READ,
@@ -185,6 +187,8 @@ impl<'a> Draw<'a> {
             .filter(|item| !item.bounds().intersect(region).is_empty())
             .collect();
         self.draw(image, view, &visible, region, clear);
+        let size = self.size;
+        self.read_back(image, size, &attachment(family), &target.readbacks);
         self.barrier(image, &attachment(family), &shared);
         for &id in &imported {
             self.release(id);

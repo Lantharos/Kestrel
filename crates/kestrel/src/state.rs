@@ -1,4 +1,5 @@
 use crate::activation::Activation;
+use crate::capture::Captures;
 use crate::motion::Motions;
 use crate::render::Material;
 use crate::settings::{Layout, Scheme, Settings};
@@ -75,6 +76,7 @@ pub(crate) struct State {
     pub(crate) scheme: Scheme,
     pub(crate) layout: Layout,
     pub(crate) xwayland: Xwayland,
+    pub(crate) captures: Captures,
     serial: u32,
     started: Instant,
 }
@@ -128,6 +130,7 @@ impl State {
             layout: settings.layout(),
             settings,
             xwayland: Xwayland::default(),
+            captures: Captures::default(),
             serial: 0,
             started: Instant::now(),
         })

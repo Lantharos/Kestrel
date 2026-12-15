@@ -1,5 +1,6 @@
 mod activation;
 mod backend;
+mod capture;
 mod event_loop;
 mod gpu;
 mod lock;

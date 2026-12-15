@@ -199,6 +199,7 @@ impl State {
             surface.outputs.retain(|&entered| entered != key);
         }
         self.close_layers_on(key);
+        self.stop_captures(&crate::capture::Source::Output(key));
         self.layout_changed();
         Ok(())
     }

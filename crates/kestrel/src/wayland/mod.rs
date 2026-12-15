@@ -1,4 +1,5 @@
 mod activation;
+mod capture;
 mod core;
 mod displays;
 pub(crate) mod glass;
@@ -19,6 +20,7 @@ pub(crate) use displays::DisplayManager;
 pub(crate) struct ClientState {
     pub(crate) inputs: u64,
     pub(crate) xwayland: bool,
+    pub(crate) capture: bool,
 }
 
 impl ClientData for ClientState {}
@@ -26,6 +28,7 @@ impl ClientData for ClientState {}
 pub(crate) fn create_globals(display: &DisplayHandle) {
     core::create_globals(display);
     activation::create_globals(display);
+    capture::create_globals(display);
     shell::create_globals(display);
     seat::create_globals(display);
     glass::create_globals(display);

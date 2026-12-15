@@ -4,6 +4,7 @@ mod frame;
 mod glass;
 mod output;
 mod pipeline;
+mod readback;
 pub(crate) mod texture;
 
 use std::collections::HashMap;
@@ -30,6 +31,16 @@ use texture::{
 const FRAMES_IN_FLIGHT: usize = 3;
 const OUTPUT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
 
+pub(crate) use readback::Readback;
+
+pub(crate) struct Pass<'a> {
+    pub(crate) items: &'a [DrawItem],
+    pub(crate) damage: &'a [Rect],
+    pub(crate) clear: [f32; 4],
+    pub(crate) wallpaper_changed: bool,
+    pub(crate) readbacks: &'a [Readback],
+}
+
 pub(crate) struct DrawItem {
     pub(crate) texture: TextureId,
     pub(crate) destination: Area,
@@ -42,6 +53,19 @@ pub(crate) struct DrawItem {
 }
 
 impl DrawItem {
+    pub(crate) fn plain(texture: TextureId, destination: Area, source: [f32; 4]) -> Self {
+        Self {
+            texture,
+            destination,
+            source,
+            opacity: 1.0,
+            background: false,
+            glass: None,
+            shape: None,
+            shadow: None,
+        }
+    }
+
     pub(crate) fn bounds(&self) -> Rect {
         let content = self.destination.bounds();
         match &self.shadow {
@@ -128,6 +152,7 @@ pub(crate) struct Renderer {
     next_target: u32,
     new_targets: Vec<NewTarget>,
     retired: Vec<u32>,
+    readbacks: readback::Readbacks,
 }
 
 impl Renderer {
@@ -153,6 +178,7 @@ impl Renderer {
             next_target: 0,
             new_targets: Vec::new(),
             retired: Vec::new(),
+            readbacks: readback::Readbacks::default(),
         })
     }
 
@@ -180,6 +206,7 @@ impl Renderer {
     pub(crate) fn collect(&mut self) {
         let completed = self.completed();
         self.textures.collect(&self.gpu, completed);
+        self.collect_readbacks(completed);
     }
 
     pub(crate) fn create_view(
@@ -293,17 +320,11 @@ impl Renderer {
         }
     }
 
-    pub(crate) fn render(
-        &mut self,
-        id: u32,
-        items: &[DrawItem],
-        damage: &[Rect],
-        clear: [f32; 4],
-        wallpaper_changed: bool,
-    ) -> Result<(), Error> {
+    pub(crate) fn render(&mut self, id: u32, pass: &Pass) -> Result<bool, Error> {
         self.flush_copies();
+        let readbacks = self.readbacks.targets(pass.readbacks, self.serial);
         let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let result = self.render_view(id, &mut view, items, damage, clear, wallpaper_changed);
+        let result = self.render_view(id, &mut view, pass, readbacks);
         self.views.insert(id, view);
         result
     }
@@ -312,11 +333,16 @@ impl Renderer {
         &mut self,
         id: u32,
         view: &mut View,
-        items: &[DrawItem],
-        damage: &[Rect],
-        clear: [f32; 4],
-        wallpaper_changed: bool,
-    ) -> Result<(), Error> {
+        pass: &Pass,
+        readbacks: Vec<(vk::Buffer, u32)>,
+    ) -> Result<bool, Error> {
+        let Pass {
+            items,
+            damage,
+            clear,
+            wallpaper_changed,
+            ..
+        } = *pass;
         let full = Rect::new(0, 0, view.size.0 as i32, view.size.1 as i32);
         if view.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
             view.blur = Some(BlurImages::new(&self.gpu, view.size, view.format.vk)?);
@@ -334,7 +360,7 @@ impl Renderer {
                 .collect()
         };
         if damage.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         glass::spread_damage(items, &mut damage, wallpaper_changed, full);
         let frame_number = view.history.record(
@@ -354,6 +380,7 @@ impl Renderer {
             image: target.image,
             view: target.view,
             fresh: target.rendered.is_none(),
+            readbacks,
         };
         Draw::new(self, view.size, view.blur.as_mut()).record(items, output, region, clear);
         view.targets[index].rendered = Some(frame_number);
@@ -363,7 +390,7 @@ impl Renderer {
             index,
             damage,
         });
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn submit(&mut self) -> Result<(OwnedFd, Vec<Presentation>), Error> {
@@ -401,6 +428,7 @@ impl Renderer {
         let frames = new_frames(&gpu)?;
         let old = std::mem::replace(&mut self.gpu, gpu);
         destroy_frames(&mut self.frames, &mut self.staging, &old);
+        self.readbacks.destroy(&old);
         for view in self.views.values_mut() {
             view.clear(&old, &mut self.retired);
         }
@@ -449,6 +477,7 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         let _ = self.gpu.wait_idle();
         destroy_frames(&mut self.frames, &mut self.staging, &self.gpu);
+        self.readbacks.destroy(&self.gpu);
         for view in self.views.values_mut() {
             view.clear(&self.gpu, &mut self.retired);
         }

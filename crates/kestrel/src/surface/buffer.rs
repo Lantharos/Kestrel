@@ -23,6 +23,7 @@ unsafe impl Send for Mapping {}
 
 pub(crate) struct ShmPool {
     mapping: Mutex<Mapping>,
+    fd: OwnedFd,
 }
 
 impl ShmPool {
@@ -39,6 +40,7 @@ impl ShmPool {
         };
         Ok(Self {
             mapping: Mutex::new(Mapping { pointer, len }),
+            fd: fd.try_clone()?,
         })
     }
 
@@ -60,6 +62,15 @@ impl ShmPool {
         mapping.pointer =
             unsafe { rustix::mm::mremap(mapping.pointer, mapping.len, len, MremapFlags::MAYMOVE)? };
         mapping.len = len;
+        Ok(())
+    }
+
+    pub(crate) fn write(&self, mut offset: u64, mut bytes: &[u8]) -> rustix::io::Result<()> {
+        while !bytes.is_empty() {
+            let written = rustix::io::pwrite(&self.fd, bytes, offset)?;
+            bytes = &bytes[written..];
+            offset += written as u64;
+        }
         Ok(())
     }
 

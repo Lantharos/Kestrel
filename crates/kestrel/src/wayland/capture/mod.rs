@@ -1,0 +1,24 @@
+mod session;
+mod source;
+
+use wayland_protocols::ext::image_capture_source::v1::server::{
+    ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
+    ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
+};
+use wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1;
+use wayland_server::{Client, DisplayHandle};
+
+use crate::state::State;
+use crate::wayland::ClientState;
+
+pub(crate) fn create_globals(display: &DisplayHandle) {
+    display.create_global::<State, ExtImageCopyCaptureManagerV1, ()>(1, ());
+    display.create_global::<State, ExtOutputImageCaptureSourceManagerV1, ()>(1, ());
+    display.create_global::<State, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(1, ());
+}
+
+fn may_capture(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|data| data.capture)
+}

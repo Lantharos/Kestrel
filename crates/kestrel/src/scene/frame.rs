@@ -8,7 +8,7 @@ use crate::backend::Backend;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::texture::ShmUpload;
-use crate::render::{DrawItem, GlassDraw, GlassPiece};
+use crate::render::{DrawItem, GlassDraw, GlassPiece, Pass};
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
@@ -39,6 +39,7 @@ impl State {
             .collect();
         if ready.is_empty()
             && uploads.is_empty()
+            && !self.captures_due()
             && !self.software_cursor_waiting()
             && !self.renderer.begun()
         {
@@ -50,6 +51,8 @@ impl State {
             self.upload(&id)?;
         }
         for index in ready {
+            let key = self.outputs[index].key();
+            let readbacks = self.output_readbacks(key)?;
             let output = &self.outputs[index];
             let items = self.items_for(output);
             let damage: Vec<Rect> = output
@@ -57,18 +60,22 @@ impl State {
                 .iter()
                 .map(|&rect| output.to_physical(rect))
                 .collect();
-            self.renderer.render(
-                output.view,
-                &items,
-                &damage,
-                CLEAR,
-                output.wallpaper_changed,
-            )?;
+            let pass = Pass {
+                items: &items,
+                damage: &damage,
+                clear: CLEAR,
+                wallpaper_changed: output.wallpaper_changed,
+                readbacks: &readbacks,
+            };
+            if self.renderer.render(output.view, &pass)? {
+                self.output_captured(key);
+            }
             self.queue_presentation(index);
             let output = &mut self.outputs[index];
             output.damage.clear();
             output.wallpaper_changed = false;
         }
+        self.capture_windows()?;
         let (fence, presentations) = self.renderer.submit()?;
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {
@@ -217,6 +224,7 @@ impl State {
         }
         self.poller.forget(token);
         self.release_finished();
+        self.deliver_captures();
         true
     }
 }

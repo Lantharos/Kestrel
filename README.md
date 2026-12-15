@@ -45,8 +45,20 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Shortcuts for the shell through `kestrel_shortcut_manager_v1`, including ones made of held modifiers alone such as Super, after Kestrel's own: switching consoles, and closing, minimizing and maximizing the focused window with the keys picked in Settings
 - Apps such as virtual machines and remote desktops can take every shortcut with `zwp_keyboard_shortcuts_inhibit_manager_v1`, until Super+Escape gives them back
 - X11 apps through Xwayland, which starts the first time one connects to the display Kestrel sets in `DISPLAY`. Their windows get the shell's title bars unless they draw their own, and share focus, stacking, maximizing, fullscreen, attention and the clipboard with Wayland windows; menus and tooltips show where the app puts them
+- Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, offered only to the programs Kestrel trusts with capturing: `/usr/libexec/kestrel-screencast`, and during development the paths listed in `KESTREL_CAPTURE_PROGRAMS`, separated by colons
 - Glass: a client marks the parts of a surface to blur with `ext_background_effect_v1`, and picks its material and rounds its corners, as squircles or quarter circles, with `kestrel_glass_v1`, with the specs in [`protocols`](protocols)
 - Glass that follows the light or dark style picked in Settings
+
+## Screenshots and screencasts
+
+`kestrel-screencast` captures the first display, or with `--window <app-id>` the first window with that app id:
+
+```sh
+kestrel-screencast screenshot shot.png
+kestrel-screencast --window org.gnome.TextEditor stream
+```
+
+`stream` prints the PipeWire node id once the stream is ready and keeps sending a frame each time the picture changes, up to 60 a second, until it is stopped.
 
 ## Layout
 
@@ -54,6 +66,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 | --- | --- |
 | `crates/kestrel` | The compositor |
 | `crates/kestrel-protocols` | Kestrel's own protocols for clients and servers |
+| `crates/kestrel-screencast` | Saves screenshots and shares a display or window as a PipeWire video stream |
 | `protocols` | Their XML specs |
 
 ## License

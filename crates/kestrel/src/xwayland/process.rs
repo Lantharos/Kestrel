@@ -63,6 +63,7 @@ impl Process {
             Arc::new(ClientState {
                 inputs,
                 xwayland: true,
+                capture: false,
             }),
         )?;
         let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
