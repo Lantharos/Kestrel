@@ -17,7 +17,9 @@ drm = "0.15"
 drm-ffi = "0.9"
 gvdb = "0.10"
 input = "0.10"
+libc = "0.2.191"
 libseat = "0.2"
+luft-identity = { git = "https://github.com/Lantharos/Luft" }
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 pipewire = "0.10"
 png = "0.18"

@@ -1,35 +1,26 @@
-use std::os::fd::AsFd;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 
-const TRUSTED: &[&str] = &["/usr/libexec/kestrel-screencast"];
-const EXTRA: &str = "KESTREL_CAPTURE_PROGRAMS";
+use luft_identity::program;
+
+const CAPTURE_PROGRAMS: [&str; 1] = ["/usr/libexec/kestrel-screencast"];
 
 pub(crate) fn allowed(stream: impl AsFd) -> bool {
-    let Ok(credentials) = rustix::net::sockopt::socket_peercred(stream) else {
-        return false;
-    };
-    let Ok(program) = std::fs::read_link(format!("/proc/{}/exe", credentials.pid.as_raw_nonzero()))
-    else {
-        return false;
-    };
-    trusted().contains(&program)
+    peer_pidfd(stream)
+        .and_then(|pidfd| program::of_process(pidfd.as_fd()))
+        .is_some_and(|program| CAPTURE_PROGRAMS.iter().any(|path| program.is(path)))
 }
 
-fn trusted() -> &'static [PathBuf] {
-    static TRUSTED_PROGRAMS: OnceLock<Vec<PathBuf>> = OnceLock::new();
-    TRUSTED_PROGRAMS.get_or_init(|| {
-        let extra = std::env::var(EXTRA).unwrap_or_default();
-        TRUSTED
-            .iter()
-            .map(Path::new)
-            .chain(
-                extra
-                    .split(':')
-                    .filter(|path| !path.is_empty())
-                    .map(Path::new),
-            )
-            .map(Path::to_path_buf)
-            .collect()
-    })
+fn peer_pidfd(stream: impl AsFd) -> Option<OwnedFd> {
+    let mut pidfd: libc::c_int = -1;
+    let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+    let got = unsafe {
+        libc::getsockopt(
+            stream.as_fd().as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERPIDFD,
+            (&raw mut pidfd).cast(),
+            &raw mut len,
+        )
+    };
+    (got == 0 && pidfd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(pidfd) })
 }
