@@ -7,6 +7,8 @@ pub(crate) use accelerator::{Accelerator, Trigger};
 pub(crate) use actions::Action;
 pub(crate) use keymap::Symbols;
 
+use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_prompter_v1::KestrelShortcutInhibitPrompterV1;
+use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_request_v1::KestrelShortcutInhibitRequestV1;
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_v1::KestrelShortcutV1;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
@@ -31,7 +33,15 @@ impl Bound {
 pub(crate) struct Inhibitor {
     pub(crate) surface: ObjectId,
     pub(crate) resource: ZwpKeyboardShortcutsInhibitorV1,
+    pub(crate) allowed: bool,
+    pub(crate) request: Option<KestrelShortcutInhibitRequestV1>,
     pub(crate) restored: bool,
+}
+
+impl Inhibitor {
+    fn inhibits(&self) -> bool {
+        self.allowed && !self.restored
+    }
 }
 
 #[derive(Default)]
@@ -40,6 +50,7 @@ pub(crate) struct Shortcuts {
     pub(crate) actions: Vec<(Accelerator, Action)>,
     pub(crate) bound: Vec<Bound>,
     pub(crate) inhibitors: Vec<Inhibitor>,
+    pub(crate) prompter: Option<KestrelShortcutInhibitPrompterV1>,
     taken: Vec<(u32, Option<KestrelShortcutV1>)>,
     held: held::Held,
     time: u32,
@@ -144,7 +155,7 @@ impl State {
         self.shortcuts
             .inhibitors
             .iter()
-            .any(|inhibitor| inhibitor.surface == *focus && !inhibitor.restored)
+            .any(|inhibitor| inhibitor.surface == *focus && inhibitor.inhibits())
     }
 
     fn restore_shortcuts(&mut self) -> bool {
@@ -155,7 +166,7 @@ impl State {
             .shortcuts
             .inhibitors
             .iter_mut()
-            .find(|inhibitor| inhibitor.surface == focus && !inhibitor.restored)
+            .find(|inhibitor| inhibitor.surface == focus && inhibitor.inhibits())
         else {
             return false;
         };
@@ -169,7 +180,7 @@ impl State {
             .shortcuts
             .inhibitors
             .iter()
-            .filter(|inhibitor| !inhibitor.restored)
+            .filter(|inhibitor| inhibitor.inhibits())
         {
             if Some(&inhibitor.surface) == from {
                 inhibitor.resource.inactive();

@@ -111,4 +111,58 @@
       </description>
     </event>
   </interface>
+  <interface name="kestrel_shortcut_inhibit_prompter_v1" version="1">
+    <description summary="decide which windows may inhibit shortcuts">
+      A shell binds this to ask the user before a window takes the keys of
+      the desktop's shortcuts through zwp_keyboard_shortcuts_inhibit_manager_v1.
+      The client that bound the prompter last answers the requests. While no
+      client has bound it, every inhibitor is refused.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop answering">
+        Requests waiting for an answer stay open until they are answered or
+        cancelled.
+      </description>
+    </request>
+
+    <event name="request">
+      <description summary="a window asks to inhibit shortcuts">
+        The window with this app id, title and process asks to inhibit
+        shortcuts. Its inhibitor stays inactive until the request is allowed.
+        The app id and title are empty when the window has none.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_shortcut_inhibit_request_v1"/>
+      <arg name="app_id" type="string"/>
+      <arg name="title" type="string"/>
+      <arg name="pid" type="uint" summary="the process, or 0 when it isn't known"/>
+    </event>
+  </interface>
+
+  <interface name="kestrel_shortcut_inhibit_request_v1" version="1">
+    <description summary="one window's request to inhibit shortcuts">
+      Answering a request destroys nothing; destroy it once it is answered
+      or cancelled.
+    </description>
+
+    <request name="allow">
+      <description summary="let the window inhibit shortcuts"/>
+    </request>
+
+    <request name="deny">
+      <description summary="keep the shortcuts working in the window"/>
+    </request>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the request">
+        Destroying a request that wasn't answered denies it.
+      </description>
+    </request>
+
+    <event name="cancelled">
+      <description summary="the window no longer asks">
+        The window or its inhibitor is gone, so the answer no longer matters.
+      </description>
+    </event>
+  </interface>
 </protocol>

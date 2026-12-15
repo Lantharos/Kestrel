@@ -57,14 +57,15 @@ impl Dispatch<ZwpKeyboardShortcutsInhibitManagerV1, ()> for State {
             );
             return;
         }
-        if state.seat.keyboard_focus.as_ref() == Some(&surface) {
-            resource.active();
-        }
+        let inhibitor = resource.id();
         state.shortcuts.inhibitors.push(Inhibitor {
-            surface,
+            surface: surface.clone(),
             resource,
+            allowed: false,
+            request: None,
             restored: false,
         });
+        state.ask_inhibit(&inhibitor, &surface);
     }
 }
 
@@ -86,9 +87,12 @@ impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for State {
         resource: &ZwpKeyboardShortcutsInhibitorV1,
         _: &(),
     ) {
-        state
-            .shortcuts
-            .inhibitors
-            .retain(|inhibitor| inhibitor.resource != *resource);
+        state.shortcuts.inhibitors.retain(|inhibitor| {
+            let gone = inhibitor.resource == *resource;
+            if gone && let Some(request) = &inhibitor.request {
+                request.cancelled();
+            }
+            !gone
+        });
     }
 }

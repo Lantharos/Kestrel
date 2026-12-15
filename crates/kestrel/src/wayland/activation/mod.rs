@@ -1,3 +1,5 @@
+mod process;
+
 use std::sync::Mutex;
 
 use wayland_protocols::xdg::activation::v1::server::{
@@ -17,6 +19,7 @@ pub(crate) struct TokenRequest {
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, XdgActivationV1, ()>(1, ());
+    process::create_global(display);
 }
 
 impl GlobalDispatch<XdgActivationV1, ()> for State {

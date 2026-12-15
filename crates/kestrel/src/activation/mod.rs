@@ -1,3 +1,5 @@
+mod process;
+
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -20,6 +22,7 @@ pub(crate) struct Activation {
     recent: VecDeque<(u32, ClientId, u64)>,
     tokens: HashMap<String, Token>,
     next: u64,
+    previous: Option<(i32, Instant)>,
 }
 
 impl Activation {
@@ -35,9 +38,6 @@ impl Activation {
     }
 
     pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
-        let now = Instant::now();
-        self.tokens
-            .retain(|_, token| now.duration_since(token.made) < TOKEN_LIFETIME);
         let inputs = serial.and_then(|(serial, client)| {
             self.recent
                 .iter()
@@ -45,6 +45,17 @@ impl Activation {
                 .map(|(_, _, inputs)| *inputs)
                 .filter(|inputs| *inputs == self.inputs)
         });
+        self.store_token(inputs)
+    }
+
+    fn make_current_token(&mut self) -> String {
+        self.store_token(Some(self.inputs))
+    }
+
+    fn store_token(&mut self, inputs: Option<u64>) -> String {
+        let now = Instant::now();
+        self.tokens
+            .retain(|_, token| now.duration_since(token.made) < TOKEN_LIFETIME);
         self.next += 1;
         let name = format!("kestrel-{}-{}", std::process::id(), self.next);
         self.tokens

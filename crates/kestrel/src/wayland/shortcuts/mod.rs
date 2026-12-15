@@ -1,4 +1,5 @@
 mod inhibit;
+mod prompter;
 
 use kestrel_protocols::shortcuts::server::{
     kestrel_shortcut_manager_v1::{self, KestrelShortcutManagerV1},
@@ -13,6 +14,7 @@ use crate::state::State;
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, KestrelShortcutManagerV1, ()>(1, ());
     inhibit::create_globals(display);
+    prompter::create_global(display);
 }
 
 impl GlobalDispatch<KestrelShortcutManagerV1, ()> for State {

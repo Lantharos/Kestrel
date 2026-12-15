@@ -46,6 +46,11 @@ impl State {
         }
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());
         if previous != window {
+            let left = previous
+                .as_ref()
+                .and_then(|id| self.windows.window(id))
+                .and_then(|window| window.pid);
+            self.focus_left(left);
             for (id, activated) in [(previous, false), (window, true)] {
                 let Some(id) = id else {
                     continue;
