@@ -18,6 +18,7 @@ pub(crate) use control::Controls;
 pub(crate) use icon::Icon;
 
 use crate::state::State;
+use crate::windows::{Class, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
@@ -84,16 +85,21 @@ impl State {
         &mut self,
         surface: &ObjectId,
         title: Option<String>,
-        app_id: Option<String>,
+        class: Option<Class>,
     ) {
-        let Some(window) = self.windows.window_mut(surface) else {
+        let Some(window) = self
+            .windows
+            .stack
+            .iter_mut()
+            .find(|window| window.surface == *surface)
+        else {
             return;
         };
         if let Some(title) = title {
             window.listing.title = title;
         }
-        if let Some(class) = app_id.filter(|class| window.class.as_ref() != Some(class)) {
-            let identity = crate::windows::identify(&class, window.pid);
+        if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
+            let identity = identify(&mut self.windows.entries, &class, window.pid);
             window.listing.app_id = identity.app_id;
             window.game = identity.game;
             window.class = Some(class);

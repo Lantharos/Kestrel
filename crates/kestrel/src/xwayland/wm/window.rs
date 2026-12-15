@@ -3,6 +3,7 @@ use x11rb::properties::{WmClass, WmHints, WmSizeHints, WmSizeHintsSpecification}
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply};
 
 use crate::rect::Rect;
+use crate::windows::Class;
 use crate::xwayland::wm::Wm;
 
 const MOTIF_DECORATIONS: u32 = 2;
@@ -37,7 +38,7 @@ impl X11Window {
 pub(crate) struct Properties {
     pub(crate) title: String,
     pub(crate) net_name: bool,
-    pub(crate) class: String,
+    pub(crate) class: Class,
     pub(crate) decorations: bool,
     pub(crate) normal: bool,
     pub(crate) delete: bool,
@@ -108,6 +109,7 @@ impl Wm {
             self.atoms._NET_WM_WINDOW_TYPE,
             self.atoms._GTK_FRAME_EXTENTS,
             self.atoms._NET_WM_PID,
+            self.atoms._GTK_APPLICATION_ID,
         ] {
             self.read(window, atom, &mut properties);
         }
@@ -135,7 +137,9 @@ impl Wm {
                     .ok()
                     .and_then(|cookie| cookie.reply().ok().flatten())
                 {
-                    properties.class = String::from_utf8_lossy(class.class()).into_owned();
+                    properties.class.instance =
+                        String::from_utf8_lossy(class.instance()).into_owned();
+                    properties.class.class = String::from_utf8_lossy(class.class()).into_owned();
                 }
             }
             atom if atom == u32::from(AtomEnum::WM_HINTS) => {
@@ -194,6 +198,11 @@ impl Wm {
                     }
                     _ => [0; 4],
                 };
+            }
+            atom if atom == atoms._GTK_APPLICATION_ID => {
+                properties.class.application = self
+                    .property(window, atom)
+                    .map(|reply| String::from_utf8_lossy(&reply.value).into_owned());
             }
             atom if atom == atoms._NET_WM_PID => {
                 properties.pid = self

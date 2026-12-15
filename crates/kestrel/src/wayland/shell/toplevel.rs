@@ -5,7 +5,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, New, Resource};
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::shell::raw;
-use crate::windows::{Shell, Window};
+use crate::windows::{Class, Shell, Window};
 
 const CAPABILITY_MAXIMIZE: u32 = 2;
 const CAPABILITY_FULLSCREEN: u32 = 3;
@@ -52,7 +52,7 @@ impl State {
         );
         window.pid = pid;
         self.windows.stack.insert(0, window);
-        self.describe_window(surface, None, Some(String::new()));
+        self.describe_window(surface, None, Some(Class::default()));
     }
 
     fn pointer_grab_allowed(&self, surface: &ObjectId) -> bool {
@@ -98,7 +98,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
                 state.describe_window(surface, Some(title), None)
             }
             xdg_toplevel::Request::SetAppId { app_id } => {
-                state.describe_window(surface, None, Some(app_id))
+                state.describe_window(surface, None, Some(Class::of(app_id)))
             }
             xdg_toplevel::Request::SetMinimized => state.minimize_window(surface),
             xdg_toplevel::Request::SetMaximized => state.set_maximized(surface, true),

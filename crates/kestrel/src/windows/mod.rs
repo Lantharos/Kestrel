@@ -1,8 +1,8 @@
 mod decoration;
 mod edges;
 mod focus;
-mod game;
 mod grab;
+mod identity;
 mod layer;
 mod popup;
 mod toplevel;
@@ -15,8 +15,8 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use decoration::Bar;
 pub(crate) use edges::Edge;
-pub(crate) use game::identify;
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Grab};
+pub(crate) use identity::{Class, DesktopEntries, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
 };
@@ -61,7 +61,7 @@ pub(crate) struct Window {
     pub(crate) launched: Option<u64>,
     pub(crate) requested: Option<(i32, i32)>,
     pub(crate) pid: Option<i32>,
-    pub(crate) class: Option<String>,
+    pub(crate) class: Option<Class>,
     pub(crate) game: bool,
 }
 
@@ -169,6 +169,7 @@ pub(crate) struct Windows {
     pub(crate) unmanaged: Vec<Unmanaged>,
     pub(crate) focused: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
+    pub(crate) entries: DesktopEntries,
 }
 
 impl Windows {

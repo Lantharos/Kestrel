@@ -28,6 +28,7 @@ x11rb::atom_manager! {
         _NET_FRAME_EXTENTS,
         _MOTIF_WM_HINTS,
         _GTK_FRAME_EXTENTS,
+        _GTK_APPLICATION_ID,
         UTF8_STRING,
         CLIPBOARD,
         TARGETS,
