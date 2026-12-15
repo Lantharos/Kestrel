@@ -186,7 +186,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::PointerMotion { output, time, x, y } => {
                 state.pointer_moved_on(output, time, (x, y))
             }
-            Event::PointerRelative { time, dx, dy } => state.pointer_relative(time, (dx, dy)),
+            Event::PointerRelative { time, motion } => state.pointer_relative(time, motion),
             Event::PointerAbsolute { time, x, y } => state.pointer_absolute(time, (x, y)),
             Event::PointerButton {
                 time,

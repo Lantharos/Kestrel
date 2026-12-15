@@ -4,6 +4,7 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply};
 
 use crate::rect::Rect;
 use crate::windows::Class;
+use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 
 const MOTIF_DECORATIONS: u32 = 2;
@@ -32,6 +33,13 @@ impl X11Window {
             net_state: Vec::new(),
         }
     }
+}
+
+pub(crate) struct Logical {
+    pub(crate) inner: Rect,
+    pub(crate) geometry: Option<Rect>,
+    pub(crate) min_size: (i32, i32),
+    pub(crate) max_size: (i32, i32),
 }
 
 #[derive(Default)]
@@ -77,7 +85,18 @@ impl Properties {
         )
     }
 
-    pub(crate) fn geometry(&self, outer: Rect) -> Option<Rect> {
+    pub(crate) fn logical(&self, outer: Rect, space: Space) -> Logical {
+        Logical {
+            inner: space.logical_rect(self.inner(outer)),
+            geometry: self
+                .geometry(outer)
+                .map(|geometry| Space::uniform(space.density).logical_rect(geometry)),
+            min_size: space.logical_size(self.min_size),
+            max_size: space.logical_size(self.max_size),
+        }
+    }
+
+    fn geometry(&self, outer: Rect) -> Option<Rect> {
         let inner = self.inner(outer);
         (self.margins != [0; 4]).then(|| {
             Rect::new(

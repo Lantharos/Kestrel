@@ -34,6 +34,7 @@ impl State {
         let focused = target.is_some();
         self.seat.keyboard_focus = target;
         self.input_source_focus_moved();
+        self.update_constraints();
         if focused {
             self.announce_selection();
         }

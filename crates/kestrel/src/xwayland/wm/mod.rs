@@ -3,7 +3,7 @@ mod events;
 mod sync;
 mod window;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::net::UnixStream;
 
 use x11rb::CURRENT_TIME;
@@ -23,6 +23,7 @@ pub(crate) use window::X11Window;
 use crate::Error;
 use crate::rect::Rect;
 use crate::xwayland::selection::Selections;
+use crate::xwayland::settings::Published;
 use atoms::Atoms;
 
 const NONE: u32 = 0;
@@ -35,10 +36,32 @@ pub(crate) struct Wm {
     pub(crate) atoms: Atoms,
     pub(crate) root: u32,
     pub(crate) window: u32,
+    pub(crate) settings_window: u32,
+    pub(crate) resource_mask: u32,
+    pub(crate) upscaled: HashSet<u32>,
     pub(crate) windows: HashMap<u32, X11Window>,
     pub(crate) focus: Option<u32>,
     pub(crate) stack: Vec<u32>,
     pub(crate) selections: Selections,
+    pub(crate) settings: Published,
+}
+
+fn hidden_window(connection: &RustConnection, root: u32) -> Result<u32, Error> {
+    let window = connection.generate_id()?;
+    connection.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        -1,
+        -1,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+    )?;
+    Ok(window)
 }
 
 impl Wm {
@@ -46,6 +69,7 @@ impl Wm {
         let (stream, _) = DefaultStream::from_unix_stream(stream)?;
         let connection = RustConnection::connect_to_stream(stream, 0)?;
         let root = connection.setup().roots[0].root;
+        let resource_mask = connection.setup().resource_id_mask;
         let atoms = Atoms::new(&connection)?.reply()?;
         connection
             .change_window_attributes(
@@ -58,20 +82,8 @@ impl Wm {
             )?
             .check()?;
         composite::redirect_subwindows(&connection, root, Redirect::MANUAL)?;
-        let window = connection.generate_id()?;
-        connection.create_window(
-            x11rb::COPY_DEPTH_FROM_PARENT,
-            window,
-            root,
-            -1,
-            -1,
-            1,
-            1,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            x11rb::COPY_FROM_PARENT,
-            &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-        )?;
+        let window = hidden_window(&connection, root)?;
+        let settings_window = hidden_window(&connection, root)?;
         for owner in [window, root] {
             connection.change_property32(
                 PropMode::REPLACE,
@@ -110,6 +122,18 @@ impl Wm {
         for selection in [atoms.WM_S0, atoms._NET_WM_CM_S0] {
             connection.set_selection_owner(window, selection, CURRENT_TIME)?;
         }
+        connection.set_selection_owner(settings_window, atoms._XSETTINGS_S0, CURRENT_TIME)?;
+        connection.send_event(
+            false,
+            root,
+            EventMask::STRUCTURE_NOTIFY,
+            ClientMessageEvent::new(
+                32,
+                root,
+                atoms.MANAGER,
+                [CURRENT_TIME, atoms._XSETTINGS_S0, settings_window, 0, 0],
+            ),
+        )?;
         xfixes::query_version(&connection, 5, 0)?.reply()?;
         for selection in [atoms.CLIPBOARD, AtomEnum::PRIMARY.into()] {
             xfixes::select_selection_input(
@@ -127,10 +151,14 @@ impl Wm {
             atoms,
             root,
             window,
+            settings_window,
+            resource_mask,
+            upscaled: HashSet::new(),
             windows: HashMap::new(),
             focus: None,
             stack: Vec::new(),
             selections: Selections::default(),
+            settings: Published::default(),
         })
     }
 

@@ -74,7 +74,7 @@ impl State {
                     return;
                 };
                 let surface = point.surface.clone();
-                let Some((x, y)) = self.local_to(&surface, position) else {
+                let Some((x, y)) = self.client_position(&surface, position) else {
                     return;
                 };
                 for touch in self.seat.touch.for_surface(&surface) {
@@ -128,7 +128,7 @@ impl State {
             self.surfaces
                 .get(&surface)
                 .map(|known| known.resource.clone()),
-            self.local_to(&surface, position),
+            self.client_position(&surface, position),
         ) else {
             return;
         };

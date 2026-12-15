@@ -159,6 +159,7 @@ impl State {
             self.scheme = scheme;
             self.damaged = true;
         }
+        self.x11_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);
     }

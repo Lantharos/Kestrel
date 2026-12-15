@@ -7,6 +7,12 @@ use gvdb::read::File;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
 use crate::Error;
+use schemas::Schemas;
+
+mod desktop;
+mod schemas;
+
+pub(crate) use desktop::Desktop;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
@@ -45,6 +51,7 @@ pub(crate) struct Sources {
 pub(crate) struct Settings {
     inotify: OwnedFd,
     database: PathBuf,
+    schemas: Schemas,
 }
 
 impl Settings {
@@ -60,7 +67,11 @@ impl Settings {
             folder,
             WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::CREATE,
         )?;
-        Ok(Self { inotify, database })
+        Ok(Self {
+            inotify,
+            database,
+            schemas: Schemas::open(),
+        })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {

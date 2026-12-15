@@ -2,7 +2,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_pointer::{Axis, AxisRelativeDirection, AxisSource, ButtonState};
 
-use crate::seat::{Cursor, DEFAULT_SHAPE};
+use crate::seat::{Cursor, DEFAULT_SHAPE, Motion};
 use crate::state::State;
 use crate::windows::KEYBOARD_EXCLUSIVE;
 
@@ -17,9 +17,14 @@ pub(crate) enum AxisEvent {
 }
 
 impl State {
-    pub(crate) fn pointer_relative(&mut self, time: u32, (dx, dy): (f64, f64)) {
+    pub(crate) fn pointer_relative(&mut self, time: u32, motion: Motion) {
+        self.send_relative_motion(motion);
+        if self.pointer_locked() {
+            return;
+        }
         let (x, y) = self.seat.position;
-        let wanted = (x + dx, y + dy);
+        let (dx, dy) = motion.delta;
+        let wanted = self.confine((x + dx, y + dy));
         if self
             .outputs
             .iter()
@@ -49,16 +54,36 @@ impl State {
             f64::from(bounds.x0) + x * f64::from(bounds.width()),
             f64::from(bounds.y0) + y * f64::from(bounds.height()),
         );
-        self.pointer_moved(time, position);
+        self.absolute_motion(time, position);
     }
 
     pub(crate) fn pointer_moved_on(&mut self, output: u32, time: u32, (x, y): (f64, f64)) {
-        let origin = self
-            .outputs
-            .iter()
-            .find(|shown| shown.key() == output)
-            .map_or((0, 0), |shown| shown.origin);
-        self.pointer_moved(time, (x + f64::from(origin.0), y + f64::from(origin.1)));
+        let Some(shown) = self.outputs.iter().find(|shown| shown.key() == output) else {
+            return;
+        };
+        let position = (
+            x / shown.scale + f64::from(shown.origin.0),
+            y / shown.scale + f64::from(shown.origin.1),
+        );
+        self.absolute_motion(time, position);
+    }
+
+    fn absolute_motion(&mut self, time: u32, position: (f64, f64)) {
+        let last = self.seat.host_position.replace(position);
+        if !self.pointer_constrained() {
+            return self.pointer_moved(time, position);
+        }
+        if let Some(last) = last {
+            let delta = (position.0 - last.0, position.1 - last.1);
+            self.pointer_relative(
+                time,
+                Motion {
+                    delta,
+                    raw: delta,
+                    micros: u64::from(time) * 1000,
+                },
+            );
+        }
     }
 
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
@@ -66,6 +91,7 @@ impl State {
         self.seat.moved_at = time;
         self.cursor_moved = true;
         self.cursor_over_captures();
+        self.update_constraints();
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
@@ -96,7 +122,7 @@ impl State {
         let Some(focus) = self.seat.pointer_focus.clone() else {
             return;
         };
-        let Some((x, y)) = self.local_position(&focus) else {
+        let Some((x, y)) = self.client_pointer_position(&focus) else {
             return;
         };
         for pointer in self.seat.pointers_for(&focus) {
@@ -108,13 +134,21 @@ impl State {
         self.set_pointer_focus(None);
     }
 
-    fn local_position(&self, surface: &ObjectId) -> Option<(f64, f64)> {
-        self.local_to(surface, self.seat.position)
+    fn client_pointer_position(&self, surface: &ObjectId) -> Option<(f64, f64)> {
+        self.client_position(surface, self.seat.position)
     }
 
-    pub(crate) fn local_to(&self, surface: &ObjectId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+    pub(crate) fn client_position(
+        &self,
+        surface: &ObjectId,
+        (x, y): (f64, f64),
+    ) -> Option<(f64, f64)> {
         let origin = self.global_origin(surface)?;
-        Some((x - f64::from(origin.0), y - f64::from(origin.1)))
+        let scale = f64::from(self.surface_x11_scale(surface));
+        Some((
+            (x - f64::from(origin.0)) * scale,
+            (y - f64::from(origin.1)) * scale,
+        ))
     }
 
     pub(crate) fn refocus_pointer(&mut self) {
@@ -153,7 +187,7 @@ impl State {
         match &target {
             Some(new) => {
                 if let (Some(surface), Some((x, y))) =
-                    (self.surfaces.get(new), self.local_position(new))
+                    (self.surfaces.get(new), self.client_pointer_position(new))
                 {
                     for pointer in self.seat.pointers_for(new) {
                         pointer.enter(serial, &surface.resource, x, y);
@@ -166,6 +200,7 @@ impl State {
             None => self.set_cursor(Cursor::Shape(DEFAULT_SHAPE)),
         }
         self.seat.pointer_focus = target;
+        self.update_constraints();
     }
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {

@@ -34,5 +34,8 @@ x11rb::atom_manager! {
         TARGETS,
         TEXT,
         INCR,
+        MANAGER,
+        _XSETTINGS_S0,
+        _XSETTINGS_SETTINGS,
     }
 }

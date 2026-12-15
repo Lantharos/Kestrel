@@ -39,4 +39,12 @@ impl Region {
     pub(crate) fn is_empty(&self) -> bool {
         self.rects.is_empty()
     }
+
+    pub(crate) fn scale_down(&self, divisor: i32) -> Self {
+        let mut scaled = Self::default();
+        for rect in &self.rects {
+            scaled.add(rect.scale_down(divisor));
+        }
+        scaled
+    }
 }

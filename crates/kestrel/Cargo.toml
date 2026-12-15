@@ -26,6 +26,7 @@ wayland-protocols-misc.workspace = true
 wayland-protocols-wlr.workspace = true
 xcursor.workspace = true
 x11rb.workspace = true
+zvariant.workspace = true
 xkbcommon.workspace = true
 
 [build-dependencies]

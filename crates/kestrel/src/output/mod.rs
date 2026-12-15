@@ -3,8 +3,10 @@ mod global;
 mod layout;
 mod scale;
 mod transform;
+mod xdg;
 
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
+use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::DisplayHandle;
 use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::{Transform, WlOutput};
@@ -13,6 +15,7 @@ pub(crate) use global::VERSION;
 pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
 pub(crate) use scale::default_scale;
 pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
+pub(crate) use xdg::create_global as create_xdg_global;
 
 use crate::Error;
 use crate::backend::OutputInfo;
@@ -28,6 +31,7 @@ pub(crate) struct Output {
     pub(crate) view: u32,
     pub(crate) global: GlobalId,
     pub(crate) resources: Vec<WlOutput>,
+    pub(crate) logical: Vec<ZxdgOutputV1>,
     pub(crate) usable: Rect,
     pub(crate) damage: Vec<Rect>,
     pub(crate) wallpaper_changed: bool,
@@ -55,6 +59,7 @@ impl Output {
             view,
             global,
             resources: Vec::new(),
+            logical: Vec::new(),
             usable: Rect::default(),
             damage: Vec::new(),
             wallpaper_changed: true,
@@ -190,7 +195,7 @@ impl State {
         output.info = info;
         output.apply_scale();
         output.damage_all();
-        output.describe_all();
+        output.describe_all(self.xwayland.scale);
         self.layout_changed();
         Ok(())
     }

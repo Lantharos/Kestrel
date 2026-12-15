@@ -15,6 +15,7 @@ use crate::backend::Event;
 use crate::backend::Xkb;
 use crate::backend::keyboard::Keyboard;
 use crate::backend::native::session::Session;
+use crate::seat::Motion;
 
 const SOURCE_WHEEL: u32 = 0;
 const SOURCE_FINGER: u32 = 1;
@@ -130,8 +131,11 @@ fn translate_pointer(event: PointerEvent, events: &mut Vec<Event>) {
     match event {
         PointerEvent::Motion(motion) => events.push(Event::PointerRelative {
             time: motion.time(),
-            dx: motion.dx(),
-            dy: motion.dy(),
+            motion: Motion {
+                delta: (motion.dx(), motion.dy()),
+                raw: (motion.dx_unaccelerated(), motion.dy_unaccelerated()),
+                micros: motion.time_usec(),
+            },
         }),
         PointerEvent::MotionAbsolute(motion) => events.push(Event::PointerAbsolute {
             time: motion.time(),

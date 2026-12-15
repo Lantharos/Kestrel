@@ -62,10 +62,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
                     .iter()
                     .position(|sizing| sizing.surface == surface.id())
                     .unwrap_or_default() as u32;
+                let (x, y) = state.physical(state.pointer_output, (surface_x, surface_y));
                 HostEvent::PointerEnter {
                     output: state.pointer_output,
-                    x: surface_x,
-                    y: surface_y,
+                    x,
+                    y,
                 }
             }
             wl_pointer::Event::Leave { .. } => {
@@ -76,12 +77,15 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
                 time,
                 surface_x,
                 surface_y,
-            } => HostEvent::PointerMotion {
-                output: state.pointer_output,
-                time,
-                x: surface_x,
-                y: surface_y,
-            },
+            } => {
+                let (x, y) = state.physical(state.pointer_output, (surface_x, surface_y));
+                HostEvent::PointerMotion {
+                    output: state.pointer_output,
+                    time,
+                    x,
+                    y,
+                }
+            }
             wl_pointer::Event::Button {
                 time,
                 button,

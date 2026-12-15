@@ -72,6 +72,11 @@ impl HostState {
             formats: None,
         }
     }
+
+    pub(crate) fn physical(&self, output: u32, (x, y): (f64, f64)) -> (f64, f64) {
+        let scale = f64::from(self.sizings[output as usize].scale) / f64::from(SCALE_DENOMINATOR);
+        (x * scale, y * scale)
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for HostState {

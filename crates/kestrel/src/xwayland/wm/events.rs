@@ -1,7 +1,8 @@
 use wayland_server::backend::ObjectId;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent, ConfigureRequestEvent, ConnectionExt,
+    AtomEnum, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent, ConfigureRequestEvent,
+    ConnectionExt,
 };
 
 use crate::rect::Rect;
@@ -60,6 +61,7 @@ impl State {
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }
+                self.x11_upscaling_changed();
             }
             Event::UnmapNotify(event) => self.dissociate(event.window),
             Event::ConfigureRequest(event) => self.x11_configure_request(event),
@@ -100,7 +102,9 @@ impl State {
             pick(ConfigWindow::WIDTH, event.width.into(), current.width()),
             pick(ConfigWindow::HEIGHT, event.height.into(), current.height()),
         );
-        let inner = x11.properties.inner(rect);
+        let inner = wm
+            .space(event.window, self.xwayland.scale)
+            .logical_rect(x11.properties.inner(rect));
         let window = surface
             .as_ref()
             .and_then(|surface| self.windows.window_mut(surface))
@@ -135,8 +139,9 @@ impl State {
             event.width.into(),
             event.height.into(),
         );
-        let position = (x11.geometry.x0, x11.geometry.y0);
-        if let Some(surface) = &x11.surface
+        let geometry = x11.geometry;
+        let position = wm.unmanaged_position(event.window, geometry, self.xwayland.scale);
+        if let Some(surface) = &wm.windows[&event.window].surface
             && let Some(unmanaged) = self
                 .windows
                 .unmanaged
@@ -160,15 +165,15 @@ impl State {
         else {
             return;
         };
+        let atoms = wm.atoms;
+        let space = wm.space(id, self.xwayland.scale);
         let known = wm.read(id, atom, &mut properties);
         let window = wm.windows.get_mut(&id).expect("taken above");
         let surface = window.surface.clone();
         let title = properties.title.clone();
         let class = properties.class.clone();
         let (urgent, framed) = (properties.urgent, properties.framed());
-        let (min_size, max_size) = (properties.min_size, properties.max_size);
-        let geometry = properties.geometry(window.geometry);
-        let inner = properties.inner(window.geometry);
+        let logical = properties.logical(window.geometry, space);
         window.properties = properties;
         let Some(surface) = surface.filter(|_| known) else {
             return;
@@ -178,15 +183,18 @@ impl State {
             self.set_urgent(&surface, true);
         }
         if let Some(window) = self.windows.window_mut(&surface) {
-            window.min_size = min_size;
-            window.max_size = max_size;
-            if window.geometry != geometry {
-                window.geometry = geometry;
-                window.size = (inner.width(), inner.height());
+            window.min_size = logical.min_size;
+            window.max_size = logical.max_size;
+            if window.geometry != logical.geometry {
+                window.geometry = logical.geometry;
+                window.size = (logical.inner.width(), logical.inner.height());
                 self.damaged = true;
             }
         }
         self.set_decorated(&surface, decorations && framed);
+        if atom == u32::from(AtomEnum::WM_CLASS) || atom == atoms._GTK_APPLICATION_ID {
+            self.x11_upscaling_changed();
+        }
     }
 
     fn x11_message(&mut self, event: ClientMessageEvent) {

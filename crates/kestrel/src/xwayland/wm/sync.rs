@@ -7,6 +7,7 @@ use crate::xwayland::wm::atoms::Atoms;
 
 impl State {
     pub(crate) fn sync_xwayland(&mut self) {
+        let scale = self.xwayland.scale;
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
@@ -20,12 +21,12 @@ impl State {
                 continue;
             };
             stack.push(id);
-            let rect = x11.properties.outer(Rect::new(
+            let rect = x11.properties.outer(wm.space(id, scale).x11_rect(Rect::new(
                 window.position.0,
                 window.position.1,
                 window.size.0,
                 window.size.1,
-            ));
+            )));
             if x11.geometry != rect {
                 wm.configure(id, rect);
             }
@@ -48,6 +49,48 @@ impl State {
             wm.restack(stack);
         }
         let _ = wm.connection.flush();
+    }
+
+    pub(crate) fn rescale_x11_windows(&mut self) {
+        let scale = self.xwayland.scale;
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let placements: Vec<_> = wm
+            .windows
+            .iter()
+            .map(|(&id, x11)| {
+                let position = x11
+                    .override_redirect
+                    .then(|| wm.unmanaged_position(id, x11.geometry, scale));
+                (id, wm.space(id, scale), position)
+            })
+            .collect();
+        for (id, space, position) in placements {
+            let x11 = wm.windows.get_mut(&id).expect("listed above");
+            let Some(surface) = &x11.surface else {
+                continue;
+            };
+            if let Some(position) = position {
+                if let Some(unmanaged) = self
+                    .windows
+                    .unmanaged
+                    .iter_mut()
+                    .find(|unmanaged| unmanaged.surface == *surface)
+                {
+                    unmanaged.position = position;
+                }
+                continue;
+            }
+            let logical = x11.properties.logical(x11.geometry, space);
+            if let Some(window) = self.windows.window_mut(surface) {
+                window.min_size = logical.min_size;
+                window.max_size = logical.max_size;
+                window.geometry = logical.geometry;
+            }
+            x11.geometry = Rect::default();
+        }
+        self.damaged = true;
     }
 }
 

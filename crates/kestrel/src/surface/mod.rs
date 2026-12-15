@@ -97,10 +97,12 @@ pub(crate) struct Surface {
     pub(crate) scale_120: u32,
     pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
     pub(crate) timing: Timing,
+    pub(crate) xwayland: bool,
+    pub(crate) upscaled: bool,
 }
 
 impl Surface {
-    pub(crate) fn new(resource: WlSurface) -> Self {
+    pub(crate) fn new(resource: WlSurface, xwayland: bool) -> Self {
         let id = resource.id();
         Self {
             resource,
@@ -131,6 +133,8 @@ impl Surface {
             scale_120: 0,
             fractional_scale: None,
             timing: Timing::default(),
+            xwayland,
+            upscaled: false,
         }
     }
 

@@ -32,6 +32,7 @@ wayland-protocols-misc = { version = "0.3", features = ["server"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "res", "xfixes"] }
+zvariant = "5.15"
 xkbcommon = "0.9"
 
 [workspace.lints.clippy]

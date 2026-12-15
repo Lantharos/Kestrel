@@ -22,23 +22,29 @@ impl State {
         };
         x11.surface = Some(surface.clone());
         let geometry = x11.geometry;
+        let scale = self.xwayland.scale;
+        let space = wm.space(id, scale);
+        if let Some(known) = self.surfaces.get_mut(&surface) {
+            known.upscaled = space.density != scale;
+            known.scale = space.density;
+        }
+        let x11 = &wm.windows[&id];
         if x11.override_redirect {
+            let position = wm.unmanaged_position(id, geometry, scale);
             self.set_role(&surface, Role::Unmanaged);
-            self.windows.unmanaged.push(Unmanaged {
-                surface,
-                position: (geometry.x0, geometry.y0),
-            });
+            self.windows.unmanaged.push(Unmanaged { surface, position });
             self.damaged = true;
             return;
         }
         let properties = &x11.properties;
-        let inner = properties.inner(geometry);
+        let logical = properties.logical(geometry, space);
+        let inner = logical.inner;
         let mut window = Window::new(surface.clone(), Shell::X11(id), identifier);
         window.configured = true;
-        window.geometry = properties.geometry(geometry);
+        window.geometry = logical.geometry;
         window.size = (inner.width(), inner.height());
-        window.min_size = properties.min_size;
-        window.max_size = properties.max_size;
+        window.min_size = logical.min_size;
+        window.max_size = logical.max_size;
         window.requested = properties.positioned.then_some((inner.x0, inner.y0));
         window.decorated = decorations && properties.framed();
         window.listing.title = properties.title.clone();

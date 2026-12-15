@@ -20,6 +20,7 @@ impl State {
         self.fit_windows();
         self.damaged = true;
         self.displays_changed();
+        self.x11_scale_changed();
     }
 
     pub(crate) fn remember_layout(&mut self, placements: Vec<(u32, Placement)>) {
@@ -55,6 +56,7 @@ impl State {
 
     fn place_outputs(&mut self) {
         let set = self.monitor_set();
+        let x11_scale = self.xwayland.scale;
         for info in &self.disabled_outputs {
             if self
                 .layouts
@@ -91,7 +93,7 @@ impl State {
                 output.transform = transform;
                 output.apply_scale();
                 output.damage_all();
-                output.describe_all();
+                output.describe_all(x11_scale);
             }
             if mode != output.mode() {
                 self.display_requests
@@ -116,7 +118,7 @@ impl State {
             if output.origin != origin {
                 output.origin = origin;
                 output.damage_all();
-                output.describe_all();
+                output.describe_all(x11_scale);
             }
         }
     }

@@ -117,13 +117,9 @@ impl State {
         else {
             return;
         };
-        let Some(origin) = self.global_origin(&target.surface) else {
+        let Some((x, y)) = self.client_position(&target.surface, self.seat.position) else {
             return;
         };
-        let (x, y) = (
-            self.seat.position.0 - f64::from(origin.0),
-            self.seat.position.1 - f64::from(origin.1),
-        );
         for device in &target.devices {
             device.motion(time, x, y);
         }
@@ -144,21 +140,17 @@ impl State {
             .filter(|device| device.id().same_client_as(&surface))
             .cloned()
             .collect();
-        let (Some(resource), Some(origin)) = (
+        let (Some(resource), Some((x, y))) = (
             self.surfaces
                 .get(&surface)
                 .map(|known| known.resource.clone()),
-            self.global_origin(&surface),
+            self.client_position(&surface, self.seat.position),
         ) else {
             return;
         };
         if devices.is_empty() {
             return;
         }
-        let (x, y) = (
-            self.seat.position.0 - f64::from(origin.0),
-            self.seat.position.1 - f64::from(origin.1),
-        );
         let source_actions = drag.source_actions();
         let serial = self.next_serial();
         let mut offers = Vec::new();

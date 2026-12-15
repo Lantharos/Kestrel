@@ -6,6 +6,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::{Region, Surface};
+use crate::wayland::ClientState;
 
 pub(crate) const VERSION: u32 = 6;
 
@@ -25,7 +26,7 @@ impl GlobalDispatch<wl_compositor::WlCompositor, ()> for State {
 impl Dispatch<wl_compositor::WlCompositor, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &wl_compositor::WlCompositor,
         request: wl_compositor::Request,
         _: &(),
@@ -35,7 +36,12 @@ impl Dispatch<wl_compositor::WlCompositor, ()> for State {
         match request {
             wl_compositor::Request::CreateSurface { id } => {
                 let surface = data_init.init(id, ());
-                state.surfaces.insert(surface.id(), Surface::new(surface));
+                let xwayland = client
+                    .get_data::<ClientState>()
+                    .is_some_and(|data| data.xwayland);
+                state
+                    .surfaces
+                    .insert(surface.id(), Surface::new(surface, xwayland));
             }
             wl_compositor::Request::CreateRegion { id } => {
                 data_init.init(id, Mutex::new(Region::default()));

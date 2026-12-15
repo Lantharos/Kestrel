@@ -40,4 +40,5 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     text::create_globals(display);
     displays::create_global(display);
     xwayland::create_globals(display);
+    crate::output::create_xdg_global(display);
 }

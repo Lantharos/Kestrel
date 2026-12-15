@@ -2,6 +2,7 @@ use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use crate::backend::{GestureEvent, TouchEvent};
+use crate::seat::Motion;
 use crate::surface::Shown;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,8 +69,7 @@ pub(crate) enum Event {
     },
     PointerRelative {
         time: u32,
-        dx: f64,
-        dy: f64,
+        motion: Motion,
     },
     PointerAbsolute {
         time: u32,

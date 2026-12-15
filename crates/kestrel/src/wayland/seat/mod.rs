@@ -1,9 +1,12 @@
+mod constraints;
 mod cursor_shape;
 mod data_device;
 mod gestures;
 mod primary;
+mod relative;
 mod selection;
 mod sources;
+mod warp;
 
 pub(crate) use data_device::{OfferData, SourceData};
 
@@ -16,6 +19,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::seat::Cursor;
 use crate::state::State;
 use crate::surface::Role;
+use crate::xwayland::x11_scale_for;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, wl_seat::WlSeat, ()>(9, ());
@@ -24,6 +28,9 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     gestures::create_global(display);
     primary::create_global(display);
     sources::create_global(display);
+    constraints::create_global(display);
+    relative::create_global(display);
+    warp::create_global(display);
 }
 
 impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
@@ -143,9 +150,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         }
         cursor.role = Role::Cursor;
         let base_offset = cursor.offset;
+        let scale = x11_scale_for(pointer, state.xwayland.scale);
         state.set_cursor(Cursor::Surface {
             surface: surface.id(),
-            hotspot: (hotspot_x, hotspot_y),
+            hotspot: (hotspot_x / scale, hotspot_y / scale),
             base_offset,
         });
     }

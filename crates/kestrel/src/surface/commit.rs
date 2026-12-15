@@ -150,6 +150,11 @@ impl State {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
+        let pending = match surface.xwayland {
+            true if surface.upscaled => pending.x11_to_logical(1),
+            true => pending.x11_to_logical(self.xwayland.scale),
+            false => pending,
+        };
         if let Some(scale) = pending.scale {
             surface.scale = scale;
         }

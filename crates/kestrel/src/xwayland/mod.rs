@@ -1,7 +1,9 @@
 mod associate;
 mod linger;
 mod process;
+mod scale;
 mod selection;
+mod settings;
 mod sockets;
 mod wm;
 
@@ -16,6 +18,7 @@ use crate::poller::{Poller, XWAYLAND};
 use crate::seat::Board;
 use crate::state::State;
 use process::Process;
+pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
 use wm::Wm;
 
@@ -25,14 +28,30 @@ const EXITED: u64 = XWAYLAND.start + 3;
 const CONNECTION: u64 = XWAYLAND.start + 4;
 const LINGERED: u64 = XWAYLAND.start + 5;
 
-#[derive(Default)]
 pub(crate) struct Xwayland {
+    pub(crate) scale: i32,
+    pub(crate) upscaled_apps: Vec<String>,
     sockets: Option<Sockets>,
     process: Option<Process>,
     wm: Option<Wm>,
     linger: Option<OwnedFd>,
     pub(crate) pending_serials: HashMap<ObjectId, u64>,
     committed_serials: HashMap<u64, ObjectId>,
+}
+
+impl Default for Xwayland {
+    fn default() -> Self {
+        Self {
+            scale: 1,
+            upscaled_apps: Vec::new(),
+            sockets: None,
+            process: None,
+            wm: None,
+            linger: None,
+            pending_serials: HashMap::new(),
+            committed_serials: HashMap::new(),
+        }
+    }
 }
 
 impl Xwayland {
@@ -122,6 +141,7 @@ impl State {
         self.xwayland.wm = Some(wm);
         self.claim_x11_selection(Board::Clipboard);
         self.claim_x11_selection(Board::Primary);
+        self.x11_settings_changed();
         self.x11_windows_changed();
         Ok(())
     }

@@ -1,3 +1,4 @@
+mod constraint;
 mod drag;
 mod gesture;
 mod idle;
@@ -6,6 +7,7 @@ mod pointer;
 mod sources;
 mod touch;
 
+pub(crate) use constraint::{Bound, Constraint, Motion};
 pub(crate) use drag::Drag;
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
@@ -15,6 +17,7 @@ pub(crate) use touch::Touch;
 
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::Mutex;
+use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_v1::ZwpRelativePointerV1;
 
 use wayland_protocols::wp::primary_selection::zv1::server::{
     zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
@@ -120,6 +123,9 @@ pub(crate) struct Seat {
     pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
     pub(crate) primary: Option<Selection>,
     pub(crate) drag: Option<Drag>,
+    pub(crate) relative_pointers: Vec<ZwpRelativePointerV1>,
+    pub(crate) constraints: Vec<Constraint>,
+    pub(crate) host_position: Option<(f64, f64)>,
 }
 
 impl Default for Seat {
@@ -147,6 +153,9 @@ impl Default for Seat {
             primary_devices: Vec::new(),
             primary: None,
             drag: None,
+            relative_pointers: Vec::new(),
+            constraints: Vec::new(),
+            host_position: None,
         }
     }
 }
@@ -218,6 +227,7 @@ impl State {
         self.drag_forget(id);
         self.touch_forget(id);
         self.gesture_forget(id);
+        self.constraints_forget(id);
         if self.seat.pointer_focus.as_ref() == Some(id) {
             self.seat.pointer_focus = None;
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));

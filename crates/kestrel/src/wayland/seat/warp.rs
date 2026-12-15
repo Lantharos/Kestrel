@@ -1,0 +1,53 @@
+use wayland_protocols::wp::pointer_warp::v1::server::wp_pointer_warp_v1::{self, WpPointerWarpV1};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use crate::state::State;
+
+pub(super) fn create_global(display: &DisplayHandle) {
+    display.create_global::<State, WpPointerWarpV1, ()>(1, ());
+}
+
+impl GlobalDispatch<WpPointerWarpV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<WpPointerWarpV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<WpPointerWarpV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &WpPointerWarpV1,
+        request: wp_pointer_warp_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let wp_pointer_warp_v1::Request::WarpPointer { surface, x, y, .. } = request else {
+            return;
+        };
+        let surface = surface.id();
+        if state.seat.pointer_focus.as_ref() != Some(&surface) || state.pointer_locked() {
+            return;
+        }
+        let Some(origin) = state.global_origin(&surface) else {
+            return;
+        };
+        let scale = f64::from(state.surface_x11_scale(&surface));
+        let time = state.now();
+        state.pointer_moved(
+            time,
+            (
+                f64::from(origin.0) + x / scale,
+                f64::from(origin.1) + y / scale,
+            ),
+        );
+    }
+}
