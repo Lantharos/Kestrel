@@ -189,9 +189,16 @@ impl State {
         let was_mapped = layer.mapped;
         layer.mapped = has_content && layer.configured_size.is_some() && !layer.closed;
         let mapped_changed = was_mapped != layer.mapped;
+        let takes_keyboard = !was_mapped
+            && layer.mapped
+            && layer.current.layer == LAYER_OVERLAY
+            && layer.current.keyboard == KEYBOARD_EXCLUSIVE;
         if was_mapped && !has_content {
             layer.committed = false;
             layer.configured_size = None;
+        }
+        if takes_keyboard {
+            self.dismiss_grabbed_popups();
         }
         if changed || mapped_changed {
             self.arrange();
