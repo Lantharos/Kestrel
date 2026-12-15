@@ -4,7 +4,6 @@ use wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{
 use wayland_protocols_misc::zwp_input_method_v2::server::{
     zwp_input_method_manager_v2::{self, ZwpInputMethodManagerV2},
     zwp_input_method_v2::{self, ZwpInputMethodV2},
-    zwp_input_popup_surface_v2::{self, ZwpInputPopupSurfaceV2},
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
@@ -76,15 +75,16 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
+        if let zwp_input_method_v2::Request::GetInputPopupSurface { id, surface } = request {
+            state.add_input_popup(resource, id, &surface, data_init);
+            return;
+        }
         let Some(method) = state
             .text
             .method
             .as_mut()
             .filter(|method| &method.resource == resource)
         else {
-            if let zwp_input_method_v2::Request::GetInputPopupSurface { id, .. } = request {
-                data_init.init(id, ());
-            }
             return;
         };
         match request {
@@ -106,9 +106,6 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                     state.send_to_field(pending.preedit, pending.delete, pending.commit);
                 }
             }
-            zwp_input_method_v2::Request::GetInputPopupSurface { id, .. } => {
-                data_init.init(id, ());
-            }
             zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
                 let grab = data_init.init(keyboard, ());
                 state.start_keyboard_grab(grab);
@@ -125,19 +122,6 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         _: &(),
     ) {
         state.forget_method(resource);
-    }
-}
-
-impl Dispatch<ZwpInputPopupSurfaceV2, ()> for State {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &ZwpInputPopupSurfaceV2,
-        _: zwp_input_popup_surface_v2::Request,
-        _: &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
     }
 }
 

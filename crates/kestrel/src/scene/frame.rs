@@ -128,6 +128,7 @@ impl State {
             );
         }
         self.scene.elements = elements;
+        self.tell_input_popups();
         self.update_surface_outputs();
         self.refresh_feedback();
         for output in &mut self.outputs {

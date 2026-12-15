@@ -145,6 +145,11 @@ impl State {
         for root in layers(LAYER_OVERLAY) {
             self.push_root(&root, elements);
         }
+        for popup in &self.text.popups {
+            if let Some(origin) = self.input_popup_origin(popup, elements) {
+                self.push_tree(&popup.surface, origin, elements, false);
+            }
+        }
         if let Some(icon) = self.seat.drag.as_ref().and_then(|drag| drag.icon.as_ref())
             && let Some(surface) = self.surfaces.get(icon)
         {

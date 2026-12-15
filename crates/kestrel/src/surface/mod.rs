@@ -36,6 +36,7 @@ pub(crate) enum Role {
     Lock,
     Cursor,
     DragIcon,
+    InputPopup,
     Xwayland,
     Unmanaged,
 }

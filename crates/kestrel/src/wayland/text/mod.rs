@@ -1,6 +1,7 @@
 mod grab;
 mod input_method;
 mod input_mode;
+mod popup;
 mod text_input;
 mod virtual_keyboard;
 
@@ -15,6 +16,7 @@ use kestrel_protocols::input_mode::server::kestrel_input_mode_v1::KestrelInputMo
 use crate::state::State;
 
 pub(crate) use input_method::Method;
+pub(crate) use popup::InputPopup;
 pub(crate) use text_input::TextInput;
 pub(crate) use virtual_keyboard::VirtualKeyboard;
 
@@ -22,6 +24,7 @@ pub(crate) use virtual_keyboard::VirtualKeyboard;
 pub(crate) struct Text {
     pub(crate) inputs: Vec<TextInput>,
     pub(crate) method: Option<Method>,
+    pub(crate) popups: Vec<InputPopup>,
     pub(crate) virtual_keyboards: Vec<VirtualKeyboard>,
     pub(crate) borrowed_keymap: Option<wayland_server::backend::ObjectId>,
     pub(crate) input_modes: Vec<KestrelInputModeV1>,

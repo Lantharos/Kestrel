@@ -129,6 +129,7 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 input.current = input.pending.clone();
                 input.pending.cause = None;
                 let enabled = input.current.enabled;
+                state.damaged |= !state.text.popups.is_empty();
                 if input.focus.is_some() {
                     state.field_committed(resource.id(), was_enabled, enabled);
                     state.lift_for_text();
