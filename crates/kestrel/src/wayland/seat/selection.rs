@@ -18,10 +18,12 @@ impl State {
             match previous {
                 Some(Selection::Client(source)) => source.cancelled(),
                 Some(Selection::Primary(source)) => source.cancelled(),
+                Some(Selection::Control(source)) => source.cancelled(),
                 _ => {}
             }
         }
         self.announce_selection();
+        self.announce_to_controls(board);
         self.claim_x11_selection(board);
     }
 

@@ -21,7 +21,7 @@ pub(crate) use displays::DisplayManager;
 pub(crate) struct ClientState {
     pub(crate) inputs: u64,
     pub(crate) xwayland: bool,
-    pub(crate) capture: bool,
+    pub(crate) granted: crate::capture::Granted,
 }
 
 impl ClientData for ClientState {}

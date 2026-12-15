@@ -82,7 +82,9 @@ impl State {
         let atom = wm.selection_atom(board);
         let bridge = wm.selections.bridge(board);
         let owner = match self.seat.board(board) {
-            Some(Selection::Client(_) | Selection::Primary(_)) => Some(wm.window),
+            Some(Selection::Client(_) | Selection::Primary(_) | Selection::Control(_)) => {
+                Some(wm.window)
+            }
             Some(Selection::X11(_)) => {
                 bridge.owned = false;
                 None

@@ -19,6 +19,10 @@ use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::Mutex;
 use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_v1::ZwpRelativePointerV1;
 
+use wayland_protocols::ext::data_control::v1::server::{
+    ext_data_control_device_v1::ExtDataControlDeviceV1,
+    ext_data_control_source_v1::ExtDataControlSourceV1,
+};
 use wayland_protocols::wp::primary_selection::zv1::server::{
     zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
     zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
@@ -58,6 +62,7 @@ pub(crate) enum Board {
 pub(crate) enum Selection {
     Client(WlDataSource),
     Primary(ZwpPrimarySelectionSourceV1),
+    Control(ExtDataControlSourceV1),
     X11(Vec<String>),
 }
 
@@ -72,24 +77,28 @@ impl Selection {
                         .mime_types
                         .clone()
                 }),
-            Self::Primary(source) => {
-                source
-                    .data::<Mutex<Vec<String>>>()
-                    .map_or_else(Vec::new, |mime_types| {
-                        mime_types
-                            .lock()
-                            .expect("source locks are never poisoned")
-                            .clone()
-                    })
-            }
+            Self::Primary(source) => Self::offered(source),
+            Self::Control(source) => Self::offered(source),
             Self::X11(mime_types) => mime_types.clone(),
         }
+    }
+
+    fn offered(source: &impl Resource) -> Vec<String> {
+        source
+            .data::<Mutex<Vec<String>>>()
+            .map_or_else(Vec::new, |mime_types| {
+                mime_types
+                    .lock()
+                    .expect("source locks are never poisoned")
+                    .clone()
+            })
     }
 
     pub(crate) fn send(&self, mime_type: String, fd: BorrowedFd<'_>) {
         match self {
             Self::Client(source) if source.is_alive() => source.send(mime_type, fd),
             Self::Primary(source) if source.is_alive() => source.send(mime_type, fd),
+            Self::Control(source) if source.is_alive() => source.send(mime_type, fd),
             _ => {}
         }
     }
@@ -124,6 +133,7 @@ pub(crate) struct Seat {
     pub(crate) selection: Option<Selection>,
     pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
     pub(crate) primary: Option<Selection>,
+    pub(crate) control_devices: Vec<ExtDataControlDeviceV1>,
     pub(crate) drag: Option<Drag>,
     pub(crate) relative_pointers: Vec<ZwpRelativePointerV1>,
     pub(crate) constraints: Vec<Constraint>,
@@ -155,6 +165,7 @@ impl Default for Seat {
             selection: None,
             primary_devices: Vec::new(),
             primary: None,
+            control_devices: Vec::new(),
             drag: None,
             relative_pointers: Vec::new(),
             constraints: Vec::new(),

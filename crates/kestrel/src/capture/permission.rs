@@ -3,11 +3,25 @@ use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use luft_identity::program;
 
 const CAPTURE_PROGRAMS: [&str; 1] = ["/usr/libexec/kestrel-screencast"];
+const CLIPBOARD_PROGRAMS: [&str; 1] = ["/usr/libexec/luft-portal"];
 
-pub(crate) fn allowed(stream: impl AsFd) -> bool {
-    peer_pidfd(stream)
-        .and_then(|pidfd| program::of_process(pidfd.as_fd()))
-        .is_some_and(|program| CAPTURE_PROGRAMS.iter().any(|path| program.is(path)))
+#[derive(Default)]
+pub(crate) struct Granted {
+    pub(crate) capture: bool,
+    pub(crate) clipboard: bool,
+}
+
+pub(crate) fn granted(stream: impl AsFd) -> Granted {
+    let program = peer_pidfd(stream).and_then(|pidfd| program::of_process(pidfd.as_fd()));
+    let runs = |paths: &[&str]| {
+        program
+            .as_ref()
+            .is_some_and(|program| paths.iter().any(|path| program.is(path)))
+    };
+    Granted {
+        capture: runs(&CAPTURE_PROGRAMS),
+        clipboard: runs(&CLIPBOARD_PROGRAMS),
+    }
 }
 
 fn peer_pidfd(stream: impl AsFd) -> Option<OwnedFd> {
