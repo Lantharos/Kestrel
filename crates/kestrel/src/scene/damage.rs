@@ -22,6 +22,7 @@ impl State {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
+                        || old.texture != element.texture
                         || old.background != element.background
                         || old.look != element.look
                         || old.shadow != element.shadow

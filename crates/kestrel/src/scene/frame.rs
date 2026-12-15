@@ -37,10 +37,15 @@ impl State {
             })
             .map(|(id, _)| id.clone())
             .collect();
-        if ready.is_empty() && uploads.is_empty() && !self.renderer.begun() {
+        if ready.is_empty()
+            && uploads.is_empty()
+            && !self.software_cursor_waiting()
+            && !self.renderer.begun()
+        {
             return Ok(());
         }
         self.renderer.begin()?;
+        self.upload_software_cursor()?;
         for id in uploads {
             self.upload(&id)?;
         }

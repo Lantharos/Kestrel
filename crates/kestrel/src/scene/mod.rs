@@ -1,3 +1,4 @@
+mod cursor;
 mod damage;
 mod frame;
 mod look;
@@ -7,6 +8,7 @@ use std::collections::HashMap;
 
 use wayland_server::backend::ObjectId;
 
+pub(crate) use cursor::{CursorImage, SoftwareCursor};
 pub(crate) use look::{Look, Motion};
 
 use crate::rect::{Area, Rect};
@@ -155,6 +157,7 @@ impl State {
             );
             self.push_tree(surface, origin, elements, false);
         }
+        elements.extend(self.software_cursor_element());
     }
 
     fn fullscreen_in_front(&self) -> bool {

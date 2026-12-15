@@ -54,6 +54,7 @@ impl State {
                 _ => {}
             }
         }
+        self.upload_software_cursor_again();
         self.frame_fences.clear();
         self.release_finished();
         for output in &mut self.outputs {
@@ -70,7 +71,8 @@ impl State {
     ) -> bool {
         match texture.source {
             Source::Shm => {
-                self.holds_shm(texture.id) && { self.renderer.restore_shm(texture).is_ok() }
+                (self.holds_shm(texture.id) || self.software_cursor_texture() == Some(texture.id))
+                    && self.renderer.restore_shm(texture).is_ok()
             }
             Source::Dmabuf => match buffers
                 .get(&texture.id)

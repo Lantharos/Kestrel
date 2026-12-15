@@ -16,7 +16,7 @@ use crate::lock::Lock;
 use crate::output::Output;
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
-use crate::scene::Scene;
+use crate::scene::{Scene, SoftwareCursor};
 use crate::seat::{Idle, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::Surface;
@@ -62,6 +62,7 @@ pub(crate) struct State {
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
     pub(crate) cursor_moved: bool,
+    pub(crate) software_cursor: Option<SoftwareCursor>,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
@@ -109,6 +110,7 @@ impl State {
             scene: Scene::default(),
             cursor_requests: Vec::new(),
             cursor_moved: true,
+            software_cursor: None,
             running: true,
             scheme: settings.scheme(),
             layout: settings.layout(),

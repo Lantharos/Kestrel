@@ -16,6 +16,7 @@ use crate::Error;
 use crate::backend::Event;
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
+use crate::scene::CursorImage;
 use crate::seat::DEFAULT_SHAPE;
 use crate::settings::Layout;
 use crate::state::{CursorRequest, State};
@@ -30,6 +31,7 @@ const DISPLAY: u64 = BACKEND.start + 1;
 const INPUT: u64 = BACKEND.start + 2;
 const HOTPLUG: u64 = BACKEND.start + 3;
 const MASTER: u64 = BACKEND.start + 4;
+const SOFTWARE_CURSOR_LIMIT: (u32, u32) = (512, 512);
 
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
@@ -40,6 +42,7 @@ pub(crate) struct Native {
     theme: Theme,
     shape: Option<u32>,
     drawn: HashMap<u32, (u32, u32)>,
+    software: Option<Option<(u32, u32)>>,
     pending: Vec<Event>,
 }
 
@@ -63,6 +66,7 @@ impl Native {
             theme: Theme::load(),
             shape: Some(DEFAULT_SHAPE),
             drawn: HashMap::new(),
+            software: None,
             pending,
         };
         let mut queued = std::mem::take(&mut native.pending);
@@ -202,8 +206,9 @@ impl Native {
 
     pub(crate) fn update_cursor(
         &mut self,
-        state: &State,
+        state: &mut State,
         requests: Vec<CursorRequest>,
+        moved: bool,
     ) -> Result<(), Error> {
         for request in requests {
             self.shape = match request {
@@ -213,6 +218,13 @@ impl Native {
         }
         if !self.session.borrow().active() {
             return Ok(());
+        }
+        if self.drm.heads().iter().any(|head| head.cursor.is_none()) {
+            return self.update_software_cursor(state, moved);
+        }
+        if self.software.take().is_some() {
+            state.set_software_cursor(None)?;
+            self.drawn.clear();
         }
         let (x, y) = state.seat.position;
         let keys: Vec<u32> = self.drm.heads().iter().map(|head| head.info.key).collect();
@@ -246,6 +258,34 @@ impl Native {
             };
             self.drm.set_cursor(key, picture.as_ref(), position)?;
         }
+        Ok(())
+    }
+
+    fn update_software_cursor(&mut self, state: &mut State, moved: bool) -> Result<(), Error> {
+        if self.software.is_none() {
+            let keys: Vec<u32> = self.drm.heads().iter().map(|head| head.info.key).collect();
+            for key in keys {
+                self.drm.set_cursor(key, None, None)?;
+            }
+            self.drawn.clear();
+        }
+        let scale = state.largest_scale();
+        let wanted = self
+            .shape
+            .map(|shape| (shape, (scale * 120.0).round() as u32));
+        if self.software != Some(wanted) {
+            self.software = Some(wanted);
+            let image = wanted
+                .and_then(|(shape, _)| self.theme.picture(shape, scale, SOFTWARE_CURSOR_LIMIT))
+                .map(|picture| CursorImage {
+                    size: picture.size,
+                    hotspot: picture.hotspot,
+                    pixels: picture.pixels,
+                    scale,
+                });
+            state.set_software_cursor(image)?;
+        }
+        state.damaged |= moved && state.software_cursor.is_some();
         Ok(())
     }
 

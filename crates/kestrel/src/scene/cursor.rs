@@ -1,0 +1,107 @@
+use wayland_server::backend::ObjectId;
+
+use crate::Error;
+use crate::rect::Rect;
+use crate::render::TextureId;
+use crate::render::texture::{ClientFormat, ShmUpload};
+use crate::scene::{Element, Motion};
+use crate::seat::Cursor;
+use crate::state::State;
+
+pub(crate) struct CursorImage {
+    pub(crate) size: (u32, u32),
+    pub(crate) hotspot: (u32, u32),
+    pub(crate) pixels: Vec<u8>,
+    pub(crate) scale: f64,
+}
+
+pub(crate) struct SoftwareCursor {
+    texture: TextureId,
+    image: CursorImage,
+    uploaded: bool,
+}
+
+impl State {
+    pub(crate) fn set_software_cursor(&mut self, image: Option<CursorImage>) -> Result<(), Error> {
+        if let Some(old) = self.software_cursor.take() {
+            self.renderer.textures.remove(old.texture);
+        }
+        if let Some(image) = image {
+            let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
+                .expect("ARGB8888 is a client format");
+            let texture = self.renderer.create_shm_texture(image.size, format)?;
+            self.software_cursor = Some(SoftwareCursor {
+                texture,
+                image,
+                uploaded: false,
+            });
+        }
+        self.damaged = true;
+        Ok(())
+    }
+
+    pub(crate) fn software_cursor_texture(&self) -> Option<TextureId> {
+        self.software_cursor.as_ref().map(|cursor| cursor.texture)
+    }
+
+    pub(crate) fn upload_software_cursor_again(&mut self) {
+        if let Some(cursor) = &mut self.software_cursor {
+            cursor.uploaded = false;
+        }
+    }
+
+    pub(super) fn software_cursor_waiting(&self) -> bool {
+        self.software_cursor
+            .as_ref()
+            .is_some_and(|cursor| !cursor.uploaded)
+    }
+
+    pub(super) fn upload_software_cursor(&mut self) -> Result<(), Error> {
+        let Some(cursor) = self
+            .software_cursor
+            .as_mut()
+            .filter(|cursor| !cursor.uploaded)
+        else {
+            return Ok(());
+        };
+        let (width, height) = cursor.image.size;
+        self.renderer.upload(
+            cursor.texture,
+            &ShmUpload {
+                pixels: &cursor.image.pixels,
+                stride: width * 4,
+                damage: &[Rect::new(0, 0, width as i32, height as i32)],
+            },
+        )?;
+        cursor.uploaded = true;
+        Ok(())
+    }
+
+    pub(super) fn software_cursor_element(&self) -> Option<Element> {
+        let cursor = self.software_cursor.as_ref()?;
+        if !matches!(self.seat.cursor, Cursor::Shape(_)) {
+            return None;
+        }
+        let image = &cursor.image;
+        let logical = |length: u32| (f64::from(length) / image.scale).round() as i32;
+        let rect = Rect::new(
+            self.seat.position.0.floor() as i32 - logical(image.hotspot.0),
+            self.seat.position.1.floor() as i32 - logical(image.hotspot.1),
+            logical(image.size.0),
+            logical(image.size.1),
+        );
+        Some(Element {
+            surface: ObjectId::null(),
+            window: None,
+            rect,
+            texture: cursor.texture,
+            source: [0.0, 0.0, 1.0, 1.0],
+            input: false,
+            background: false,
+            glass: None,
+            look: None,
+            shadow: false,
+            motion: Motion::default(),
+        })
+    }
+}

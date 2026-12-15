@@ -124,7 +124,7 @@ impl Backend {
             return Ok(());
         }
         let requests = std::mem::take(&mut state.cursor_requests);
-        state.cursor_moved = false;
+        let moved = std::mem::take(&mut state.cursor_moved);
         match self {
             Self::Host(host) => {
                 for request in requests {
@@ -135,7 +135,7 @@ impl Backend {
                 }
                 Ok(())
             }
-            Self::Native(native) => native.update_cursor(state, requests),
+            Self::Native(native) => native.update_cursor(state, requests, moved),
         }
     }
 
