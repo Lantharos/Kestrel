@@ -21,6 +21,39 @@ pub(crate) enum Target {
     Window(String),
 }
 
+pub(crate) struct Subject {
+    pub(crate) target: Target,
+    pub(crate) cursor: bool,
+}
+
+impl Subject {
+    pub(crate) fn parse(args: &[String]) -> Option<(Self, &[String])> {
+        let mut subject = Self {
+            target: Target::Output(None),
+            cursor: false,
+        };
+        let mut rest = args;
+        loop {
+            match rest {
+                [flag, identifier, more @ ..] if flag == "--window" => {
+                    subject.target = Target::Window(identifier.clone());
+                    rest = more;
+                }
+                [flag, name, more @ ..] if flag == "--output" => {
+                    subject.target = Target::Output(Some(name.clone()));
+                    rest = more;
+                }
+                [flag, more @ ..] if flag == "--cursor" => {
+                    subject.cursor = true;
+                    rest = more;
+                }
+                [flag, ..] if flag.starts_with("--") => return None,
+                _ => return Some((subject, rest)),
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Toplevels {
     found: Vec<(ExtForeignToplevelHandleV1, String)>,

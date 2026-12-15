@@ -1,3 +1,4 @@
+mod cursor;
 mod event;
 pub(crate) mod host;
 mod native;
@@ -11,7 +12,7 @@ use crate::poller::{BACKEND, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::settings::Layout;
-use crate::state::{CursorRequest, State};
+use crate::state::State;
 use host::Host;
 use native::Native;
 
@@ -178,15 +179,7 @@ impl Backend {
         let requests = std::mem::take(&mut state.cursor_requests);
         let moved = std::mem::take(&mut state.cursor_moved);
         match self {
-            Self::Host(host) => {
-                for request in requests {
-                    match request {
-                        CursorRequest::CursorShape(shape) => host.set_cursor_shape(shape),
-                        CursorRequest::HideCursor => host.hide_cursor(),
-                    }
-                }
-                Ok(())
-            }
+            Self::Host(host) => host.update_cursor(state, requests, moved),
             Self::Native(native) => native.update_cursor(state, requests, moved),
         }
     }

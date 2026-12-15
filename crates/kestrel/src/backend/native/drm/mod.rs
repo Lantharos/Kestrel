@@ -15,7 +15,7 @@ use drm::control::{AtomicCommitFlags, Device as _, Event as DrmEvent, connector}
 use drm::{Device as _, DriverCapability};
 
 use crate::Error;
-use crate::backend::native::cursor::Picture;
+use crate::backend::cursor::Picture;
 use crate::backend::{DisplayMode, Event};
 use crate::rect::Rect;
 use crate::render::NewTarget;

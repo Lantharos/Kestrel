@@ -154,7 +154,7 @@ impl State {
         }
     }
 
-    fn push_cursor(&self, elements: &mut Vec<Element>) {
+    pub(crate) fn push_cursor(&self, elements: &mut Vec<Element>) {
         if let Cursor::Surface {
             surface,
             hotspot,

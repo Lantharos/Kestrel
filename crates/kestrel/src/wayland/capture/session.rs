@@ -1,11 +1,13 @@
 use wayland_protocols::ext::image_copy_capture::v1::server::{
     ext_image_copy_capture_cursor_session_v1::{self, ExtImageCopyCaptureCursorSessionV1},
     ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1},
-    ext_image_copy_capture_manager_v1::{self, ExtImageCopyCaptureManagerV1},
+    ext_image_copy_capture_manager_v1::{self, ExtImageCopyCaptureManagerV1, Options},
     ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
 
 use crate::capture::{Frame, Phase, Source};
 use crate::state::State;
@@ -40,11 +42,14 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
     ) {
         match request {
             ext_image_copy_capture_manager_v1::Request::CreateSession {
-                session, source, ..
+                session,
+                source,
+                options,
             } => {
                 let session = data_init.init(session, ());
+                let paints_cursor = matches!(options, WEnum::Value(options) if options.contains(Options::PaintCursors));
                 match source.data::<Option<Source>>().cloned().flatten() {
-                    Some(source) => state.start_capture(session, source),
+                    Some(source) => state.start_capture(session, source, paints_cursor),
                     None => session.stopped(),
                 }
             }

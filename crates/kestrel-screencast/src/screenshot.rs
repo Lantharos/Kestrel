@@ -4,10 +4,10 @@ use std::path::Path;
 
 use crate::Error;
 use crate::capture::{Capture, Frame, Layout};
-use crate::source::Target;
+use crate::source::Subject;
 
-pub(crate) fn save(target: &Target, path: &Path) -> Result<(), Error> {
-    let mut capture = Capture::new(target)?;
+pub(crate) fn save(subject: &Subject, path: &Path) -> Result<(), Error> {
+    let mut capture = Capture::new(subject)?;
     loop {
         capture.request()?;
         if let Frame::Ready(layout, bytes) = capture.wait()? {

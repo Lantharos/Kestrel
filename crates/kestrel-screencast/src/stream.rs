@@ -18,13 +18,13 @@ use pipewire::{context::ContextRc, keys, properties::properties};
 
 use crate::Error;
 use crate::capture::{Capture, Frame, Layout};
-use crate::source::Target;
+use crate::source::Subject;
 
 const MAX_FRAMERATE: Fraction = Fraction { num: 60, denom: 1 };
 const BUFFERS: i32 = 4;
 
-pub(crate) fn run(target: &Target) -> Result<(), Error> {
-    let capture = Capture::new(target)?;
+pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
+    let capture = Capture::new(subject)?;
     let layout = capture.layout();
     let poll: OwnedFd = capture
         .connection()

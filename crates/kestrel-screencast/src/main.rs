@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use source::Target;
+use source::Subject;
 
 #[derive(Debug)]
 enum Error {
@@ -32,7 +32,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --window <identifier>] screenshot <file.png> | stream"
+                "usage: kestrel-screencast [--output <name> | --window <identifier>] [--cursor] screenshot <file.png> | stream"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
@@ -79,18 +79,11 @@ impl From<rustix::io::Errno> for Error {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (target, command) = match args.as_slice() {
-        [flag, identifier, command @ ..] if flag == "--window" => {
-            (Target::Window(identifier.clone()), command)
+    let result = match Subject::parse(&args) {
+        Some((subject, [mode, path])) if mode == "screenshot" => {
+            screenshot::save(&subject, &PathBuf::from(path))
         }
-        [flag, name, command @ ..] if flag == "--output" => {
-            (Target::Output(Some(name.clone())), command)
-        }
-        command => (Target::Output(None), command),
-    };
-    let result = match command {
-        [mode, path] if mode == "screenshot" => screenshot::save(&target, &PathBuf::from(path)),
-        [mode] if mode == "stream" => stream::run(&target),
+        Some((subject, [mode])) if mode == "stream" => stream::run(&subject),
         _ => Err(Error::Usage),
     };
     match result {

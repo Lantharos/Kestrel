@@ -4,7 +4,7 @@ use drm::control::dumbbuffer::DumbBuffer;
 use drm::control::{Device as _, crtc, framebuffer, plane};
 
 use crate::Error;
-use crate::backend::native::cursor::theme::Picture;
+use crate::backend::cursor::Picture;
 use crate::backend::native::drm::device::{Card, Props};
 
 const FIXED_POINT: u64 = 1 << 16;

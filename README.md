@@ -48,13 +48,13 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Text fields through `zwp_text_input_v3`, an on-screen keyboard through `zwp_input_method_v2` and `zwp_virtual_keyboard_v1`, and whether touch was the last input through `kestrel_input_mode_v1`. A floating window whose text field the keyboard would cover slides up above it while the keyboard is shown
 - Apps such as virtual machines and remote desktops can take every shortcut with `zwp_keyboard_shortcuts_inhibit_manager_v1` once the shell, through `kestrel_shortcut_inhibit_prompter_v1`, says the person allowed it, until Super+Escape gives them back
 - X11 apps through Xwayland, which starts when one connects to the display Kestrel sets in `DISPLAY` and stops once no X11 app has been left for ten seconds. Their windows get the shell's title bars unless they draw their own, and share focus, stacking, maximizing, fullscreen, attention, the clipboard and the primary selection with Wayland windows, at any size; menus and tooltips show where the app puts them
-- Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, offered only to the programs Kestrel trusts with capturing: `/usr/libexec/kestrel-screencast`, and during development the paths listed in `KESTREL_CAPTURE_PROGRAMS`, separated by colons
+- Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, with the pointer drawn in when asked, offered only to the programs Kestrel trusts with capturing: `/usr/libexec/kestrel-screencast`, and during development the paths listed in `KESTREL_CAPTURE_PROGRAMS`, separated by colons
 - Glass: a client marks the parts of a surface to blur with `ext_background_effect_v1`, and picks its material and rounds its corners, as squircles or quarter circles, with `kestrel_glass_v1`, with the specs in [`protocols`](protocols)
 - Glass that follows the light or dark style picked in Settings
 
 ## Screenshots and screencasts
 
-`kestrel-screencast` captures the first display, the display named with `--output <connector>`, or with `--window <identifier>` the window with that `ext-foreign-toplevel-list-v1` identifier:
+`kestrel-screencast` captures the first display, the display named with `--output <connector>`, or with `--window <identifier>` the window with that `ext-foreign-toplevel-list-v1` identifier. `--cursor` draws the pointer into the picture:
 
 ```sh
 kestrel-screencast screenshot shot.png

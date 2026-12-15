@@ -4,12 +4,14 @@ use wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_captu
     ExtImageCopyCaptureFrameV1, FailureReason,
 };
 use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::capture::{Phase, Session, Source, announce};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Readback, texture::ClientFormat};
+use crate::scene::Element;
 use crate::state::State;
 use crate::surface::BufferData;
 
@@ -103,7 +105,8 @@ impl State {
                 continue;
             };
             let size = self.captures.sessions[index].size;
-            let items = self.window_items(&root);
+            let paints_cursor = self.captures.sessions[index].paints_cursor;
+            let items = self.window_items(&root, paints_cursor);
             self.renderer.capture(&items, size, &readback)?;
             let serial = self.renderer.serial();
             let session = &mut self.captures.sessions[index];
@@ -116,13 +119,18 @@ impl State {
         Ok(())
     }
 
-    fn window_items(&self, root: &wayland_server::backend::ObjectId) -> Vec<DrawItem> {
+    fn window_items(&self, root: &ObjectId, paints_cursor: bool) -> Vec<DrawItem> {
         let scale = self.largest_scale() as f32;
-        let elements: Vec<_> = self
+        let mut cursor = Vec::new();
+        if paints_cursor && self.pointer_over(root) {
+            self.push_cursor(&mut cursor);
+        }
+        let elements: Vec<&Element> = self
             .scene
             .elements
             .iter()
             .filter(|element| element.window.as_ref() == Some(root))
+            .chain(&cursor)
             .collect();
         let Some(frame) = elements
             .iter()

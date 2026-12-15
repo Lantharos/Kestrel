@@ -1,4 +1,5 @@
 mod buffers;
+mod cursor;
 mod feedback;
 mod seat;
 mod state;
@@ -9,9 +10,7 @@ use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_compositor, wl_seat, wl_surface};
 use wayland_client::{Connection, EventQueue, Proxy, QueueHandle};
-use wayland_protocols::wp::cursor_shape::v1::client::{
-    wp_cursor_shape_device_v1::Shape, wp_cursor_shape_manager_v1,
-};
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
@@ -21,8 +20,10 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::Error;
+use crate::backend::cursor::CursorPainter;
 use crate::backend::{DisplayMode, Event, OutputInfo};
 use crate::render::{NewTarget, Presentation};
+use crate::seat::DEFAULT_SHAPE;
 use buffers::{Buffers, Dmabuf};
 use state::{HostState, SCALE_DENOMINATOR, Sizing};
 
@@ -36,6 +37,8 @@ pub(crate) struct Host {
     windows: Vec<HostWindow>,
     main_device: u64,
     preferred_formats: Vec<(u32, u64)>,
+    shape: Option<u32>,
+    painter: CursorPainter,
     _compositor: wl_compositor::WlCompositor,
 }
 
@@ -132,6 +135,8 @@ impl Host {
             windows,
             main_device: formats.main_device,
             preferred_formats: formats.preferred,
+            shape: Some(DEFAULT_SHAPE),
+            painter: CursorPainter::new(),
             _compositor: shared.compositor,
         };
         for output in 0..host.windows.len() as u32 {
@@ -223,22 +228,6 @@ impl Host {
                 Ok(())
             }
             result => Ok(result?),
-        }
-    }
-
-    pub(crate) fn set_cursor_shape(&self, shape: u32) {
-        let (Some(device), Some(serial)) = (&self.state.cursor_device, self.state.enter_serial)
-        else {
-            return;
-        };
-        if let Ok(shape) = Shape::try_from(shape) {
-            device.set_shape(serial, shape);
-        }
-    }
-
-    pub(crate) fn hide_cursor(&self) {
-        if let (Some(pointer), Some(serial)) = (&self.state.pointer, self.state.enter_serial) {
-            pointer.set_cursor(serial, None, 0, 0);
         }
     }
 

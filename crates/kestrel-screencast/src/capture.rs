@@ -15,7 +15,7 @@ use wayland_protocols::ext::image_copy_capture::v1::client::{
 
 use crate::Error;
 use crate::shm::Shm;
-use crate::source::{self, Outputs, Target, Toplevels};
+use crate::source::{self, Outputs, Subject, Toplevels};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Layout {
@@ -77,15 +77,20 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
-    pub(crate) fn new(target: &Target) -> Result<Self, Error> {
+    pub(crate) fn new(subject: &Subject) -> Result<Self, Error> {
         let connection = Connection::connect_to_env()?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)?;
         let handle = queue.handle();
         let shm: WlShm = globals.bind(&handle, 1..=1, ())?;
         let manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ())?;
         let mut events = Events::default();
-        let source = source::create(target, &globals, &mut queue, &mut events)?;
-        let session = manager.create_session(&source, Options::empty(), &handle, ());
+        let source = source::create(&subject.target, &globals, &mut queue, &mut events)?;
+        let options = if subject.cursor {
+            Options::PaintCursors
+        } else {
+            Options::empty()
+        };
+        let session = manager.create_session(&source, options, &handle, ());
         while !events.negotiated && !events.stopped {
             queue.blocking_dispatch(&mut events)?;
         }

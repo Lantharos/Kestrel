@@ -9,7 +9,8 @@ use drm::control::{
 };
 
 use crate::Error;
-use crate::backend::native::cursor::{CursorPlane, Picture};
+use crate::backend::cursor::Picture;
+use crate::backend::native::cursor::CursorPlane;
 use crate::backend::native::drm::cvt::reduced_blanking;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::probe::display_mode;

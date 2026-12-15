@@ -29,6 +29,8 @@ pub(crate) struct Session {
     pub(crate) frame: Option<Frame>,
     pub(crate) readback: Option<(u32, u64)>,
     pub(crate) stopped: bool,
+    pub(crate) paints_cursor: bool,
+    pub(crate) cursor_inside: bool,
 }
 
 pub(crate) struct Frame {
@@ -51,6 +53,12 @@ pub(crate) struct Captures {
 }
 
 impl Captures {
+    pub(crate) fn paint_cursors(&self) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| session.paints_cursor && !session.stopped)
+    }
+
     pub(crate) fn watch(&self, source: &Source) -> bool {
         self.sessions
             .iter()
@@ -77,7 +85,12 @@ impl Source {
 }
 
 impl State {
-    pub(crate) fn start_capture(&mut self, resource: ExtImageCopyCaptureSessionV1, source: Source) {
+    pub(crate) fn start_capture(
+        &mut self,
+        resource: ExtImageCopyCaptureSessionV1,
+        source: Source,
+        paints_cursor: bool,
+    ) {
         let Some(size) = self.capture_size(&source) else {
             resource.stopped();
             return;
@@ -93,7 +106,10 @@ impl State {
             frame: None,
             readback: None,
             stopped: false,
+            paints_cursor,
+            cursor_inside: false,
         });
+        self.cursor_moved |= paints_cursor;
     }
 
     pub(crate) fn end_capture(&mut self, resource: &ExtImageCopyCaptureSessionV1) {
@@ -106,6 +122,7 @@ impl State {
             return;
         };
         let session = self.captures.sessions.remove(index);
+        self.cursor_moved |= session.paints_cursor;
         if let Some((id, _)) = session.readback {
             self.renderer.drop_readback(id);
         }
@@ -117,11 +134,35 @@ impl State {
                 continue;
             }
             session.stopped = true;
+            self.cursor_moved |= session.paints_cursor;
             session.resource.stopped();
             if let Some(frame) = session.frame.take() {
                 frame.resource.failed(FailureReason::Stopped);
             }
         }
+    }
+
+    pub(crate) fn cursor_over_captures(&mut self) {
+        for index in 0..self.captures.sessions.len() {
+            let session = &self.captures.sessions[index];
+            let Source::Window(root) = &session.source else {
+                continue;
+            };
+            if !session.paints_cursor {
+                continue;
+            }
+            let inside = self.pointer_over(root);
+            let session = &mut self.captures.sessions[index];
+            session.dirty |= inside || session.cursor_inside;
+            session.cursor_inside = inside;
+        }
+    }
+
+    pub(crate) fn pointer_over(&self, root: &ObjectId) -> bool {
+        self.seat
+            .pointer_focus
+            .as_ref()
+            .is_some_and(|focus| self.windows.root_of(&self.root_surface(focus)) == *root)
     }
 
     pub(crate) fn capture_committed(&mut self, surface: &ObjectId) {

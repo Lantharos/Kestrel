@@ -65,6 +65,7 @@ impl State {
         self.seat.position = position;
         self.seat.moved_at = time;
         self.cursor_moved = true;
+        self.cursor_over_captures();
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
