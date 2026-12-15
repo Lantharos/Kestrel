@@ -15,6 +15,7 @@ impl State {
             );
         }
         self.surface_scales_changed();
+        self.follow_magnifier();
         self.cursor_moved = true;
         self.arrange();
         self.fit_windows();

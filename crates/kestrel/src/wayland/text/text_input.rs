@@ -126,6 +126,7 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 input.commits = input.commits.wrapping_add(1);
                 let enabling = std::mem::take(&mut input.enabling);
                 let was_enabled = input.current.enabled && !enabling;
+                let caret_moved = input.pending.cursor != input.current.cursor;
                 input.current = input.pending.clone();
                 input.pending.cause = None;
                 let enabled = input.current.enabled;
@@ -133,6 +134,9 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 if input.focus.is_some() {
                     state.field_committed(resource.id(), was_enabled, enabled);
                     state.lift_for_text();
+                    if caret_moved && enabled {
+                        state.follow_caret(resource);
+                    }
                 }
             }
             zwp_text_input_v3::Request::Destroy => state.forget_text_input(resource),
@@ -176,6 +180,24 @@ impl State {
             _ => {}
         }
         self.secret_field_changed();
+    }
+
+    fn follow_caret(&mut self, resource: &ZwpTextInputV3) {
+        let Some((focus, (x, y, width, height))) = self
+            .text
+            .inputs
+            .iter()
+            .find(|input| &input.resource == resource)
+            .and_then(|input| Some((input.focus.clone()?, input.current.cursor?)))
+        else {
+            return;
+        };
+        if let Some(origin) = self.global_origin(&focus) {
+            self.caret_moved((
+                f64::from(origin.0 + x) + f64::from(width) / 2.0,
+                f64::from(origin.1 + y) + f64::from(height) / 2.0,
+            ));
+        }
     }
 
     fn secret_field_changed(&mut self) {

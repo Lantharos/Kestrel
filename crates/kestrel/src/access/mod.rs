@@ -1,5 +1,6 @@
 mod growth;
 mod shake;
+mod zoom;
 
 use std::time::Instant;
 
@@ -13,11 +14,18 @@ use crate::state::State;
 use crate::timer::Timer;
 use growth::Growth;
 use shake::Shake;
+use zoom::Zoom;
+
+pub(crate) use zoom::View;
+
+const LARGEST_ZOOMED_SCALE_120: u32 = 4 * 120;
 
 pub(crate) struct Access {
     pub(crate) settings: Settings,
     growth: Growth,
     shake: Shake,
+    zoom: Zoom,
+    shown: Option<View>,
     timer: Timer,
     tap: bool,
 }
@@ -25,9 +33,11 @@ pub(crate) struct Access {
 impl Access {
     pub(crate) fn new(settings: Settings) -> Result<Self, Error> {
         Ok(Self {
+            zoom: Zoom::new(settings.magnifier),
             settings,
             growth: Growth::default(),
             shake: Shake::default(),
+            shown: None,
             timer: Timer::new()?,
             tap: false,
         })
@@ -43,24 +53,69 @@ impl State {
         self.access.growth.value()
     }
 
-    pub(crate) fn pointer_grown(&self) -> bool {
-        self.access.growth.value() != 1.0
+    pub(crate) fn pointer_scaled(&self) -> bool {
+        self.access.growth.value() != 1.0 || self.access.shown.is_some()
+    }
+
+    pub(crate) fn zoom(&self) -> Option<View> {
+        self.access.shown
+    }
+
+    pub(crate) fn zoom_factor(&self) -> f64 {
+        self.access.shown.map_or(1.0, |view| view.factor)
+    }
+
+    pub(crate) fn zoomed_scale_120(&self, scale_120: u32) -> u32 {
+        let magnifier = self.access.zoom.settings;
+        if !magnifier.enabled {
+            return scale_120;
+        }
+        ((f64::from(scale_120) * magnifier.factor).round() as u32)
+            .min(LARGEST_ZOOMED_SCALE_120)
+            .max(scale_120)
     }
 
     pub(crate) fn access_settings_changed(&mut self) {
         let settings = self.settings.access();
-        self.access.settings = settings;
+        let before = std::mem::replace(&mut self.access.settings, settings);
         if !settings.shake_pointer {
             self.access.shake.reset();
         }
         if !settings.shake_pointer && !settings.locate_pointer {
             self.access.growth.reset();
-            self.access.timer.arm(None);
+            self.rearm_access();
             self.cursor_moved = true;
+        }
+        if before.magnifier != settings.magnifier {
+            self.follow_magnifier();
         }
     }
 
+    pub(crate) fn follow_magnifier(&mut self) {
+        let scales_before = self.access.zoom.settings;
+        let stage = self.layout_bounds();
+        let pointer = self.seat.position;
+        self.access.zoom.follow(
+            self.access.settings.magnifier,
+            stage,
+            pointer,
+            Instant::now(),
+        );
+        let after = self.access.zoom.settings;
+        if (scales_before.enabled, scales_before.factor) != (after.enabled, after.factor) {
+            self.surface_scales_changed();
+        }
+        self.show_zoom();
+    }
+
     pub(crate) fn access_pointer_moved(&mut self, time: u32, from: (f64, f64)) {
+        if self
+            .access
+            .zoom
+            .pointer_moved(self.seat.position, Instant::now())
+        {
+            self.show_zoom();
+        }
         if !self.access.settings.shake_pointer {
             return;
         }
@@ -97,24 +152,37 @@ impl State {
         self.access.tap = false;
     }
 
+    pub(crate) fn caret_moved(&mut self, (x, y): (f64, f64)) {
+        if self.access.shown.is_some() {
+            self.access.zoom.scroll_to((x, y), Instant::now());
+            self.show_zoom();
+        }
+    }
+
     pub(crate) fn access_timer_fired(&mut self) {
         self.access.timer.fired();
+        let now = Instant::now();
         self.access
             .growth
-            .release(Instant::now(), !self.access.settings.animations);
+            .release(now, !self.access.settings.animations);
+        self.access.zoom.rested(now);
+        self.show_zoom();
         self.cursor_moved = true;
     }
 
     pub(crate) fn access_animating(&self) -> bool {
-        self.access.growth.animating()
+        self.access.growth.animating() || self.access.zoom.animating()
     }
 
     pub(crate) fn step_access(&mut self) {
         if self.access_animating() {
-            self.access.growth.step(Instant::now());
+            let now = Instant::now();
+            self.access.growth.step(now);
+            self.access.zoom.step(now);
             self.cursor_moved = true;
             self.damaged = true;
         }
+        self.show_zoom();
     }
 
     pub(crate) fn grow_with_pointer(&self, elements: &mut [Element]) {
@@ -140,8 +208,30 @@ impl State {
         self.access
             .growth
             .enlarge(size, Instant::now(), !self.access.settings.animations);
-        self.access.timer.arm(self.access.growth.deadline());
+        self.rearm_access();
         self.cursor_moved = true;
         self.damaged = true;
+    }
+
+    fn show_zoom(&mut self) {
+        self.rearm_access();
+        let view = self.access.zoom.view();
+        if view == self.access.shown {
+            return;
+        }
+        self.access.shown = view;
+        for output in &mut self.outputs {
+            output.damage_all();
+        }
+        self.cursor_moved = true;
+        self.damaged = true;
+    }
+
+    fn rearm_access(&mut self) {
+        let deadline = [self.access.growth.deadline(), self.access.zoom.deadline()]
+            .into_iter()
+            .flatten()
+            .min();
+        self.access.timer.arm(deadline);
     }
 }

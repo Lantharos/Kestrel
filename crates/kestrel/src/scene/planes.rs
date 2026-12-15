@@ -51,6 +51,7 @@ impl State {
     pub(crate) fn free_on(&self, output: &Output) -> Vec<&Element> {
         let bounds = output.rect();
         if output.info.overlay_formats.is_empty()
+            || self.zoom().is_some()
             || output.transform != Transform::Normal
             || self.turning() == Some(output.key())
             || self.captures.watch(&Source::Output(output.key()))

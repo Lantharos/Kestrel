@@ -14,7 +14,7 @@ mod desktop;
 mod glass;
 mod schemas;
 
-pub(crate) use access::Access;
+pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::GlassChoice;
 

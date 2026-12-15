@@ -56,7 +56,7 @@ impl Pointer {
         moved: bool,
     ) -> Result<(), Error> {
         if state.captures.paint_cursors()
-            || state.pointer_grown()
+            || state.pointer_scaled()
             || drm.heads().iter().any(|head| head.cursor.is_none())
         {
             show_on_plane(state, false);
