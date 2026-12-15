@@ -48,9 +48,9 @@ pub(crate) fn run(target: &Target) -> Result<(), Error> {
     let streamed = Rc::new(Cell::new(layout));
     let _listener = stream
         .add_local_listener::<()>()
-        .state_changed(|stream, _, _, state| {
+        .state_changed(move |stream, _, _, state| {
             if state == StreamState::Paused {
-                println!("{}", stream.node_id());
+                println!("{} {} {}", stream.node_id(), layout.width, layout.height);
             }
         })
         .param_changed({

@@ -15,7 +15,7 @@ use wayland_protocols::ext::image_copy_capture::v1::client::{
 
 use crate::Error;
 use crate::shm::Shm;
-use crate::source::{self, Target, Toplevels};
+use crate::source::{self, Outputs, Target, Toplevels};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Layout {
@@ -51,6 +51,7 @@ pub(crate) struct Events {
     stopped: bool,
     frame: Option<Outcome>,
     pub(crate) toplevels: Toplevels,
+    pub(crate) outputs: Outputs,
 }
 
 #[derive(Clone, Copy, PartialEq)]

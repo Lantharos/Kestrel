@@ -54,14 +54,14 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 
 ## Screenshots and screencasts
 
-`kestrel-screencast` captures the first display, or with `--window <app-id>` the first window with that app id:
+`kestrel-screencast` captures the first display, the display named with `--output <connector>`, or with `--window <identifier>` the window with that `ext-foreign-toplevel-list-v1` identifier:
 
 ```sh
 kestrel-screencast screenshot shot.png
-kestrel-screencast --window org.gnome.TextEditor stream
+kestrel-screencast --output DP-1 stream
 ```
 
-`stream` prints the PipeWire node id once the stream is ready and keeps sending a frame each time the picture changes, up to 60 a second, until it is stopped.
+`stream` prints the PipeWire node id and the picture's width and height once the stream is ready, and keeps sending a frame each time the picture changes, up to 60 a second, until it is stopped. luft-portal starts it for apps that ask the ScreenCast and Screenshot portals.
 
 ## Layout
 

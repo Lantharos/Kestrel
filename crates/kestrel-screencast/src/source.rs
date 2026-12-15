@@ -1,5 +1,5 @@
 use wayland_client::globals::GlobalList;
-use wayland_client::protocol::wl_output::WlOutput;
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle, delegate_noop, event_created_child,
 };
@@ -17,7 +17,7 @@ use crate::Error;
 use crate::capture::Events;
 
 pub(crate) enum Target {
-    Output,
+    Output(Option<String>),
     Window(String),
 }
 
@@ -25,6 +25,13 @@ pub(crate) enum Target {
 pub(crate) struct Toplevels {
     found: Vec<(ExtForeignToplevelHandleV1, String)>,
 }
+
+#[derive(Default)]
+pub(crate) struct Outputs {
+    found: Vec<(WlOutput, String)>,
+}
+
+const NAMED_OUTPUT: u32 = 4;
 
 pub(crate) fn create(
     target: &Target,
@@ -34,12 +41,29 @@ pub(crate) fn create(
 ) -> Result<ExtImageCaptureSourceV1, Error> {
     let handle = queue.handle();
     match target {
-        Target::Output => {
-            let output: WlOutput = globals.bind(&handle, 1..=4, ())?;
+        Target::Output(name) => {
             let sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ())?;
-            Ok(sources.create_source(&output, &handle, ()))
+            for global in globals.contents().clone_list() {
+                if global.interface == "wl_output" {
+                    let output: WlOutput = globals.registry().bind(
+                        global.name,
+                        global.version.min(NAMED_OUTPUT),
+                        &handle,
+                        (),
+                    );
+                    events.outputs.found.push((output, String::new()));
+                }
+            }
+            queue.roundtrip(events)?;
+            let (output, _) = events
+                .outputs
+                .found
+                .iter()
+                .find(|(_, found)| name.as_ref().is_none_or(|name| found == name))
+                .ok_or(Error::NoOutput)?;
+            Ok(sources.create_source(output, &handle, ()))
         }
-        Target::Window(app_id) => {
+        Target::Window(identifier) => {
             let sources: ExtForeignToplevelImageCaptureSourceManagerV1 =
                 globals.bind(&handle, 1..=1, ())?;
             let _list: ExtForeignToplevelListV1 = globals.bind(&handle, 1..=1, ())?;
@@ -49,7 +73,7 @@ pub(crate) fn create(
                 .toplevels
                 .found
                 .iter()
-                .find(|(_, found)| found == app_id)
+                .find(|(_, found)| found == identifier)
                 .ok_or(Error::NoWindow)?;
             Ok(sources.create_source(toplevel, &handle, ()))
         }
@@ -84,19 +108,39 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Events {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_foreign_toplevel_handle_v1::Event::AppId { app_id } = event
+        if let ext_foreign_toplevel_handle_v1::Event::Identifier { identifier } = event
             && let Some((_, known)) = events
                 .toplevels
                 .found
                 .iter_mut()
                 .find(|(found, _)| found == handle)
         {
-            *known = app_id;
+            *known = identifier;
         }
     }
 }
 
-delegate_noop!(Events: ignore WlOutput);
+impl Dispatch<WlOutput, ()> for Events {
+    fn event(
+        events: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event
+            && let Some((_, known)) = events
+                .outputs
+                .found
+                .iter_mut()
+                .find(|(found, _)| found == output)
+        {
+            *known = name;
+        }
+    }
+}
+
 delegate_noop!(Events: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(Events: ExtForeignToplevelImageCaptureSourceManagerV1);
 delegate_noop!(Events: ExtImageCaptureSourceV1);

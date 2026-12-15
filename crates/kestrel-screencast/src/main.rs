@@ -16,6 +16,7 @@ enum Error {
     Stopped,
     Format,
     NoWindow,
+    NoOutput,
     Io(std::io::Error),
     Connect(wayland_client::ConnectError),
     Globals(wayland_client::globals::GlobalError),
@@ -31,11 +32,12 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--window <app-id>] screenshot <file.png> | stream"
+                "usage: kestrel-screencast [--output <name> | --window <identifier>] screenshot <file.png> | stream"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
-            Self::NoWindow => write!(formatter, "no open window has that app id"),
+            Self::NoWindow => write!(formatter, "no open window has that identifier"),
+            Self::NoOutput => write!(formatter, "no display has that name"),
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Connect(error) => write!(formatter, "{error}"),
             Self::Globals(error) => write!(formatter, "{error}"),
@@ -78,10 +80,13 @@ impl From<rustix::io::Errno> for Error {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (target, command) = match args.as_slice() {
-        [flag, app_id, command @ ..] if flag == "--window" => {
-            (Target::Window(app_id.clone()), command)
+        [flag, identifier, command @ ..] if flag == "--window" => {
+            (Target::Window(identifier.clone()), command)
         }
-        command => (Target::Output, command),
+        [flag, name, command @ ..] if flag == "--output" => {
+            (Target::Output(Some(name.clone())), command)
+        }
+        command => (Target::Output(None), command),
     };
     let result = match command {
         [mode, path] if mode == "screenshot" => screenshot::save(&target, &PathBuf::from(path)),
