@@ -1,18 +1,20 @@
 use std::collections::HashMap;
 
-use kestrel_protocols::input_sources::server::kestrel_input_sources_v1::KestrelInputSourcesV1;
+use kestrel_protocols::input_sources::server::kestrel_input_sources_v1::{
+    Checked, KestrelInputSourcesV1,
+};
 use wayland_server::backend::ObjectId;
 
 use crate::backend::Xkb;
 use crate::settings::{Source, SourceKind, Sources};
 use crate::state::State;
 pub(crate) use ibus::Ibus;
-use ibus::{Engine, Wanted};
+use ibus::{Engine, Property, Update, Wanted};
 use keymaps::Keymap;
 
 mod ibus;
 mod keymaps;
-mod lock;
+mod withhold;
 
 pub(crate) enum KeyboardRequest {
     Keymap(Xkb, u32),
@@ -22,6 +24,7 @@ pub(crate) enum KeyboardRequest {
 pub(crate) struct InputSources {
     settings: Sources,
     engines: HashMap<String, Engine>,
+    properties: Vec<Property>,
     keymaps: Vec<Keymap>,
     current: usize,
     typing: Option<usize>,
@@ -29,7 +32,8 @@ pub(crate) struct InputSources {
     last_layout: Option<usize>,
     preferred: Option<usize>,
     locked: bool,
-    locked_from: Option<usize>,
+    secret: bool,
+    withheld_from: Option<usize>,
     windows: HashMap<ObjectId, usize>,
     ibus: Ibus,
     pub(crate) listeners: Vec<KestrelInputSourcesV1>,
@@ -41,6 +45,7 @@ impl InputSources {
         let mut sources = Self {
             settings: Sources::default(),
             engines: HashMap::new(),
+            properties: Vec::new(),
             keymaps: Vec::new(),
             current: 0,
             typing: None,
@@ -48,7 +53,8 @@ impl InputSources {
             last_layout: None,
             preferred: None,
             locked: false,
-            locked_from: None,
+            secret: false,
+            withheld_from: None,
             windows: HashMap::new(),
             ibus,
             listeners: Vec::new(),
@@ -82,10 +88,23 @@ impl InputSources {
         self.announce_all();
     }
 
-    pub(crate) fn engines_described(&mut self) {
-        let Some(engines) = self.ibus.described() else {
-            return;
-        };
+    pub(crate) fn ibus_changed(&mut self) {
+        for update in self.ibus.updates() {
+            match update {
+                Update::Engines(engines) => self.engines_described(engines),
+                Update::Properties(properties) => {
+                    self.properties = properties;
+                    self.announce_current();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn activate_property(&self, key: String, checked: bool) {
+        self.ibus.activate(key, checked);
+    }
+
+    fn engines_described(&mut self, engines: Vec<Engine>) {
         let engines: HashMap<String, Engine> = engines
             .into_iter()
             .map(|engine| (engine.id.clone(), engine))
@@ -125,7 +144,7 @@ impl InputSources {
             .unwrap_or(0);
         self.settings = settings;
         self.typing = None;
-        self.locked_from = None;
+        self.withheld_from = None;
         self.windows.clear();
         self.build_keymaps();
         self.ibus.preload(
@@ -186,6 +205,7 @@ impl InputSources {
         for source in &self.settings.chosen {
             listener.source(source.kind.name().into(), source.id.clone());
             if source.kind == SourceKind::Engine
+                && !self.withheld()
                 && let Some(engine) = self.engines.get(&source.id)
             {
                 listener.engine(
@@ -195,7 +215,20 @@ impl InputSources {
                 );
             }
         }
+        self.send_current(listener);
+    }
+
+    fn announce_current(&self) {
+        for listener in &self.listeners {
+            self.send_current(listener);
+        }
+    }
+
+    fn send_current(&self, listener: &KestrelInputSourcesV1) {
         listener.current(self.current as u32);
+        if self.settings.chosen[self.current].kind == SourceKind::Engine {
+            send_properties(listener, &self.properties, 0);
+        }
         listener.done();
     }
 
@@ -205,7 +238,7 @@ impl InputSources {
             .get(index)
             .is_some_and(|source| match source.kind {
                 SourceKind::Layout => true,
-                SourceKind::Engine => !self.locked && self.engines.contains_key(&source.id),
+                SourceKind::Engine => !self.withheld() && self.engines.contains_key(&source.id),
             })
     }
 
@@ -229,10 +262,7 @@ impl InputSources {
             });
         }
         self.ibus.want(self.wanted(index));
-        for listener in &self.listeners {
-            listener.current(index as u32);
-            listener.done();
-        }
+        self.announce_current();
     }
 
     pub(crate) fn forget(&mut self, window: &ObjectId) {
@@ -260,7 +290,7 @@ impl InputSources {
 
 impl State {
     pub(crate) fn activate_input_source(&mut self, index: usize) {
-        self.input_sources.locked_from = None;
+        self.input_sources.withheld_from = None;
         self.input_sources.select(index);
         self.remember_window_source();
     }
@@ -306,5 +336,21 @@ impl State {
         let focus = self.seat.keyboard_focus.as_ref()?;
         let root = self.windows.root_of(focus);
         self.windows.window(&root).is_some().then_some(root)
+    }
+}
+
+fn send_properties(listener: &KestrelInputSourcesV1, properties: &[Property], depth: u32) {
+    let flag = |on: bool| if on { Checked::Yes } else { Checked::No };
+    for property in properties.iter().filter(|property| property.visible) {
+        listener.property(
+            depth,
+            property.kind,
+            property.key.clone(),
+            property.label.clone(),
+            property.symbol.clone(),
+            flag(property.checked),
+            property.sensitive.into(),
+        );
+        send_properties(listener, &property.children, depth + 1);
     }
 }

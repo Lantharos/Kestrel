@@ -13,6 +13,9 @@ use crate::Error;
 use crate::settings::config_dir;
 
 mod bus;
+mod properties;
+
+pub(crate) use properties::Property;
 
 const MACHINE_IDS: [&str; 2] = ["/var/lib/dbus/machine-id", "/etc/machine-id"];
 
@@ -31,17 +34,31 @@ pub(crate) enum Wanted {
     Layout(String),
 }
 
+pub(crate) enum Update {
+    Engines(Vec<Engine>),
+    Properties(Vec<Property>),
+}
+
 enum Message {
     Use(Wanted),
+    Activate(String, bool),
     Preload(Vec<String>),
     Address,
     Registry,
     GlobalEngine(String),
+    Registered(Offered, Vec<Property>),
+    Updated(Offered, Property),
+}
+
+#[derive(Clone, PartialEq)]
+struct Offered {
+    engine: zbus::names::OwnedUniqueName,
+    path: zbus::OwnedObjectPath,
 }
 
 pub(crate) struct Ibus {
     messages: Sender<Message>,
-    described: Receiver<Vec<Engine>>,
+    updates: Receiver<Update>,
     wake: OwnedFd,
 }
 
@@ -61,20 +78,20 @@ impl Ibus {
         )?;
 
         let (messages, received) = mpsc::channel();
-        let (describe, described) = mpsc::channel();
+        let (update, updates) = mpsc::channel();
         let (wake, woken) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
         let changes = messages.clone();
         thread::Builder::new()
             .name("kestrel-ibus-address".into())
             .spawn(move || follow_address(watch, changes))?;
-        let worker = bus::Worker::new(address, messages.clone(), describe, woken);
+        let worker = bus::Worker::new(address, messages.clone(), update, woken);
         thread::Builder::new()
             .name("kestrel-ibus".into())
             .spawn(move || worker.run(received))?;
         let _ = messages.send(Message::Address);
         Ok(Self {
             messages,
-            described,
+            updates,
             wake,
         })
     }
@@ -91,10 +108,14 @@ impl Ibus {
         let _ = self.messages.send(Message::Preload(engines));
     }
 
-    pub(crate) fn described(&self) -> Option<Vec<Engine>> {
+    pub(crate) fn activate(&self, key: String, checked: bool) {
+        let _ = self.messages.send(Message::Activate(key, checked));
+    }
+
+    pub(crate) fn updates(&self) -> Vec<Update> {
         let mut buffer = [0u8; 64];
         while rustix::io::read(&self.wake, &mut buffer).is_ok_and(|read| read > 0) {}
-        self.described.try_iter().last()
+        self.updates.try_iter().collect()
     }
 }
 

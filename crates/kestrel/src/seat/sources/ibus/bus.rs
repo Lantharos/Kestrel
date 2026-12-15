@@ -5,13 +5,18 @@ use std::thread;
 
 use futures_lite::StreamExt;
 use zbus::connection::Builder;
+use zbus::message::Message as Signal;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
 
-use super::{Engine, Message, Wanted, read_address};
+use super::properties::{self, Property};
+use super::{Engine, Message, Offered, Update, Wanted, read_address};
 
 const SERVICE: &str = "org.freedesktop.IBus";
 const PATH: &str = "/org/freedesktop/IBus";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const ENGINE: &str = "org.freedesktop.IBus.Engine";
+const CHECKED: u32 = 1;
+const UNCHECKED: u32 = 0;
 const FALLBACK_ENGINE: &str = "xkb:us::eng";
 const DEFAULT_LAYOUT: &str = "default";
 const XKB_PREFIX: &str = "xkb:";
@@ -26,7 +31,7 @@ const LAYOUT_VARIANT: usize = 14;
 pub(super) struct Worker {
     address_file: PathBuf,
     messages: Sender<Message>,
-    describe: Sender<Vec<Engine>>,
+    update: Sender<Update>,
     wake: OwnedFd,
     address: Option<String>,
     connection: Option<Connection>,
@@ -34,19 +39,21 @@ pub(super) struct Worker {
     wanted: Option<Wanted>,
     applied: Option<String>,
     preload: Vec<String>,
+    offered: Option<Offered>,
+    properties: Vec<Property>,
 }
 
 impl Worker {
     pub(super) fn new(
         address_file: PathBuf,
         messages: Sender<Message>,
-        describe: Sender<Vec<Engine>>,
+        update: Sender<Update>,
         wake: OwnedFd,
     ) -> Self {
         Self {
             address_file,
             messages,
-            describe,
+            update,
             wake,
             address: None,
             connection: None,
@@ -54,6 +61,8 @@ impl Worker {
             wanted: None,
             applied: None,
             preload: Vec::new(),
+            offered: None,
+            properties: Vec::new(),
         }
     }
 
@@ -83,7 +92,49 @@ impl Worker {
                 self.apply().await
             }
             Message::GlobalEngine(_) => Ok(()),
+            Message::Registered(offered, properties) => {
+                self.offered = Some(offered);
+                self.offer(properties);
+                Ok(())
+            }
+            Message::Updated(offered, property) => {
+                if self.offered.as_ref() == Some(&offered)
+                    && properties::replace(&mut self.properties, &property)
+                {
+                    self.offer(self.properties.clone());
+                }
+                Ok(())
+            }
+            Message::Activate(key, checked) => self.activate(key, checked).await,
         }
+    }
+
+    fn offer(&mut self, properties: Vec<Property>) {
+        self.properties = properties.clone();
+        self.send(Update::Properties(properties));
+    }
+
+    fn send(&self, update: Update) {
+        if self.update.send(update).is_ok() {
+            let _ = rustix::io::write(&self.wake, &[1]);
+        }
+    }
+
+    async fn activate(&self, key: String, checked: bool) -> zbus::Result<()> {
+        let (Some(connection), Some(offered)) = (&self.connection, &self.offered) else {
+            return Ok(());
+        };
+        let state = if checked { CHECKED } else { UNCHECKED };
+        connection
+            .call_method(
+                Some(offered.engine.as_ref()),
+                offered.path.as_ref(),
+                Some(ENGINE),
+                "PropertyActivate",
+                &(key, state),
+            )
+            .await?;
+        Ok(())
     }
 
     async fn connect(&mut self) -> zbus::Result<()> {
@@ -94,6 +145,7 @@ impl Worker {
         self.address = address.clone();
         self.connection = None;
         self.applied = None;
+        self.offered = None;
         let Some(address) = address else {
             return Ok(());
         };
@@ -149,9 +201,7 @@ impl Worker {
                 &(SERVICE, "PreloadEngines", Variant::from(&self.preload)),
             )
             .await?;
-        if self.describe.send(engines).is_ok() {
-            let _ = rustix::io::write(&self.wake, &[1]);
-        }
+        self.send(Update::Engines(engines));
         Ok(())
     }
 
@@ -165,6 +215,11 @@ impl Worker {
         };
         if self.applied.as_ref() == Some(&engine) {
             return Ok(());
+        }
+        let connection = connection.clone();
+        self.offered = None;
+        if !self.properties.is_empty() {
+            self.offer(Vec::new());
         }
         connection
             .call_method(
@@ -191,25 +246,25 @@ impl Worker {
 }
 
 async fn listen(connection: &Connection, messages: Sender<Message>) -> zbus::Result<()> {
-    let rule = MatchRule::builder()
+    let daemon = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(SERVICE)
         .path(PATH)
         .build()?;
-    let mut stream = MessageStream::for_match_rule(rule, connection, None).await?;
+    let engines = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(ENGINE)
+        .build()?;
+    let daemon = MessageStream::for_match_rule(daemon, connection, None).await?;
+    let engines = MessageStream::for_match_rule(engines, connection, None).await?;
+    let mut stream = daemon.or(engines);
     thread::Builder::new()
         .name("kestrel-ibus-signals".into())
         .spawn(move || {
             zbus::block_on(async {
                 while let Some(Ok(signal)) = stream.next().await {
-                    let header = signal.header();
-                    let message = match header.member().map(|member| member.as_str()) {
-                        Some("RegistryChanged") => Message::Registry,
-                        Some("GlobalEngineChanged") => match signal.body().deserialize() {
-                            Ok(engine) => Message::GlobalEngine(engine),
-                            Err(_) => continue,
-                        },
-                        _ => continue,
+                    let Some(message) = message(&signal) else {
+                        continue;
                     };
                     if messages.send(message).is_err() {
                         return;
@@ -218,6 +273,33 @@ async fn listen(connection: &Connection, messages: Sender<Message>) -> zbus::Res
             })
         })?;
     Ok(())
+}
+
+fn message(signal: &Signal) -> Option<Message> {
+    let header = signal.header();
+    let offered = || {
+        Some(Offered {
+            engine: header.sender()?.to_owned().into(),
+            path: header.path()?.to_owned().into(),
+        })
+    };
+    let body = || -> Option<Variant<'static>> {
+        Some(signal.body().deserialize::<OwnedVariant>().ok()?.into())
+    };
+    match header.member()?.as_str() {
+        "RegistryChanged" => Some(Message::Registry),
+        "GlobalEngineChanged" => signal.body().deserialize().ok().map(Message::GlobalEngine),
+        "RegisterProperties" => {
+            let offered = offered()?;
+            let properties = properties::list(&body()?);
+            (!properties.is_empty()).then_some(Message::Registered(offered, properties))
+        }
+        "UpdateProperty" => Some(Message::Updated(
+            offered()?,
+            properties::property(&body()?)?,
+        )),
+        _ => None,
+    }
 }
 
 fn fields(value: &OwnedVariant) -> Option<&[Variant<'static>]> {

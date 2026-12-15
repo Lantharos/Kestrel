@@ -129,7 +129,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 IDLE => state.idle_timer_fired(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
-                IBUS => state.input_sources.engines_described(),
+                IBUS => state.input_sources.ibus_changed(),
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;

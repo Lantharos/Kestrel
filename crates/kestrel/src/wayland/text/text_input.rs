@@ -175,6 +175,17 @@ impl State {
             (true, true) if active => self.update_methods(),
             _ => {}
         }
+        self.secret_field_changed();
+    }
+
+    fn secret_field_changed(&mut self) {
+        let secret = self.active_text_input().is_some_and(|input| {
+            matches!(
+                input.current.content,
+                Some((_, ContentPurpose::Password | ContentPurpose::Pin))
+            )
+        });
+        self.input_sources.secret_field(secret);
     }
 
     fn forget_text_input(&mut self, resource: &ZwpTextInputV3) {
@@ -185,6 +196,7 @@ impl State {
         if active {
             self.deactivate_methods();
         }
+        self.secret_field_changed();
         self.lift_for_text();
     }
 
@@ -209,6 +221,7 @@ impl State {
         if was_active {
             self.deactivate_methods();
         }
+        self.secret_field_changed();
         self.lift_for_text();
     }
 

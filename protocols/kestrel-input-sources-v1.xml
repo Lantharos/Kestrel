@@ -30,12 +30,14 @@
       binds this to show which source is active and to switch to another one.
 
       When the sources change, and right after binding, the compositor
-      sends a source event for each source in order, then current and done.
-      When only the active source changes, it sends current and done.
+      sends a source event for each source in order, then current, the
+      menu of the active input method and done. When only the active source
+      or its menu changes, it sends current, the menu and done.
 
-      While the session is locked, input methods can't be activated; an
-      input method that was active gives way to the last keyboard layout
-      until the session is unlocked.
+      While the session is locked, or a password field has the focus, input
+      methods can't be activated; an input method that was active gives way
+      to the last keyboard layout until the session is unlocked or the field
+      loses the focus.
     </description>
 
     <request name="destroy" type="destructor">
@@ -49,6 +51,29 @@
       </description>
       <arg name="index" type="uint"/>
     </request>
+
+    <request name="activate_property">
+      <description summary="pick an item from the input method's menu">
+        Tells the active input method an item of its menu was picked, with
+        the state it should take: checked for a radio item, or the opposite
+        of its state for a toggle.
+      </description>
+      <arg name="key" type="string"/>
+      <arg name="checked" type="uint" enum="checked"/>
+    </request>
+
+    <enum name="kind">
+      <entry name="normal" value="0" summary="an action"/>
+      <entry name="toggle" value="1" summary="an item that is on or off"/>
+      <entry name="radio" value="2" summary="one of a group of choices"/>
+      <entry name="menu" value="3" summary="a menu holding the items that follow it"/>
+      <entry name="separator" value="4" summary="a line between items"/>
+    </enum>
+
+    <enum name="checked">
+      <entry name="no" value="0"/>
+      <entry name="yes" value="1"/>
+    </enum>
 
     <event name="source">
       <description summary="an input source">
@@ -78,6 +103,23 @@
         The index of the active source in the list.
       </description>
       <arg name="index" type="uint"/>
+    </event>
+
+    <event name="property">
+      <description summary="an item of the active input method's menu">
+        Follows current, once for each item of the menu the active input
+        method offers, such as its input modes, in order. The items of a
+        menu follow it with a depth one deeper. The symbol is what the
+        item shows while it is checked, and may be empty. A current event
+        starts the menu again.
+      </description>
+      <arg name="depth" type="uint"/>
+      <arg name="kind" type="uint" enum="kind"/>
+      <arg name="key" type="string"/>
+      <arg name="label" type="string"/>
+      <arg name="symbol" type="string"/>
+      <arg name="checked" type="uint" enum="checked"/>
+      <arg name="sensitive" type="uint" summary="1 when it can be picked"/>
     </event>
 
     <event name="done">

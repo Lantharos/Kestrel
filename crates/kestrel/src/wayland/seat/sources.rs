@@ -35,8 +35,18 @@ impl Dispatch<KestrelInputSourcesV1, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let kestrel_input_sources_v1::Request::Activate { index } = request {
-            state.activate_input_source(index as usize);
+        match request {
+            kestrel_input_sources_v1::Request::Activate { index } => {
+                state.activate_input_source(index as usize);
+            }
+            kestrel_input_sources_v1::Request::ActivateProperty { key, checked } => {
+                let checked = matches!(
+                    checked.into_result(),
+                    Ok(kestrel_input_sources_v1::Checked::Yes)
+                );
+                state.input_sources.activate_property(key, checked);
+            }
+            _ => {}
         }
     }
 
