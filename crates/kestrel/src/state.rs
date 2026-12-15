@@ -16,6 +16,7 @@ use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::Scene;
 use crate::seat::{Idle, Seat};
+use crate::shortcuts::Shortcuts;
 use crate::surface::Surface;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
@@ -51,6 +52,7 @@ pub(crate) struct State {
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
     pub(crate) seat: Seat,
+    pub(crate) shortcuts: Shortcuts,
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) scene: Scene,
@@ -95,6 +97,7 @@ impl State {
             damaged: true,
             windows: Windows::default(),
             seat: Seat::default(),
+            shortcuts: Shortcuts::new(&settings),
             idle: Idle::new()?,
             outputs: Vec::new(),
             scene: Scene::default(),
@@ -111,6 +114,7 @@ impl State {
 
     pub(crate) fn settings_changed(&mut self) -> Option<&Layout> {
         self.settings.drain();
+        self.shortcuts.reload(&self.settings);
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;

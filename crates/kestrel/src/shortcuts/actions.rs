@@ -1,0 +1,96 @@
+use crate::settings::Settings;
+use crate::shortcuts::accelerator::Accelerator;
+use crate::state::State;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Close,
+    Minimize,
+    ToggleMaximized,
+    Maximize,
+    Unmaximize,
+    RestoreShortcuts,
+}
+
+const WM: &str = "/org/gnome/desktop/wm/keybindings/";
+const MUTTER_WAYLAND: &str = "/org/gnome/mutter/wayland/keybindings/";
+
+const BINDINGS: [(&str, &str, Action, &[&str]); 6] = [
+    (WM, "close", Action::Close, &["<Alt>F4", "<Super>q"]),
+    (WM, "minimize", Action::Minimize, &["<Super>h"]),
+    (
+        WM,
+        "toggle-maximized",
+        Action::ToggleMaximized,
+        &["<Alt>F10"],
+    ),
+    (WM, "maximize", Action::Maximize, &["<Super>Up"]),
+    (
+        WM,
+        "unmaximize",
+        Action::Unmaximize,
+        &["<Super>Down", "<Alt>F5"],
+    ),
+    (
+        MUTTER_WAYLAND,
+        "restore-shortcuts",
+        Action::RestoreShortcuts,
+        &["<Super>Escape"],
+    ),
+];
+
+pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, Action)> {
+    let paths: Vec<String> = BINDINGS
+        .iter()
+        .map(|(folder, key, ..)| format!("{folder}{key}"))
+        .collect();
+    let chosen = settings.string_lists(&paths);
+    BINDINGS
+        .iter()
+        .zip(chosen)
+        .flat_map(|((_, _, action, defaults), chosen)| {
+            let accelerators =
+                chosen.unwrap_or_else(|| defaults.iter().map(|text| text.to_string()).collect());
+            accelerators
+                .into_iter()
+                .filter_map(|text| Accelerator::parse(&text))
+                .map(move |accelerator| (accelerator, *action))
+        })
+        .collect()
+}
+
+impl Action {
+    pub(crate) fn unmaskable(self) -> bool {
+        self == Self::RestoreShortcuts
+    }
+}
+
+impl State {
+    pub(crate) fn run_action(&mut self, action: Action) -> bool {
+        if action == Action::RestoreShortcuts {
+            return self.restore_shortcuts();
+        }
+        let Some(id) = self.keyboard_window() else {
+            return true;
+        };
+        let Some(window) = self.windows.window(&id) else {
+            return true;
+        };
+        let maximized = window.maximized;
+        match action {
+            Action::Close => window.toplevel.close(),
+            Action::Minimize => self.minimize_window(&id),
+            Action::ToggleMaximized => self.set_maximized(&id, !maximized),
+            Action::Maximize => self.set_maximized(&id, true),
+            Action::Unmaximize => self.set_maximized(&id, false),
+            Action::RestoreShortcuts => unreachable!("handled above"),
+        }
+        true
+    }
+
+    fn keyboard_window(&self) -> Option<wayland_server::backend::ObjectId> {
+        let focus = self.seat.keyboard_focus.as_ref()?;
+        let root = self.windows.root_of(focus);
+        (self.windows.focused.as_ref() == Some(&root)).then_some(root)
+    }
+}

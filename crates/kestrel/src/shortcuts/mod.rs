@@ -1,0 +1,171 @@
+mod accelerator;
+mod actions;
+mod held;
+mod keymap;
+
+pub(crate) use accelerator::{Accelerator, Trigger};
+pub(crate) use actions::Action;
+pub(crate) use keymap::Symbols;
+
+use kestrel_protocols::shortcuts::server::kestrel_shortcut_v1::KestrelShortcutV1;
+use wayland_server::Resource;
+use wayland_server::backend::ObjectId;
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::server::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1;
+
+use crate::settings::Settings;
+use crate::state::State;
+
+pub(crate) struct Bound {
+    pub(crate) accelerator: Accelerator,
+    pub(crate) resource: KestrelShortcutV1,
+    pub(crate) unmaskable: bool,
+}
+
+pub(crate) struct Inhibitor {
+    pub(crate) surface: ObjectId,
+    pub(crate) resource: ZwpKeyboardShortcutsInhibitorV1,
+    pub(crate) restored: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Shortcuts {
+    pub(crate) symbols: Option<Symbols>,
+    pub(crate) actions: Vec<(Accelerator, Action)>,
+    pub(crate) bound: Vec<Bound>,
+    pub(crate) inhibitors: Vec<Inhibitor>,
+    taken: Vec<(u32, Option<KestrelShortcutV1>)>,
+    held: held::Held,
+    time: u32,
+}
+
+impl Shortcuts {
+    pub(crate) fn new(settings: &Settings) -> Self {
+        Self {
+            actions: actions::read(settings),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn reload(&mut self, settings: &Settings) {
+        self.actions = actions::read(settings);
+    }
+
+    pub(crate) fn unbind(&mut self, resource: &KestrelShortcutV1) {
+        self.bound.retain(|bound| bound.resource != *resource);
+        self.held.forget(resource);
+    }
+}
+
+impl State {
+    pub(crate) fn press_shortcut(&mut self, time: u32, key: u32) -> bool {
+        self.shortcuts.time = time;
+        let Some(symbols) = &self.shortcuts.symbols else {
+            return false;
+        };
+        let group = self.seat.modifiers[3];
+        if symbols.modifier_of(key, group).is_some() {
+            return false;
+        }
+        self.cancel_held_shortcuts();
+        let Some(symbols) = &self.shortcuts.symbols else {
+            return false;
+        };
+        let active = symbols.modifiers(self.seat.modifiers);
+        let pressed = symbols.symbols(key, group);
+        let matches = |accelerator: &Accelerator| {
+            accelerator.modifiers == active
+                && matches!(accelerator.trigger, Trigger::Key(sym) if pressed.contains(&sym))
+        };
+        let inhibited = self.shortcuts_inhibited();
+        let action = self
+            .shortcuts
+            .actions
+            .iter()
+            .find(|(accelerator, action)| {
+                matches(accelerator) && (!inhibited || action.unmaskable())
+            })
+            .map(|(_, action)| *action);
+        if let Some(action) = action
+            && self.run_action(action)
+        {
+            self.shortcuts.taken.push((key, None));
+            return true;
+        }
+        let Some(resource) = self
+            .shortcuts
+            .bound
+            .iter()
+            .rev()
+            .find(|bound| matches(&bound.accelerator) && (!inhibited || bound.unmaskable))
+            .map(|bound| bound.resource.clone())
+        else {
+            return false;
+        };
+        let serial = self.next_serial();
+        resource.pressed(serial, time);
+        self.shortcuts.taken.push((key, Some(resource)));
+        true
+    }
+
+    pub(crate) fn release_shortcut(&mut self, time: u32, key: u32) -> bool {
+        self.shortcuts.time = time;
+        let Some(index) = self
+            .shortcuts
+            .taken
+            .iter()
+            .position(|(held, _)| *held == key)
+        else {
+            return false;
+        };
+        let (_, resource) = self.shortcuts.taken.swap_remove(index);
+        if let Some(resource) = resource
+            && resource.is_alive()
+        {
+            resource.released(time);
+        }
+        true
+    }
+
+    pub(crate) fn shortcuts_inhibited(&self) -> bool {
+        let Some(focus) = &self.seat.keyboard_focus else {
+            return false;
+        };
+        self.shortcuts
+            .inhibitors
+            .iter()
+            .any(|inhibitor| inhibitor.surface == *focus && !inhibitor.restored)
+    }
+
+    fn restore_shortcuts(&mut self) -> bool {
+        let Some(focus) = self.seat.keyboard_focus.clone() else {
+            return false;
+        };
+        let Some(inhibitor) = self
+            .shortcuts
+            .inhibitors
+            .iter_mut()
+            .find(|inhibitor| inhibitor.surface == focus && !inhibitor.restored)
+        else {
+            return false;
+        };
+        inhibitor.restored = true;
+        inhibitor.resource.inactive();
+        true
+    }
+
+    pub(crate) fn keyboard_focus_moved(&self, from: Option<&ObjectId>, to: Option<&ObjectId>) {
+        for inhibitor in self
+            .shortcuts
+            .inhibitors
+            .iter()
+            .filter(|inhibitor| !inhibitor.restored)
+        {
+            if Some(&inhibitor.surface) == from {
+                inhibitor.resource.inactive();
+            }
+            if Some(&inhibitor.surface) == to {
+                inhibitor.resource.active();
+            }
+        }
+    }
+}

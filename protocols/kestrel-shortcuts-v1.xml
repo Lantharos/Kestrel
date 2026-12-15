@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_shortcuts_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="kestrel_shortcut_manager_v1" version="1">
+    <description summary="bind keyboard shortcuts for the whole desktop">
+      A shell binds the shortcuts that work wherever the keyboard focus is,
+      such as opening its launcher or showing its notifications. The keys of
+      a shortcut that matches go to its client instead of the focused
+      window.
+
+      The compositor's own shortcuts, such as switching consoles, come first.
+      Among a client's shortcuts with the same keys, the one bound last
+      takes them.
+    </description>
+
+    <enum name="flags" bitfield="true">
+      <entry name="unmaskable" value="1"
+             summary="the shortcut stays active while a window inhibits shortcuts"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroying the manager leaves the shortcuts it bound intact.
+      </description>
+    </request>
+
+    <request name="bind">
+      <description summary="bind a shortcut">
+        Binds the accelerator, written as GTK writes them: modifiers named in
+        angle brackets, such as Super, Control, Alt or Shift, followed by the
+        name of a key symbol, such as n or Delete. The key matches
+        in the first keyboard layout as well as the active one, so shortcuts
+        keep working in layouts without Latin letters.
+
+        An accelerator of modifiers alone, such as Super or Super with Alt,
+        or naming a modifier key, such as Super_L, is held rather than typed: it is pressed once exactly its
+        modifiers are held and released when one of them is let go of. Its
+        keys still reach the focused window. Any other key, button or scroll
+        while it is held cancels it instead of releasing it.
+
+        An accelerator the compositor can't read binds a shortcut that never
+        fires.
+
+        While the focused window inhibits shortcuts through
+        zwp_keyboard_shortcuts_inhibit_manager_v1, only unmaskable shortcuts
+        match.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_shortcut_v1"/>
+      <arg name="accelerator" type="string"/>
+      <arg name="flags" type="uint" enum="flags"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_shortcut_v1" version="1">
+    <description summary="one bound shortcut">
+      Destroying the object unbinds the shortcut. A shortcut destroyed while
+      it is pressed still keeps its key's release from the focused window.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="unbind the shortcut"/>
+    </request>
+
+    <event name="pressed">
+      <description summary="the shortcut was pressed">
+        The serial can be used to ask for an xdg_activation_v1 token for a
+        window the shortcut opens. Keys the keyboard repeats are not sent
+        again.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+    </event>
+
+    <event name="released">
+      <description summary="the shortcut was released">
+        Sent when the shortcut's key is let go of, even if its modifiers
+        were let go of first.
+      </description>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+    </event>
+
+    <event name="cancelled">
+      <description summary="a held shortcut was used for something else">
+        A shortcut of modifiers alone gets this instead of released when
+        another key, button or scroll came while it was held.
+      </description>
+    </event>
+  </interface>
+</protocol>

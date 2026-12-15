@@ -9,6 +9,7 @@ mod render;
 mod scene;
 mod seat;
 mod settings;
+mod shortcuts;
 mod state;
 mod surface;
 mod wayland;

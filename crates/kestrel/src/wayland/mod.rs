@@ -3,6 +3,7 @@ pub(crate) mod glass;
 mod idle;
 mod seat;
 pub(crate) mod shell;
+mod shortcuts;
 pub(crate) mod toplevels;
 
 use wayland_server::DisplayHandle;
@@ -21,4 +22,5 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     glass::create_globals(display);
     idle::create_globals(display);
     toplevels::create_globals(display);
+    shortcuts::create_globals(display);
 }

@@ -73,6 +73,14 @@ impl Settings {
         if dark { Scheme::Dark } else { Scheme::Light }
     }
 
+    pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {
+        let file = File::from_file(&self.database).ok();
+        let table = file.as_ref().and_then(|file| file.hash_table().ok());
+        keys.iter()
+            .map(|key| table.as_ref()?.get::<Vec<String>>(key).ok())
+            .collect()
+    }
+
     pub(crate) fn layout(&self) -> Layout {
         let Ok(file) = File::from_file(&self.database) else {
             return Layout::default();

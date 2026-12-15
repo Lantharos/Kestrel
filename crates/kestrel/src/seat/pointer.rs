@@ -156,6 +156,7 @@ impl State {
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if pressed {
+            self.cancel_held_shortcuts();
             self.seat.buttons += 1;
             if let Some(edge) = self.seat.edge.clone() {
                 self.focus(Some(edge.window.clone()));
@@ -242,6 +243,9 @@ impl State {
     }
 
     pub(crate) fn pointer_axis(&mut self, event: AxisEvent) {
+        if matches!(event, AxisEvent::Value { .. }) {
+            self.cancel_held_shortcuts();
+        }
         let Some(focus) = self.seat.pointer_focus.clone() else {
             return;
         };

@@ -5,6 +5,7 @@ use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard};
 
 use crate::seat::Keymap;
+use crate::shortcuts::Symbols;
 use crate::state::State;
 
 impl State {
@@ -13,6 +14,7 @@ impl State {
             return;
         }
         let serial = self.next_serial();
+        self.keyboard_focus_moved(self.seat.keyboard_focus.as_ref(), target.as_ref());
         if let Some(old) = self.seat.keyboard_focus.take()
             && let Some(surface) = self.surfaces.get(&old)
         {
@@ -72,13 +74,20 @@ impl State {
         for keyboard in &self.seat.keyboards {
             send_keymap(keyboard, &keymap);
         }
+        self.shortcuts.symbols = Symbols::read(&keymap);
         self.seat.keymap = Some(keymap);
     }
 
     pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {
         if pressed {
+            if self.press_shortcut(time, key) {
+                return;
+            }
             self.seat.pressed.push(key);
         } else {
+            if self.release_shortcut(time, key) {
+                return;
+            }
             self.seat.pressed.retain(|held| *held != key);
         }
         let Some(focus) = self.seat.keyboard_focus.clone() else {
@@ -97,6 +106,7 @@ impl State {
 
     pub(crate) fn modifiers_changed(&mut self, modifiers: [u32; 4]) {
         self.seat.modifiers = modifiers;
+        self.held_modifiers_changed();
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
         };
