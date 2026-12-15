@@ -1,15 +1,23 @@
 use std::sync::Mutex;
 
+use wayland_server::WEnum;
+use wayland_server::protocol::wl_data_device_manager::DndAction;
 use wayland_server::protocol::{
     wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source,
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::surface::Role;
 
-#[derive(Default)]
 pub(crate) struct SourceData {
-    mime_types: Vec<String>,
+    pub(crate) mime_types: Vec<String>,
+    pub(crate) actions: DndAction,
+}
+
+pub(crate) struct OfferData {
+    pub(crate) source: wl_data_source::WlDataSource,
+    pub(crate) drag: bool,
 }
 
 impl GlobalDispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
@@ -37,7 +45,20 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
     ) {
         match request {
             wl_data_device_manager::Request::CreateDataSource { id } => {
-                data_init.init(id, Mutex::new(SourceData::default()));
+                let source = data_init.init(
+                    id,
+                    Mutex::new(SourceData {
+                        mime_types: Vec::new(),
+                        actions: DndAction::empty(),
+                    }),
+                );
+                if source.version() < 3
+                    && let Some(data) = source.data::<Mutex<SourceData>>()
+                {
+                    data.lock()
+                        .expect("source locks are never poisoned")
+                        .actions = DndAction::Copy;
+                }
             }
             wl_data_device_manager::Request::GetDataDevice { id, .. } => {
                 let device = data_init.init(id, ());
@@ -63,11 +84,13 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let wl_data_source::Request::Offer { mime_type } = request {
-            data.lock()
-                .expect("source locks are never poisoned")
-                .mime_types
-                .push(mime_type);
+        let mut data = data.lock().expect("source locks are never poisoned");
+        match request {
+            wl_data_source::Request::Offer { mime_type } => data.mime_types.push(mime_type),
+            wl_data_source::Request::SetActions {
+                dnd_actions: WEnum::Value(actions),
+            } => data.actions = actions,
+            _ => {}
         }
     }
 
@@ -77,6 +100,7 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
         source: &wl_data_source::WlDataSource,
         _: &Mutex<SourceData>,
     ) {
+        state.drag_source_gone(source);
         if state.seat.selection.as_ref() == Some(source) {
             state.seat.selection = None;
             state.announce_selection();
@@ -96,9 +120,22 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
     ) {
         match request {
             wl_data_device::Request::StartDrag {
-                source: Some(source),
+                source,
+                origin,
+                icon,
                 ..
-            } => source.cancelled(),
+            } => {
+                let icon = icon.and_then(|icon| {
+                    let surface = state.surfaces.get_mut(&icon.id())?;
+                    if !matches!(surface.role, Role::None | Role::DragIcon) {
+                        device.post_error(wl_data_device::Error::Role, "the icon has a role");
+                        return None;
+                    }
+                    surface.role = Role::DragIcon;
+                    Some(icon.id())
+                });
+                state.start_drag(device, source, origin.id(), icon);
+            }
             wl_data_device::Request::SetSelection { source, .. } => {
                 let focused = state
                     .seat
@@ -132,20 +169,40 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
     }
 }
 
-impl Dispatch<wl_data_offer::WlDataOffer, wl_data_source::WlDataSource> for State {
+impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &wl_data_offer::WlDataOffer,
+        offer: &wl_data_offer::WlDataOffer,
         request: wl_data_offer::Request,
-        source: &wl_data_source::WlDataSource,
+        data: &OfferData,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let wl_data_offer::Request::Receive { mime_type, fd } = request
-            && source.is_alive()
-        {
-            source.send(mime_type, std::os::fd::AsFd::as_fd(&fd));
+        match request {
+            wl_data_offer::Request::Receive { mime_type, fd } if data.source.is_alive() => {
+                data.source.send(mime_type, std::os::fd::AsFd::as_fd(&fd));
+            }
+            wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
+                state.drag_accepted(mime_type);
+            }
+            wl_data_offer::Request::SetActions {
+                dnd_actions: WEnum::Value(actions),
+                preferred_action: WEnum::Value(preferred),
+            } if data.drag => state.drag_actions(actions, preferred),
+            wl_data_offer::Request::Finish if data.drag => state.finish_drag(offer, true),
+            _ => {}
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        offer: &wl_data_offer::WlDataOffer,
+        data: &OfferData,
+    ) {
+        if data.drag {
+            state.finish_drag(offer, false);
         }
     }
 }
@@ -178,7 +235,10 @@ impl State {
         let Ok(offer) = client.create_resource::<wl_data_offer::WlDataOffer, _, State>(
             &self.display,
             device.version(),
-            source.clone(),
+            OfferData {
+                source: source.clone(),
+                drag: false,
+            },
         ) else {
             return;
         };

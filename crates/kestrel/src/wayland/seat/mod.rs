@@ -1,6 +1,8 @@
 mod cursor_shape;
 mod data_device;
 
+pub(crate) use data_device::{OfferData, SourceData};
+
 use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_server::protocol::{wl_data_device_manager, wl_keyboard, wl_pointer, wl_seat};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};

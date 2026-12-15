@@ -1,7 +1,7 @@
 mod core;
 pub(crate) mod glass;
 mod idle;
-mod seat;
+pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
 pub(crate) mod toplevels;

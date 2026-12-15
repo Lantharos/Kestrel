@@ -119,6 +119,15 @@ impl State {
         for root in layers(LAYER_OVERLAY) {
             self.push_root(&root, &mut elements);
         }
+        if let Some(icon) = self.seat.drag.as_ref().and_then(|drag| drag.icon.as_ref())
+            && let Some(surface) = self.surfaces.get(icon)
+        {
+            let origin = (
+                self.seat.position.0.floor() as i32 + surface.offset.0,
+                self.seat.position.1.floor() as i32 + surface.offset.1,
+            );
+            self.push_tree(icon, origin, &mut elements, false);
+        }
         if let Cursor::Surface {
             surface,
             hotspot,

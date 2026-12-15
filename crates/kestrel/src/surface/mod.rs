@@ -31,6 +31,7 @@ pub(crate) enum Role {
     Layer,
     Decoration,
     Cursor,
+    DragIcon,
 }
 
 #[derive(Clone, Copy)]

@@ -30,7 +30,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 
 - Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports, fractional scale and content types
 - xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper. Popups keep 8px from the screen's edges and move in step with the frame that resizes them. The click that dismisses a popup goes no further, and a dismissed popup stays on screen, without input, until its client removes it
-- Pointer, keyboard, cursor shapes and the clipboard
+- Pointer, keyboard, cursor shapes, the clipboard, and drag and drop between apps and onto the shell's surfaces, with copy, move and ask actions and an icon that follows the pointer
 - Idle notifications through `ext_idle_notify_v1`, timed from the last key press, click, scroll or pointer movement, which a shown window or panel holds off with `zwp_idle_inhibitor_v1` unless the client asked to follow input alone
 - Windows with squircle corners, an outline and a soft shadow, which grow in when they open, fade out when they close and fly to their taskbar button when minimized. Maximized and fullscreen windows are square, and a focused fullscreen window covers the shell's panels
 - Title bars drawn by the shell: windows that ask for server-side decorations through `xdg-decoration` get a 40px bar above them, which the shell fills with a surface of its own through `kestrel_decoration_v1` and can open a window menu from, and can be resized from 8px past their edges. Windows with title bars of their own can have a hidden one, so the window menu they ask for with `show_window_menu` opens from the shell too

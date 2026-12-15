@@ -59,6 +59,9 @@ impl State {
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
+        if self.dragging() {
+            return self.drag_motion(time);
+        }
         if self.update_grab() {
             return;
         }
@@ -121,7 +124,7 @@ impl State {
         self.seat.edge = edge;
     }
 
-    fn set_pointer_focus(&mut self, target: Option<ObjectId>) {
+    pub(crate) fn set_pointer_focus(&mut self, target: Option<ObjectId>) {
         if self.seat.pointer_focus == target {
             return;
         }
@@ -155,6 +158,17 @@ impl State {
     }
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
+        if self.dragging() {
+            if pressed {
+                self.seat.buttons += 1;
+            } else {
+                self.seat.buttons = self.seat.buttons.saturating_sub(1);
+                if self.seat.buttons == 0 {
+                    self.drop_drag();
+                }
+            }
+            return;
+        }
         if pressed {
             self.cancel_held_shortcuts();
             self.seat.buttons += 1;

@@ -218,7 +218,7 @@ impl State {
             Role::Popup => self.popup_committed(id),
             Role::Layer => self.layer_committed(id),
             Role::Decoration => self.damaged = true,
-            Role::Cursor | Role::Subsurface | Role::None => {}
+            Role::Cursor | Role::DragIcon | Role::Subsurface | Role::None => {}
         }
     }
 

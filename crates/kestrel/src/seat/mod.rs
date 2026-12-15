@@ -1,7 +1,9 @@
+mod drag;
 mod idle;
 mod keyboard;
 mod pointer;
 
+pub(crate) use drag::Drag;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
 
@@ -53,6 +55,7 @@ pub(crate) struct Seat {
     pub(crate) cursor: Cursor,
     pub(crate) data_devices: Vec<WlDataDevice>,
     pub(crate) selection: Option<WlDataSource>,
+    pub(crate) drag: Option<Drag>,
 }
 
 impl Default for Seat {
@@ -74,6 +77,7 @@ impl Default for Seat {
             cursor: Cursor::Shape(DEFAULT_SHAPE),
             data_devices: Vec::new(),
             selection: None,
+            drag: None,
         }
     }
 }
@@ -93,6 +97,10 @@ impl Seat {
 }
 
 impl State {
+    pub(crate) fn dragging(&self) -> bool {
+        self.seat.drag.as_ref().is_some_and(|drag| !drag.dropped)
+    }
+
     pub(crate) fn seat_cursor_request(&self) -> CursorRequest {
         match &self.seat.cursor {
             Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
@@ -116,6 +124,7 @@ impl State {
     }
 
     pub(crate) fn seat_forget(&mut self, id: &ObjectId) {
+        self.drag_forget(id);
         if self.seat.pointer_focus.as_ref() == Some(id) {
             self.seat.pointer_focus = None;
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
