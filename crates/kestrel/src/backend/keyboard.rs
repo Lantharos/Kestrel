@@ -101,6 +101,23 @@ impl Keyboard {
         })
     }
 
+    pub(crate) fn key_for(&self, keysym: u32) -> Option<u32> {
+        let wanted = xkb::Keysym::new(keysym);
+        let (min, max) = (
+            self.keymap.min_keycode().raw(),
+            self.keymap.max_keycode().raw(),
+        );
+        (min..=max).map(xkb::Keycode::new).find_map(|code| {
+            (0..self.keymap.num_levels_for_key(code, self.group))
+                .any(|level| {
+                    self.keymap
+                        .key_get_syms_by_level(code, self.group, level)
+                        .contains(&wanted)
+                })
+                .then(|| code.raw() - EVDEV_OFFSET)
+        })
+    }
+
     pub(crate) fn hold(&mut self, keys: &[u32], events: &mut Vec<Event>) {
         for &key in keys {
             self.state.update_key(

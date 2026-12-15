@@ -40,6 +40,7 @@ use crate::windows::Edge;
 
 pub(crate) const DEFAULT_SHAPE: u32 = 1;
 const PROGRESS_SHAPE: u32 = 5;
+pub(crate) const PEN_SHAPE: u32 = 0x100;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Cursor {
@@ -129,6 +130,7 @@ pub(crate) struct Seat {
     pub(crate) edge: Option<Edge>,
     pub(crate) repeat: (i32, i32),
     pub(crate) cursor: Cursor,
+    pub(crate) pointer_cursor: Option<Cursor>,
     pub(crate) data_devices: Vec<WlDataDevice>,
     pub(crate) selection: Option<Selection>,
     pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
@@ -161,6 +163,7 @@ impl Default for Seat {
             edge: None,
             repeat: (25, 600),
             cursor: Cursor::Shape(DEFAULT_SHAPE),
+            pointer_cursor: None,
             data_devices: Vec::new(),
             selection: None,
             primary_devices: Vec::new(),
@@ -220,7 +223,12 @@ impl State {
     }
 
     pub(crate) fn refresh_cursor(&mut self) {
-        self.set_cursor(self.seat.cursor.clone());
+        let wanted = self
+            .seat
+            .pointer_cursor
+            .clone()
+            .unwrap_or_else(|| self.seat.cursor.clone());
+        self.set_cursor(wanted);
     }
 
     fn over_app(&self) -> bool {
@@ -231,6 +239,30 @@ impl State {
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
+        match &mut self.seat.pointer_cursor {
+            Some(wanted) => *wanted = cursor,
+            None => self.show_cursor(cursor),
+        }
+    }
+
+    pub(crate) fn show_pen_cursor(&mut self, hidden: bool) {
+        if self.seat.pointer_cursor.is_none() {
+            self.seat.pointer_cursor = Some(self.seat.cursor.clone());
+        }
+        self.show_cursor(if hidden {
+            Cursor::Hidden
+        } else {
+            Cursor::Shape(PEN_SHAPE)
+        });
+    }
+
+    pub(crate) fn hide_pen_cursor(&mut self) {
+        if let Some(cursor) = self.seat.pointer_cursor.take() {
+            self.show_cursor(cursor);
+        }
+    }
+
+    fn show_cursor(&mut self, cursor: Cursor) {
         let busy = cursor == Cursor::Shape(DEFAULT_SHAPE)
             && self.activation.launches.any()
             && !self.over_app();
@@ -269,6 +301,12 @@ impl State {
         if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
         }
+        if let Some(wanted @ Cursor::Surface { surface, .. }) = &mut self.seat.pointer_cursor
+            && surface == id
+        {
+            *wanted = Cursor::Shape(DEFAULT_SHAPE);
+        }
+        self.tablet_forget(id);
     }
 }
 

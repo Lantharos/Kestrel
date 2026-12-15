@@ -3,13 +3,22 @@ use input::event::gesture::{
     GesturePinchEvent, GesturePinchEventTrait, GestureSwipeEvent,
 };
 use input::event::touch::{TouchEventPosition, TouchEventSlot, TouchEventTrait};
-use input::event::{GestureEvent as LibinputGesture, TouchEvent as LibinputTouch};
+use input::event::{EventTrait, GestureEvent as LibinputGesture, TouchEvent as LibinputTouch};
 
+use super::tablet::id_of;
 use crate::backend::{Event, Gesture, GestureEvent, TouchEvent};
 
-pub(super) fn translate_touch(event: LibinputTouch, events: &mut Vec<Event>) {
+pub(super) struct Touched {
+    pub(super) device: u64,
+    pub(super) micros: u64,
+    pub(super) event: TouchEvent,
+}
+
+pub(super) fn translate_touch(event: LibinputTouch) -> Option<Touched> {
     let slot = |event: &dyn TouchEventSlot| event.seat_slot() as i32;
-    events.push(Event::Touch(match event {
+    let device = id_of(&event.device());
+    let micros = event.time_usec();
+    let event = match event {
         LibinputTouch::Down(down) => TouchEvent::Down {
             time: down.time(),
             slot: slot(&down),
@@ -28,8 +37,13 @@ pub(super) fn translate_touch(event: LibinputTouch, events: &mut Vec<Event>) {
         },
         LibinputTouch::Cancel(_) => TouchEvent::Cancel,
         LibinputTouch::Frame(_) => TouchEvent::Frame,
-        _ => return,
-    }));
+        _ => return None,
+    };
+    Some(Touched {
+        device,
+        micros,
+        event,
+    })
 }
 
 pub(super) fn translate_gesture(event: LibinputGesture, events: &mut Vec<Event>) {

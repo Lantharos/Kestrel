@@ -10,9 +10,11 @@ use crate::Error;
 use schemas::Schemas;
 
 mod desktop;
+mod pen;
 mod schemas;
 
 pub(crate) use desktop::Desktop;
+pub(crate) use pen::{PenAction, PenButton, PenSettings, TabletSettings, tablet_id};
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";

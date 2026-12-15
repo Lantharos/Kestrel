@@ -1,7 +1,7 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
-use crate::backend::{GestureEvent, TouchEvent};
+use crate::backend::{GestureEvent, TabletEvent, TouchEvent};
 use crate::seat::Motion;
 use crate::surface::Shown;
 
@@ -114,6 +114,7 @@ pub(crate) enum Event {
         keyboard: bool,
     },
     Gesture(GestureEvent),
+    Tablet(TabletEvent),
     Keymap {
         format: u32,
         fd: OwnedFd,

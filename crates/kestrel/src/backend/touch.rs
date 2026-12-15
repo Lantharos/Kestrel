@@ -1,3 +1,4 @@
+#[derive(Clone, Copy)]
 pub(crate) enum TouchEvent {
     Down {
         time: u32,

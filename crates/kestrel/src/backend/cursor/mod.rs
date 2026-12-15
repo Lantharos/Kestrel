@@ -1,3 +1,4 @@
+mod dot;
 mod painter;
 mod surface;
 mod theme;

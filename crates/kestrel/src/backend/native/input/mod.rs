@@ -1,4 +1,6 @@
+mod palm;
 mod posture;
+mod tablet;
 mod touch;
 
 use std::cell::RefCell;
@@ -17,6 +19,8 @@ use crate::backend::Event;
 use crate::backend::Xkb;
 use crate::backend::keyboard::Keyboard;
 use crate::backend::native::session::Session;
+use crate::backend::tablet::DeviceConfig;
+use tablet::Tablets;
 use crate::seat::Motion;
 use posture::Posture;
 
@@ -45,6 +49,8 @@ pub(crate) struct Input {
     pub(crate) keyboard: Keyboard,
     touchscreens: usize,
     posture: Posture,
+    tablets: Tablets,
+    tablets: Tablets,
 }
 
 pub(crate) enum Action {
@@ -62,11 +68,25 @@ impl Input {
             keyboard: Keyboard::new(xkb, group)?,
             touchscreens: 0,
             posture: Posture::default(),
+            tablets: Tablets::new()?,
+            tablets: Tablets::new()?,
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.libinput.as_fd()
+    }
+
+    pub(crate) fn palm_fd(&self) -> BorrowedFd<'_> {
+        self.tablets.palm.fd()
+    }
+
+    pub(crate) fn palm_expired(&mut self, events: &mut Vec<Event>) {
+        self.tablets.palm.expired(events);
+    }
+
+    pub(crate) fn configure_tablets(&mut self, config: DeviceConfig) {
+        self.tablets.configure(config);
     }
 
     pub(crate) fn suspend(&mut self) {
@@ -94,15 +114,18 @@ impl Input {
                             events.push(Event::Touchscreen(true));
                         }
                     }
+                    self.tablets.added(&device, events);
                 }
                 input::Event::Device(DeviceEvent::Removed(removed)) => {
-                    self.posture.removed(&removed.device());
-                    if removed.device().has_capability(DeviceCapability::Touch) {
+                    let device = removed.device();
+                    self.posture.removed(&device);
+                    if device.has_capability(DeviceCapability::Touch) {
                         self.touchscreens -= 1;
                         if self.touchscreens == 0 {
                             events.push(Event::Touchscreen(false));
                         }
                     }
+                    self.tablets.removed(&device, events);
                 }
                 input::Event::Keyboard(KeyboardEvent::Key(key)) => {
                     if let Some(session) = self.keyboard.key(
@@ -115,7 +138,18 @@ impl Input {
                     }
                 }
                 input::Event::Pointer(pointer) => translate_pointer(pointer, events),
-                input::Event::Touch(event) => touch::translate_touch(event, events),
+                input::Event::Touch(event) => {
+                    if let Some(touched) = touch::translate_touch(event) {
+                        self.tablets.palm.touch(
+                            touched.device,
+                            touched.micros,
+                            touched.event,
+                            events,
+                        );
+                    }
+                }
+                input::Event::TabletTool(event) => self.tablets.tool_event(event, events),
+                input::Event::TabletPad(event) => tablet::pad_event(event, events),
                 input::Event::Gesture(event) => touch::translate_gesture(event, events),
                 input::Event::Switch(SwitchEvent::Toggle(toggle)) => self.posture.switched(&toggle),
                 _ => {}
