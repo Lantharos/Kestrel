@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="2">
+  <interface name="kestrel_toplevel_control_manager_v1" version="3">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -53,7 +53,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="2">
+  <interface name="kestrel_toplevel_control_v1" version="3">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -65,6 +65,8 @@
              summary="the window wants a title bar from kestrel_decoration_v1"/>
       <entry name="maximized" value="8" summary="the window fills the usable area"/>
       <entry name="always_on_top" value="16" summary="the window stays above other windows"/>
+      <entry name="urgent" value="32" since="3"
+             summary="the window wants attention: it was kept from taking the keyboard"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -110,6 +112,9 @@
     <event name="state">
       <description summary="whether the window is active or minimized">
         Sent when the object is created and whenever the state changes.
+        A window that asks to come forward or opens after the person moved
+        on to another window stays behind it and is urgent until it is
+        activated.
       </description>
       <arg name="state" type="uint" enum="state"/>
     </event>

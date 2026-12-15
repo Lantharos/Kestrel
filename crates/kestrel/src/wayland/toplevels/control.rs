@@ -10,13 +10,15 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::wayland::toplevels::Icon;
 
+const URGENT_SINCE: u32 = 3;
+
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
 
 impl Controls {
     fn send(&self, state: kestrel_toplevel_control_v1::State) {
         for control in &self.0 {
-            control.state(state);
+            send_state(control, state);
         }
     }
 
@@ -51,6 +53,7 @@ impl State {
                 kestrel_toplevel_control_v1::State::AlwaysOnTop,
                 window.always_on_top,
             );
+            flags.set(kestrel_toplevel_control_v1::State::Urgent, window.urgent);
         }
         flags
     }
@@ -111,7 +114,7 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
             );
             return;
         }
-        control.state(flags);
+        send_state(&control, flags);
         window.listing.icon.send(&control);
         window.listing.controls.0.push(control);
     }
@@ -177,4 +180,11 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             window.listing.controls.0.retain(|known| known != control);
         }
     }
+}
+
+fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_control_v1::State) {
+    if control.version() < URGENT_SINCE {
+        state.remove(kestrel_toplevel_control_v1::State::Urgent);
+    }
+    control.state(state);
 }

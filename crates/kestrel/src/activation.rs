@@ -1,0 +1,115 @@
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
+use wayland_server::backend::{ClientId, ObjectId};
+
+use crate::state::State;
+use crate::wayland::ClientState;
+
+const RECENT_INPUTS: usize = 32;
+const TOKEN_LIFETIME: Duration = Duration::from_secs(60);
+
+struct Token {
+    inputs: Option<u64>,
+    made: Instant,
+}
+
+#[derive(Default)]
+pub(crate) struct Activation {
+    pub(crate) inputs: u64,
+    recent: VecDeque<(u32, ClientId, u64)>,
+    tokens: HashMap<String, Token>,
+    next: u64,
+}
+
+impl Activation {
+    pub(crate) fn pressed(&mut self) {
+        self.inputs += 1;
+    }
+
+    pub(crate) fn delivered(&mut self, serial: u32, client: ClientId) {
+        if self.recent.len() == RECENT_INPUTS {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((serial, client, self.inputs));
+    }
+
+    pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
+        let now = Instant::now();
+        self.tokens
+            .retain(|_, token| now.duration_since(token.made) < TOKEN_LIFETIME);
+        let inputs = serial.and_then(|(serial, client)| {
+            self.recent
+                .iter()
+                .find(|(known, owner, _)| *known == serial && *owner == client)
+                .map(|(_, _, inputs)| *inputs)
+                .filter(|inputs| *inputs == self.inputs)
+        });
+        self.next += 1;
+        let name = format!("kestrel-{}-{}", std::process::id(), self.next);
+        self.tokens
+            .insert(name.clone(), Token { inputs, made: now });
+        name
+    }
+
+    fn take(&mut self, token: &str) -> Option<u64> {
+        self.tokens.remove(token)?.inputs
+    }
+}
+
+impl State {
+    pub(crate) fn activate_with_token(&mut self, token: &str, surface: &ObjectId) {
+        let launched = self.activation.take(token);
+        let root = self.windows.root_of(surface);
+        let inputs = self.activation.inputs;
+        let Some(window) = self.windows.window_mut(&root) else {
+            return;
+        };
+        if !window.mapped {
+            window.launched = launched;
+            return;
+        }
+        if window.activated {
+            return;
+        }
+        if launched == Some(inputs) {
+            self.activate_window(&root);
+        } else {
+            self.set_urgent(&root, true);
+        }
+    }
+
+    pub(crate) fn may_focus_new(&self, id: &ObjectId) -> bool {
+        let Some(window) = self.windows.window(id) else {
+            return false;
+        };
+        let nothing_focused = self.windows.focused.as_ref().is_none_or(|focused| {
+            self.windows
+                .window(focused)
+                .is_none_or(|focused| !focused.visible())
+        });
+        let owns_focus = self
+            .seat
+            .keyboard_focus
+            .as_ref()
+            .is_some_and(|focus| focus.same_client_as(id));
+        let since = window.launched.or_else(|| {
+            self.display
+                .get_client(id.clone())
+                .ok()?
+                .get_data::<ClientState>()
+                .map(|client| client.inputs)
+        });
+        nothing_focused || owns_focus || since == Some(self.activation.inputs)
+    }
+
+    pub(crate) fn set_urgent(&mut self, id: &ObjectId, urgent: bool) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        if window.urgent != urgent {
+            window.urgent = urgent;
+            self.window_state_changed(id);
+        }
+    }
+}

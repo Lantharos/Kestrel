@@ -48,6 +48,8 @@ pub(crate) struct Window {
     pub(crate) decorated: bool,
     pub(crate) always_on_top: bool,
     pub(crate) bar: Option<Bar>,
+    pub(crate) urgent: bool,
+    pub(crate) launched: Option<u64>,
 }
 
 impl Window {

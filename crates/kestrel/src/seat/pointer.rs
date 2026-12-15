@@ -158,6 +158,9 @@ impl State {
     }
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
+        if pressed {
+            self.activation.pressed();
+        }
         if self.dragging() {
             if pressed {
                 self.seat.buttons += 1;
@@ -202,6 +205,9 @@ impl State {
             } else {
                 ButtonState::Released
             };
+            if let Ok(client) = self.display.get_client(focus.clone()) {
+                self.activation.delivered(serial, client.id());
+            }
             for pointer in self.seat.pointers_for(&focus) {
                 pointer.button(serial, time, button, state);
             }

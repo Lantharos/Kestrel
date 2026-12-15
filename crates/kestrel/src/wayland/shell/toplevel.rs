@@ -67,6 +67,8 @@ impl State {
                 decorated: false,
                 always_on_top: false,
                 bar: None,
+                urgent: false,
+                launched: None,
             },
         );
     }

@@ -80,6 +80,7 @@ impl State {
 
     pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {
         if pressed {
+            self.activation.pressed();
             if self.press_shortcut(time, key) {
                 return;
             }
@@ -99,6 +100,9 @@ impl State {
         } else {
             KeyState::Released
         };
+        if let Ok(client) = self.display.get_client(focus.clone()) {
+            self.activation.delivered(serial, client.id());
+        }
         for keyboard in self.seat.keyboards_for(&focus) {
             keyboard.key(serial, time, key, state);
         }

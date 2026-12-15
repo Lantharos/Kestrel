@@ -90,7 +90,11 @@ impl State {
         self.windows.stack.push(window);
         self.list_window(id);
         self.animate(id, Kind::Open);
-        self.focus(Some(id.clone()));
+        if self.may_focus_new(id) {
+            self.focus(Some(id.clone()));
+        } else {
+            self.open_behind_focus(id);
+        }
         self.damaged = true;
     }
 

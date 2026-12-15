@@ -41,6 +41,9 @@ impl State {
             self.windows.restack();
             self.damaged = true;
         }
+        if let Some(id) = &window {
+            self.set_urgent(id, false);
+        }
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());
         if previous != window {
             for (id, activated) in [(previous, false), (window, true)] {
@@ -59,6 +62,32 @@ impl State {
             }
         }
         self.refocus();
+    }
+
+    pub(crate) fn open_behind_focus(&mut self, id: &ObjectId) {
+        let Some(index) = self
+            .windows
+            .stack
+            .iter()
+            .position(|window| window.surface == *id)
+        else {
+            return;
+        };
+        let window = self.windows.stack.remove(index);
+        let below = self
+            .windows
+            .focused
+            .as_ref()
+            .and_then(|focused| {
+                self.windows
+                    .stack
+                    .iter()
+                    .position(|window| window.surface == *focused)
+            })
+            .unwrap_or(self.windows.stack.len());
+        self.windows.stack.insert(below, window);
+        self.windows.restack();
+        self.set_urgent(id, true);
     }
 
     pub(crate) fn activate_window(&mut self, id: &ObjectId) {

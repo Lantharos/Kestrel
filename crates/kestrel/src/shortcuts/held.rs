@@ -60,6 +60,9 @@ impl State {
             return;
         };
         let serial = self.next_serial();
+        if let Some(client) = resource.client() {
+            self.activation.delivered(serial, client.id());
+        }
         resource.pressed(serial, time);
         self.shortcuts.held.pressed.push(resource);
     }

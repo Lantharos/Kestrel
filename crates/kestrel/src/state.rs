@@ -1,3 +1,4 @@
+use crate::activation::Activation;
 use crate::motion::Motions;
 use crate::render::Material;
 use crate::settings::{Layout, Scheme, Settings};
@@ -53,6 +54,7 @@ pub(crate) struct State {
     pub(crate) windows: Windows,
     pub(crate) seat: Seat,
     pub(crate) shortcuts: Shortcuts,
+    pub(crate) activation: Activation,
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) scene: Scene,
@@ -98,6 +100,7 @@ impl State {
             windows: Windows::default(),
             seat: Seat::default(),
             shortcuts: Shortcuts::new(&settings),
+            activation: Activation::default(),
             idle: Idle::new()?,
             outputs: Vec::new(),
             scene: Scene::default(),

@@ -1,3 +1,4 @@
+mod activation;
 mod core;
 pub(crate) mod glass;
 mod idle;
@@ -11,12 +12,15 @@ use wayland_server::backend::ClientData;
 
 pub(crate) use core::DmabufFeedback;
 
-pub(crate) struct ClientState;
+pub(crate) struct ClientState {
+    pub(crate) inputs: u64,
+}
 
 impl ClientData for ClientState {}
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     core::create_globals(display);
+    activation::create_globals(display);
     shell::create_globals(display);
     seat::create_globals(display);
     glass::create_globals(display);

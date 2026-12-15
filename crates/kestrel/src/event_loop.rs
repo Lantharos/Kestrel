@@ -68,9 +68,12 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 LISTENER => {
                     while let Some(stream) = listener.accept()? {
-                        handle
-                            .clone()
-                            .insert_client(stream, Arc::new(ClientState))?;
+                        handle.clone().insert_client(
+                            stream,
+                            Arc::new(ClientState {
+                                inputs: state.activation.inputs,
+                            }),
+                        )?;
                     }
                 }
                 DISPLAY => {
