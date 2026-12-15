@@ -2,7 +2,7 @@ use crate::activation::Activation;
 use crate::capture::Captures;
 use crate::motion::Motions;
 use crate::render::Material;
-use crate::settings::{Layout, Scheme, Settings};
+use crate::settings::{Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -19,7 +19,7 @@ use crate::output::{Layouts, Output};
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor};
-use crate::seat::{Idle, Seat};
+use crate::seat::{Idle, InputSources, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::wayland::DisplayManager;
@@ -81,7 +81,7 @@ pub(crate) struct State {
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
     pub(crate) refresh_follows_fullscreen: bool,
-    pub(crate) layout: Layout,
+    pub(crate) input_sources: InputSources,
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
     serial: u32,
@@ -94,6 +94,7 @@ impl State {
         renderer: Renderer,
         poller: Poller,
         settings: Settings,
+        input_sources: InputSources,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
@@ -140,7 +141,7 @@ impl State {
             running: true,
             scheme: settings.scheme(),
             refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
-            layout: settings.layout(),
+            input_sources,
             settings,
             xwayland: Xwayland::default(),
             captures: Captures::default(),
@@ -149,7 +150,7 @@ impl State {
         })
     }
 
-    pub(crate) fn settings_changed(&mut self) -> Option<&Layout> {
+    pub(crate) fn settings_changed(&mut self) {
         self.settings.drain();
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
@@ -158,12 +159,8 @@ impl State {
             self.scheme = scheme;
             self.damaged = true;
         }
-        let layout = self.settings.layout();
-        if layout == self.layout {
-            return None;
-        }
-        self.layout = layout;
-        Some(&self.layout)
+        let sources = self.settings.sources();
+        self.input_sources.reload(sources);
     }
 
     pub(crate) fn session_active(&mut self, active: bool) {

@@ -6,10 +6,22 @@ use crate::seat::Keymap;
 use crate::shortcuts::accelerator::{ALT, CONTROL, SHIFT, SUPER, lower, modifier_of_key};
 
 const EVDEV_OFFSET: u32 = 8;
+const KEY_A: u32 = 30;
 
 pub(crate) struct Symbols {
     keymap: xkb::Keymap,
     masks: [(u32, u8); 4],
+    latin: u32,
+}
+
+pub(crate) fn latin_layout(keymap: &xkb::Keymap) -> Option<u32> {
+    let code = xkb::Keycode::new(KEY_A + EVDEV_OFFSET);
+    (0..keymap.num_layouts()).find(|&layout| {
+        keymap
+            .key_get_syms_by_level(code, layout, 0)
+            .first()
+            .is_some_and(|sym| sym.raw() == xkb::keysyms::KEY_a)
+    })
 }
 
 impl Symbols {
@@ -42,6 +54,7 @@ impl Symbols {
             (mask(xkb::MOD_NAME_LOGO), SUPER),
         ];
         Some(Self {
+            latin: latin_layout(&parsed).unwrap_or(0),
             keymap: parsed,
             masks,
         })
@@ -63,7 +76,7 @@ impl Symbols {
                 .first()
                 .map_or(Keysym::new(0), |sym| lower(*sym))
         };
-        [at(group), at(0)]
+        [at(group), at(self.latin)]
     }
 
     pub(crate) fn modifier_of(&self, key: u32, group: u32) -> Option<u8> {

@@ -21,7 +21,8 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::Error;
 use crate::backend::cursor::CursorPainter;
-use crate::backend::{DisplayMode, Event, OutputInfo};
+use crate::backend::keyboard::Keyboard;
+use crate::backend::{DisplayMode, Event, OutputInfo, Xkb};
 use crate::render::{NewTarget, Presentation};
 use crate::seat::DEFAULT_SHAPE;
 use buffers::{Buffers, Dmabuf};
@@ -39,6 +40,7 @@ pub(crate) struct Host {
     preferred_formats: Vec<(u32, u64)>,
     shape: Option<u32>,
     painter: CursorPainter,
+    pub(crate) keyboard: Keyboard,
     _compositor: wl_compositor::WlCompositor,
 }
 
@@ -94,7 +96,12 @@ impl HostWindow {
 }
 
 impl Host {
-    pub(crate) fn open(size: (u32, u32), outputs: u32) -> Result<Self, Error> {
+    pub(crate) fn open(
+        size: (u32, u32),
+        outputs: u32,
+        xkb: &Xkb,
+        group: u32,
+    ) -> Result<Self, Error> {
         let connection = Connection::connect_to_env()?;
         let (globals, mut queue) = registry_queue_init::<HostState>(&connection)?;
         let qh = queue.handle();
@@ -137,8 +144,11 @@ impl Host {
             preferred_formats: formats.preferred,
             shape: Some(DEFAULT_SHAPE),
             painter: CursorPainter::new(),
+            keyboard: Keyboard::new(xkb, group)?,
             _compositor: shared.compositor,
         };
+        let keymap = host.keyboard.keymap_event()?;
+        host.state.events.push(keymap);
         for output in 0..host.windows.len() as u32 {
             let info = host.output_info(output);
             host.state.events.push(Event::OutputAdded(info));
@@ -211,12 +221,28 @@ impl Host {
                 self.state.events.push(Event::OutputChanged(info));
             }
         }
-        let events = std::mem::take(&mut self.state.events);
-        for event in &events {
-            if let Event::Frame { output, .. } = event
-                && let Some(window) = self.windows.get_mut(*output as usize)
-            {
-                window.frame_pending = false;
+        let mut events = Vec::new();
+        for event in std::mem::take(&mut self.state.events) {
+            match event {
+                Event::Frame { output, .. } => {
+                    if let Some(window) = self.windows.get_mut(output as usize) {
+                        window.frame_pending = false;
+                    }
+                    events.push(event);
+                }
+                Event::KeyboardEnter { keys } => {
+                    self.keyboard.release_all(&mut events);
+                    self.keyboard.hold(&keys, &mut events);
+                    events.push(Event::KeyboardEnter { keys });
+                }
+                Event::KeyboardLeave => {
+                    events.push(event);
+                    self.keyboard.release_all(&mut events);
+                }
+                Event::Key { time, key, pressed } => {
+                    self.keyboard.key(time, key, pressed, &mut events);
+                }
+                event => events.push(event),
             }
         }
         Ok(events)

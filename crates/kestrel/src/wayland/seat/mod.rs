@@ -3,6 +3,7 @@ mod data_device;
 mod gestures;
 mod primary;
 mod selection;
+mod sources;
 
 pub(crate) use data_device::{OfferData, SourceData};
 
@@ -22,6 +23,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, wl_data_device_manager::WlDataDeviceManager, ()>(3, ());
     gestures::create_global(display);
     primary::create_global(display);
+    sources::create_global(display);
 }
 
 impl GlobalDispatch<wl_seat::WlSeat, ()> for State {

@@ -1,17 +1,18 @@
 mod cursor;
 mod event;
 pub(crate) mod host;
+mod keyboard;
 mod native;
 mod touch;
 
 pub(crate) use event::{DisplayMode, DisplayRequest, Event, OutputInfo};
+pub(crate) use keyboard::Xkb;
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
 use crate::poller::{BACKEND, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
-use crate::settings::Layout;
 use crate::state::State;
 use host::Host;
 use native::Native;
@@ -37,16 +38,21 @@ fn nested_outputs() -> u32 {
 }
 
 impl Backend {
-    pub(crate) fn open(choice: Choice, layout: &Layout) -> Result<Self, Error> {
+    pub(crate) fn open(choice: Choice, xkb: &Xkb, group: u32) -> Result<Self, Error> {
         let nested = match choice {
             Choice::Nested => true,
             Choice::Native => false,
             Choice::Automatic => std::env::var_os("WAYLAND_DISPLAY").is_some(),
         };
         Ok(if nested {
-            Self::Host(Box::new(Host::open(INITIAL_SIZE, nested_outputs())?))
+            Self::Host(Box::new(Host::open(
+                INITIAL_SIZE,
+                nested_outputs(),
+                xkb,
+                group,
+            )?))
         } else {
-            Self::Native(Box::new(Native::open(layout)?))
+            Self::Native(Box::new(Native::open(xkb, group)?))
         })
     }
 
@@ -96,10 +102,22 @@ impl Backend {
         }
     }
 
-    pub(crate) fn set_layout(&mut self, layout: &Layout) -> Result<Vec<Event>, Error> {
+    pub(crate) fn set_keymap(&mut self, xkb: &Xkb, group: u32) -> Result<Vec<Event>, Error> {
+        let mut events = Vec::new();
+        self.keyboard().set_keymap(xkb, group, &mut events)?;
+        Ok(events)
+    }
+
+    pub(crate) fn lock_group(&mut self, group: u32) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().lock_group(group, &mut events);
+        events
+    }
+
+    fn keyboard(&mut self) -> &mut keyboard::Keyboard {
         match self {
-            Self::Host(_) => Ok(Vec::new()),
-            Self::Native(native) => native.set_layout(layout),
+            Self::Host(host) => &mut host.keyboard,
+            Self::Native(native) => &mut native.input.keyboard,
         }
     }
 

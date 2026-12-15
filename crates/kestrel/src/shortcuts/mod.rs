@@ -5,7 +5,7 @@ mod keymap;
 
 pub(crate) use accelerator::{Accelerator, Trigger};
 pub(crate) use actions::Action;
-pub(crate) use keymap::Symbols;
+pub(crate) use keymap::{Symbols, latin_layout};
 
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_prompter_v1::KestrelShortcutInhibitPrompterV1;
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_request_v1::KestrelShortcutInhibitRequestV1;

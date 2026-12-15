@@ -14,6 +14,7 @@ use libseat::SeatEvent;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
+use crate::backend::Xkb;
 use crate::backend::cursor::CursorPainter;
 use crate::backend::{DisplayMode, Event};
 use crate::output::{map_point, oriented};
@@ -21,7 +22,6 @@ use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
 use crate::seat::DEFAULT_SHAPE;
-use crate::settings::Layout;
 use crate::state::{CursorRequest, State};
 use drm::Drm;
 use input::{Action, Input};
@@ -37,7 +37,7 @@ const MASTER: u64 = BACKEND.start + 4;
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
     drm: Drm,
-    input: Input,
+    pub(crate) input: Input,
     master: MasterWait,
     hotplug: udev::MonitorSocket,
     painter: CursorPainter,
@@ -47,13 +47,13 @@ pub(crate) struct Native {
 }
 
 impl Native {
-    pub(crate) fn open(layout: &Layout) -> Result<Self, Error> {
+    pub(crate) fn open(xkb: &Xkb, group: u32) -> Result<Self, Error> {
         let session = Session::open()?;
         let path = primary_card()?;
         let fd = session.borrow_mut().open_device(&path)?;
         let drm = Drm::new(fd, &path)?;
-        let input = Input::new(session.clone(), layout)?;
-        let pending = vec![input.keymap_event()?];
+        let input = Input::new(session.clone(), xkb, group)?;
+        let pending = vec![input.keyboard.keymap_event()?];
         let hotplug = udev::MonitorBuilder::new()?
             .match_subsystem("drm")?
             .listen()?;
@@ -76,12 +76,6 @@ impl Native {
         native.dispatch_session(&mut queued)?;
         native.pending = queued;
         Ok(native)
-    }
-
-    pub(crate) fn set_layout(&mut self, layout: &Layout) -> Result<Vec<Event>, Error> {
-        let mut events = Vec::new();
-        self.input.set_layout(layout, &mut events)?;
-        Ok(events)
     }
 
     pub(crate) fn main_device(&self) -> Result<u64, Error> {

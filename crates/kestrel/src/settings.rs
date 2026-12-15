@@ -10,7 +10,11 @@ use crate::Error;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
+const RECENT_SOURCES: &str = "/org/gnome/desktop/input-sources/mru-sources";
 const XKB_OPTIONS: &str = "/org/gnome/desktop/input-sources/xkb-options";
+const XKB_MODEL: &str = "/org/gnome/desktop/input-sources/xkb-model";
+const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
+const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,10 +34,12 @@ impl Scheme {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Layout {
-    pub(crate) layout: String,
-    pub(crate) variant: String,
+pub(crate) struct Sources {
+    pub(crate) layouts: Vec<String>,
+    pub(crate) recent: Vec<String>,
     pub(crate) options: String,
+    pub(crate) model: String,
+    pub(crate) per_window: bool,
 }
 
 pub(crate) struct Settings {
@@ -89,27 +95,38 @@ impl Settings {
             .collect()
     }
 
-    pub(crate) fn layout(&self) -> Layout {
+    pub(crate) fn sources(&self) -> Sources {
+        let fallback = || Sources {
+            layouts: vec![DEFAULT_LAYOUT.into()],
+            ..Sources::default()
+        };
         let Ok(file) = File::from_file(&self.database) else {
-            return Layout::default();
+            return fallback();
         };
         let Ok(table) = file.hash_table() else {
-            return Layout::default();
+            return fallback();
         };
-        let source = table
-            .get::<Vec<(String, String)>>(INPUT_SOURCES)
-            .unwrap_or_default()
-            .into_iter()
-            .find_map(|(kind, source)| (kind == "xkb").then_some(source))
-            .unwrap_or_default();
-        let (layout, variant) = source.split_once('+').unwrap_or((&source, ""));
-        Layout {
-            layout: layout.to_owned(),
-            variant: variant.to_owned(),
+        let layouts = |key| -> Vec<String> {
+            table
+                .get::<Vec<(String, String)>>(key)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|(kind, source)| (kind == "xkb").then_some(source))
+                .collect()
+        };
+        let mut chosen = layouts(INPUT_SOURCES);
+        if chosen.is_empty() {
+            chosen.push(DEFAULT_LAYOUT.into());
+        }
+        Sources {
+            layouts: chosen,
+            recent: layouts(RECENT_SOURCES),
             options: table
                 .get::<Vec<String>>(XKB_OPTIONS)
                 .unwrap_or_default()
                 .join(","),
+            model: table.get::<String>(XKB_MODEL).unwrap_or_default(),
+            per_window: table.get::<bool>(PER_WINDOW).unwrap_or(false),
         }
     }
 }

@@ -53,8 +53,8 @@
         Binds the accelerator, written as GTK writes them: modifiers named in
         angle brackets, such as Super, Control, Alt or Shift, followed by the
         name of a key symbol, such as n or Delete. The key matches
-        in the first keyboard layout as well as the active one, so shortcuts
-        keep working in layouts without Latin letters.
+        in the active keyboard layout as well as a layout with Latin letters,
+        so shortcuts keep working in layouts without them.
 
         An accelerator of modifiers alone, such as Super or Super with Alt,
         or naming a modifier key, such as Super_L, is held rather than typed: it is pressed once exactly its

@@ -127,4 +127,5 @@ pub(crate) enum Event {
         rate: i32,
         delay: i32,
     },
+    NextInputSource,
 }

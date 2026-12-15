@@ -131,11 +131,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for HostState {
         _: &QueueHandle<Self>,
     ) {
         let event = match event {
-            wl_keyboard::Event::Keymap { format, fd, size } => HostEvent::Keymap {
-                format: raw(format),
-                fd,
-                size,
-            },
             wl_keyboard::Event::Enter { keys, .. } => HostEvent::KeyboardEnter {
                 keys: keys
                     .as_chunks::<4>()
@@ -154,18 +149,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for HostState {
                 time,
                 key,
                 pressed: pressed == WEnum::Value(wl_keyboard::KeyState::Pressed),
-            },
-            wl_keyboard::Event::Modifiers {
-                mods_depressed,
-                mods_latched,
-                mods_locked,
-                group,
-                ..
-            } => HostEvent::Modifiers {
-                depressed: mods_depressed,
-                latched: mods_latched,
-                locked: mods_locked,
-                group,
             },
             wl_keyboard::Event::RepeatInfo { rate, delay } => HostEvent::RepeatInfo { rate, delay },
             _ => return,

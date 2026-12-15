@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_input_sources_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="kestrel_input_sources_v1" version="1">
+    <description summary="the keyboard layouts people switch between">
+      The compositor keeps the keyboard layouts chosen in the settings and
+      the one that is active. A shell binds this to show which layout is
+      active and to switch to another one.
+
+      When the layouts change, and right after binding, the compositor
+      sends a source event for each layout in order, then current and done.
+      When only the active layout changes, it sends current and done.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the object"/>
+    </request>
+
+    <request name="activate">
+      <description summary="switch to a layout">
+        Makes the layout at this index active. An index past the last
+        layout is ignored.
+      </description>
+      <arg name="index" type="uint"/>
+    </request>
+
+    <event name="source">
+      <description summary="a layout">
+        The layout as the settings name it: an xkb layout, or a layout and
+        its variant joined by a plus sign, such as de+nodeadkeys. The first
+        source event after a done starts the list again.
+      </description>
+      <arg name="layout" type="string"/>
+    </event>
+
+    <event name="current">
+      <description summary="the active layout">
+        The index of the active layout in the list.
+      </description>
+      <arg name="index" type="uint"/>
+    </event>
+
+    <event name="done">
+      <description summary="the list and the active layout are complete"/>
+    </event>
+  </interface>
+</protocol>

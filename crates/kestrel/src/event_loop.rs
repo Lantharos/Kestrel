@@ -8,7 +8,7 @@ use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS, XWAYLAND};
 use crate::render::Renderer;
-use crate::seat::{AxisEvent, Keymap};
+use crate::seat::{AxisEvent, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::wayland::{self, ClientState};
@@ -16,7 +16,9 @@ use crate::xwayland::Xwayland;
 
 pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     let settings = Settings::new()?;
-    let mut backend = Backend::open(choice, &settings.layout())?;
+    let input_sources = InputSources::new(settings.sources());
+    let (xkb, group) = input_sources.initial();
+    let mut backend = Backend::open(choice, &xkb, group)?;
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
@@ -31,7 +33,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
-    let mut state = State::new(handle.clone(), renderer, poller, settings)?;
+    let mut state = State::new(handle.clone(), renderer, poller, settings, input_sources)?;
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
@@ -57,6 +59,15 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         for request in std::mem::take(&mut state.display_requests) {
             let events = backend.apply(request)?;
             handle_events(&mut state, events)?;
+        }
+        while !state.input_sources.requests.is_empty() {
+            for request in std::mem::take(&mut state.input_sources.requests) {
+                let events = match request {
+                    KeyboardRequest::Keymap(xkb, group) => backend.set_keymap(&xkb, group)?,
+                    KeyboardRequest::Group(group) => backend.lock_group(group),
+                };
+                handle_events(&mut state, events)?;
+            }
         }
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
@@ -102,12 +113,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
                 }
-                SETTINGS => {
-                    if let Some(layout) = state.settings_changed() {
-                        let events = backend.set_layout(layout)?;
-                        handle_events(&mut state, events)?;
-                    }
-                }
+                SETTINGS => state.settings_changed(),
                 IDLE => state.idle_timer_fired(),
                 token => {
                     if !state.unblock(token) && !state.x11_transfer(token) {
@@ -213,6 +219,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 group,
             } => state.modifiers_changed([depressed, latched, locked, group]),
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
+            Event::NextInputSource => state.next_input_source(),
         }
     }
     Ok(())

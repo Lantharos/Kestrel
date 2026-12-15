@@ -27,7 +27,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`, or into the picture when a display has no cursor plane
 - Touchscreens touch the window under the finger, on the built-in display when there is one
 - When the GPU resets, Kestrel starts over on a new device and every window stays where it was
-- Keys follow the first keyboard layout and the layout options picked in Settings, and change as soon as they do
+- Keys follow every keyboard layout, the model and the layout options picked in Settings, and change as soon as they do. A shell switches between the layouts through `kestrel_input_sources_v1`; layout toggles in the layout options and, when Settings asks for it, each window remembering its own layout work without one. Nested, Kestrel reads the keys itself so layouts switch there too
 - Ctrl+Alt+F1 to F12 switch consoles, and Kestrel gives up and takes back its devices as the console changes
 - A display with variable refresh follows a fullscreen game: a window that says it shows a game through `wp_content_type_v1`, or one Kestrel knows as a game because Steam, Lutris or Heroic started it or its desktop entry lists it under games, unless it says it shows a photo or video. With variable refresh set to follow every fullscreen window in Settings, it does. Turning variable refresh off for a display through `wlr-output-management` keeps it at a fixed rate
 

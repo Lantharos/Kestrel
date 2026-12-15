@@ -33,6 +33,7 @@ impl State {
         }
         let focused = target.is_some();
         self.seat.keyboard_focus = target;
+        self.input_source_focus_moved();
         if focused {
             self.announce_selection();
         }
@@ -144,7 +145,8 @@ impl State {
 
     pub(crate) fn keyboard_left(&mut self) {
         self.seat.pressed.clear();
-        self.modifiers_changed([0; 4]);
+        let [_, _, locked, group] = self.seat.modifiers;
+        self.modifiers_changed([0, 0, locked, group]);
     }
 }
 
