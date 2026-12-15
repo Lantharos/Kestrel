@@ -19,7 +19,7 @@ use crate::state::State;
 use host::Host;
 use native::Native;
 
-const INITIAL_SIZE: (u32, u32) = (1280, 800);
+const INITIAL_SIZE: (u32, u32) = (1440, 900);
 
 pub(crate) enum Choice {
     Automatic,
