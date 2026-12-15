@@ -71,8 +71,19 @@ impl State {
     }
 
     fn input_method_top(&self, left: i32, right: i32) -> Option<i32> {
-        let method = self.text.method.as_ref()?.resource.client()?;
-        let process = method.get_credentials(&self.display).ok()?.pid;
+        let processes: Vec<i32> = self
+            .text
+            .methods
+            .iter()
+            .filter_map(|method| {
+                method
+                    .resource
+                    .client()?
+                    .get_credentials(&self.display)
+                    .ok()
+            })
+            .map(|credentials| credentials.pid)
+            .collect();
         self.windows
             .layers
             .iter()
@@ -82,7 +93,7 @@ impl State {
                     .resource
                     .client()
                     .and_then(|owner| owner.get_credentials(&self.display).ok())
-                    .is_some_and(|owner| owner.pid == process)
+                    .is_some_and(|owner| processes.contains(&owner.pid))
             })
             .map(|layer| layer.rect.y0)
             .min()

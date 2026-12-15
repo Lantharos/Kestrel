@@ -20,7 +20,6 @@ pub(crate) struct Method {
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
     pending: Pending,
-    dones: u32,
 }
 
 impl GlobalDispatch<ZwpInputMethodManagerV2, ()> for State {
@@ -48,18 +47,13 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
     ) {
         if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, .. } = request {
             let resource = data_init.init(input_method, ());
-            if state.text.method.is_some() {
-                resource.unavailable();
-                return;
-            }
-            state.text.method = Some(Method {
+            state.text.methods.push(Method {
                 resource,
                 grab: None,
                 pending: Pending::default(),
-                dones: 0,
             });
             if state.active_text_input().is_some() {
-                state.activate_method();
+                state.activate_methods();
             }
         }
     }
@@ -81,9 +75,9 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         }
         let Some(method) = state
             .text
-            .method
-            .as_mut()
-            .filter(|method| &method.resource == resource)
+            .methods
+            .iter_mut()
+            .find(|method| &method.resource == resource)
         else {
             return;
         };
@@ -100,15 +94,13 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                 before_length,
                 after_length,
             } => method.pending.delete = Some((before_length, after_length)),
-            zwp_input_method_v2::Request::Commit { serial } => {
+            zwp_input_method_v2::Request::Commit { .. } => {
                 let pending = std::mem::take(&mut method.pending);
-                if serial == method.dones {
-                    state.send_to_field(pending.preedit, pending.delete, pending.commit);
-                }
+                state.send_to_field(pending.preedit, pending.delete, pending.commit);
             }
             zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
                 let grab = data_init.init(keyboard, ());
-                state.start_keyboard_grab(grab);
+                state.start_keyboard_grab(resource, grab);
             }
             zwp_input_method_v2::Request::Destroy => state.forget_method(resource),
             _ => {}
@@ -126,54 +118,44 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
 }
 
 impl State {
-    pub(crate) fn activate_method(&mut self) {
-        let Some(method) = &self.text.method else {
-            return;
-        };
-        method.resource.activate();
-        self.update_method();
+    pub(crate) fn activate_methods(&mut self) {
+        for method in &self.text.methods {
+            method.resource.activate();
+        }
+        self.update_methods();
     }
 
-    pub(crate) fn update_method(&mut self) {
+    pub(crate) fn update_methods(&mut self) {
         let Some(field) = self.active_text_input().map(|input| input.current.clone()) else {
             return;
         };
-        let Some(method) = &mut self.text.method else {
-            return;
-        };
-        if let Some((text, cursor, anchor)) = field.surrounding {
-            method
-                .resource
-                .surrounding_text(text, cursor as u32, anchor as u32);
-        }
-        method
-            .resource
-            .text_change_cause(field.cause.unwrap_or(ChangeCause::InputMethod));
         let (hint, purpose) = field
             .content
             .unwrap_or((ContentHint::None, ContentPurpose::Normal));
-        method.resource.content_type(hint, purpose);
-        method.resource.done();
-        method.dones = method.dones.wrapping_add(1);
+        for method in &self.text.methods {
+            if let Some((text, cursor, anchor)) = &field.surrounding {
+                method
+                    .resource
+                    .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);
+            }
+            method
+                .resource
+                .text_change_cause(field.cause.unwrap_or(ChangeCause::InputMethod));
+            method.resource.content_type(hint, purpose);
+            method.resource.done();
+        }
     }
 
-    pub(crate) fn deactivate_method(&mut self) {
-        let Some(method) = &mut self.text.method else {
-            return;
-        };
-        method.resource.deactivate();
-        method.resource.done();
-        method.dones = method.dones.wrapping_add(1);
+    pub(crate) fn deactivate_methods(&mut self) {
+        for method in &self.text.methods {
+            method.resource.deactivate();
+            method.resource.done();
+        }
     }
 
     fn forget_method(&mut self, resource: &ZwpInputMethodV2) {
-        if self
-            .text
-            .method
-            .as_ref()
-            .is_some_and(|method| &method.resource == resource)
-        {
-            self.text.method = None;
-        }
+        self.text
+            .methods
+            .retain(|method| &method.resource != resource);
     }
 }

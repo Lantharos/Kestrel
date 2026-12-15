@@ -170,9 +170,9 @@ impl State {
             .active_text_input()
             .is_some_and(|active| active.resource.id() == input);
         match (was_enabled, enabled) {
-            (false, true) if active => self.activate_method(),
-            (true, false) => self.deactivate_method(),
-            (true, true) if active => self.update_method(),
+            (false, true) if active => self.activate_methods(),
+            (true, false) => self.deactivate_methods(),
+            (true, true) if active => self.update_methods(),
             _ => {}
         }
     }
@@ -183,7 +183,7 @@ impl State {
             .is_some_and(|active| &active.resource == resource);
         self.text.inputs.retain(|input| &input.resource != resource);
         if active {
-            self.deactivate_method();
+            self.deactivate_methods();
         }
         self.lift_for_text();
     }
@@ -207,7 +207,7 @@ impl State {
             }
         }
         if was_active {
-            self.deactivate_method();
+            self.deactivate_methods();
         }
         self.lift_for_text();
     }

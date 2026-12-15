@@ -23,7 +23,7 @@ pub(crate) use virtual_keyboard::VirtualKeyboard;
 #[derive(Default)]
 pub(crate) struct Text {
     pub(crate) inputs: Vec<TextInput>,
-    pub(crate) method: Option<Method>,
+    pub(crate) methods: Vec<Method>,
     pub(crate) popups: Vec<InputPopup>,
     pub(crate) virtual_keyboards: Vec<VirtualKeyboard>,
     pub(crate) borrowed_keymap: Option<wayland_server::backend::ObjectId>,
