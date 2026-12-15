@@ -332,7 +332,7 @@ impl Head {
             Some(shown) => self.shown.replace(shown),
             None => None,
         };
-        if self.cursor_dirty {
+        if self.cursor_dirty && self.cursor.is_some() {
             self.commit_cursor(card)?;
         }
         Ok((released, content))
