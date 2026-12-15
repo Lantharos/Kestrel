@@ -91,15 +91,24 @@ impl State {
 
     fn build_scene(&self) -> Vec<Element> {
         let mut elements = Vec::with_capacity(self.scene.elements.len());
+        if !self.lock.locked || self.lock.revealed {
+            self.push_session(&mut elements);
+        }
         if self.lock.locked {
+            for element in &mut elements {
+                element.input = false;
+            }
             for surface in self.lock.shown() {
                 if let Some(origin) = self.lock_surface_origin(surface) {
                     self.push_tree(&surface.surface, origin, &mut elements, true);
                 }
             }
-            self.push_cursor(&mut elements);
-            return elements;
         }
+        self.push_cursor(&mut elements);
+        elements
+    }
+
+    fn push_session(&self, elements: &mut Vec<Element>) {
         let layers = |level: u32| {
             self.windows
                 .layers
@@ -108,30 +117,30 @@ impl State {
                 .map(|layer| layer.surface.clone())
         };
         for root in layers(LAYER_BACKGROUND) {
-            self.push_root(&root, &mut elements);
+            self.push_root(&root, elements);
         }
-        for element in &mut elements {
+        for element in elements.iter_mut() {
             element.background = true;
         }
         for root in layers(LAYER_BOTTOM) {
-            self.push_root(&root, &mut elements);
+            self.push_root(&root, elements);
         }
         if self.fullscreen_in_front() {
             for root in layers(LAYER_TOP) {
-                self.push_root(&root, &mut elements);
+                self.push_root(&root, elements);
             }
-            self.push_windows(&mut elements);
+            self.push_windows(elements);
         } else {
-            self.push_windows(&mut elements);
+            self.push_windows(elements);
             for root in layers(LAYER_TOP) {
-                self.push_root(&root, &mut elements);
+                self.push_root(&root, elements);
             }
         }
         for unmanaged in &self.windows.unmanaged {
             self.push_tree(&unmanaged.surface, unmanaged.position, &mut elements, true);
         }
         for root in layers(LAYER_OVERLAY) {
-            self.push_root(&root, &mut elements);
+            self.push_root(&root, elements);
         }
         if let Some(icon) = self.seat.drag.as_ref().and_then(|drag| drag.icon.as_ref())
             && let Some(surface) = self.surfaces.get(icon)
@@ -140,10 +149,8 @@ impl State {
                 self.seat.position.0.floor() as i32 + surface.offset.0,
                 self.seat.position.1.floor() as i32 + surface.offset.1,
             );
-            self.push_tree(icon, origin, &mut elements, false);
+            self.push_tree(icon, origin, elements, false);
         }
-        self.push_cursor(&mut elements);
-        elements
     }
 
     fn push_cursor(&self, elements: &mut Vec<Element>) {

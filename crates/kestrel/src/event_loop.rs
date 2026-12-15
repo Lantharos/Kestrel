@@ -159,13 +159,15 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             }
             Event::SessionActive(active) => state.session_active(active),
             Event::Close => state.running = false,
-            Event::PointerEnter { x, y } => {
+            Event::PointerEnter { output, x, y } => {
                 state.cursor_requests.push(state.seat_cursor_request());
                 let time = state.now();
-                state.pointer_moved(time, (x, y));
+                state.pointer_moved_on(output, time, (x, y));
             }
             Event::PointerLeave => state.pointer_left(),
-            Event::PointerMotion { time, x, y } => state.pointer_moved(time, (x, y)),
+            Event::PointerMotion { output, time, x, y } => {
+                state.pointer_moved_on(output, time, (x, y))
+            }
             Event::PointerRelative { time, dx, dy } => state.pointer_relative(time, (dx, dy)),
             Event::PointerAbsolute { time, x, y } => state.pointer_absolute(time, (x, y)),
             Event::PointerButton {

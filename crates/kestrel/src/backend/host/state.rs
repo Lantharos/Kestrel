@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use wayland_client::backend::ObjectId;
+
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::{
     wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_surface,
@@ -19,14 +21,32 @@ use crate::backend::host::feedback::{DmabufFormats, FeedbackBuilder};
 use crate::surface::Shown;
 
 pub(crate) const SCALE_DENOMINATOR: u32 = 120;
-pub(crate) const OUTPUT: u32 = 0;
 
-pub(crate) struct HostState {
+pub(crate) struct Sizing {
+    pub(crate) surface: ObjectId,
     pub(crate) configured: bool,
     pub(crate) reconfigured: bool,
     pub(crate) size: (u32, u32),
     pending_size: (u32, u32),
     pub(crate) scale: u32,
+}
+
+impl Sizing {
+    pub(crate) fn new(surface: ObjectId, size: (u32, u32)) -> Self {
+        Self {
+            surface,
+            configured: false,
+            reconfigured: false,
+            size,
+            pending_size: size,
+            scale: SCALE_DENOMINATOR,
+        }
+    }
+}
+
+pub(crate) struct HostState {
+    pub(crate) sizings: Vec<Sizing>,
+    pub(crate) pointer_output: u32,
     pub(crate) events: Vec<HostEvent>,
     pub(crate) pointer: Option<wl_pointer::WlPointer>,
     pub(crate) keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -38,16 +58,10 @@ pub(crate) struct HostState {
 }
 
 impl HostState {
-    pub(crate) fn new(
-        size: (u32, u32),
-        cursor_shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
-    ) -> Self {
+    pub(crate) fn new(cursor_shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1) -> Self {
         Self {
-            configured: false,
-            reconfigured: false,
-            size,
-            pending_size: size,
-            scale: SCALE_DENOMINATOR,
+            sizings: Vec::new(),
+            pointer_output: 0,
             events: Vec::new(),
             pointer: None,
             keyboard: None,
@@ -87,38 +101,39 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for HostState {
     }
 }
 
-impl Dispatch<xdg_surface::XdgSurface, ()> for HostState {
+impl Dispatch<xdg_surface::XdgSurface, u32> for HostState {
     fn event(
         state: &mut Self,
         surface: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
-        _: &(),
+        &output: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             surface.ack_configure(serial);
-            if !state.configured || state.size != state.pending_size {
-                state.size = state.pending_size;
-                state.reconfigured = true;
+            let sizing = &mut state.sizings[output as usize];
+            if !sizing.configured || sizing.size != sizing.pending_size {
+                sizing.size = sizing.pending_size;
+                sizing.reconfigured = true;
             }
-            state.configured = true;
+            sizing.configured = true;
         }
     }
 }
 
-impl Dispatch<xdg_toplevel::XdgToplevel, ()> for HostState {
+impl Dispatch<xdg_toplevel::XdgToplevel, u32> for HostState {
     fn event(
         state: &mut Self,
         _: &xdg_toplevel::XdgToplevel,
         event: xdg_toplevel::Event,
-        _: &(),
+        &output: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
-                state.pending_size = (width as u32, height as u32);
+                state.sizings[output as usize].pending_size = (width as u32, height as u32);
             }
             xdg_toplevel::Event::Close => state.events.push(HostEvent::Close),
             _ => {}
@@ -126,36 +141,37 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for HostState {
     }
 }
 
-impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, ()> for HostState {
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, u32> for HostState {
     fn event(
         state: &mut Self,
         _: &wp_fractional_scale_v1::WpFractionalScaleV1,
         event: wp_fractional_scale_v1::Event,
-        _: &(),
+        &output: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let sizing = &mut state.sizings[output as usize];
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
-            && state.scale != scale
+            && sizing.scale != scale
         {
-            state.scale = scale;
-            state.reconfigured = true;
+            sizing.scale = scale;
+            sizing.reconfigured = true;
         }
     }
 }
 
-impl Dispatch<wl_callback::WlCallback, ()> for HostState {
+impl Dispatch<wl_callback::WlCallback, u32> for HostState {
     fn event(
         state: &mut Self,
         _: &wl_callback::WlCallback,
         event: wl_callback::Event,
-        _: &(),
+        &output: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let wl_callback::Event::Done { callback_data } = event {
             state.events.push(HostEvent::Frame {
-                output: OUTPUT,
+                output,
                 time: Duration::from_millis(callback_data.into()),
                 released: None,
                 shown: Some(Shown {

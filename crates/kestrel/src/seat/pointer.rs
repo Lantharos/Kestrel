@@ -52,6 +52,15 @@ impl State {
         self.pointer_moved(time, position);
     }
 
+    pub(crate) fn pointer_moved_on(&mut self, output: u32, time: u32, (x, y): (f64, f64)) {
+        let origin = self
+            .outputs
+            .iter()
+            .find(|shown| shown.key() == output)
+            .map_or((0, 0), |shown| shown.origin);
+        self.pointer_moved(time, (x + f64::from(origin.0), y + f64::from(origin.1)));
+    }
+
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
         self.seat.position = position;
         self.seat.moved_at = time;

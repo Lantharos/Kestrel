@@ -8,7 +8,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_compositor, wl_seat, wl_surface};
-use wayland_client::{Connection, EventQueue};
+use wayland_client::{Connection, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1::Shape, wp_cursor_shape_manager_v1,
 };
@@ -24,7 +24,7 @@ use crate::Error;
 use crate::backend::{DisplayMode, Event, OutputInfo};
 use crate::render::{NewTarget, Presentation};
 use buffers::{Buffers, Dmabuf};
-use state::{HostState, OUTPUT, SCALE_DENOMINATOR};
+use state::{HostState, SCALE_DENOMINATOR, Sizing};
 
 const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const REFRESH_MILLIHERTZ: u32 = 60_000;
@@ -33,95 +33,134 @@ pub(crate) struct Host {
     connection: Connection,
     queue: EventQueue<HostState>,
     state: HostState,
+    windows: Vec<HostWindow>,
+    main_device: u64,
+    preferred_formats: Vec<(u32, u64)>,
+    _compositor: wl_compositor::WlCompositor,
+}
+
+struct HostWindow {
     surface: wl_surface::WlSurface,
     viewport: wp_viewport::WpViewport,
     buffers: Buffers,
-    main_device: u64,
-    preferred_formats: Vec<(u32, u64)>,
     frame_pending: bool,
-    _compositor: wl_compositor::WlCompositor,
     _fractional_scale: wp_fractional_scale_v1::WpFractionalScaleV1,
     _toplevel: xdg_toplevel::XdgToplevel,
     _xdg_surface: xdg_surface::XdgSurface,
 }
 
+struct HostGlobals {
+    compositor: wl_compositor::WlCompositor,
+    wm_base: xdg_wm_base::XdgWmBase,
+    viewporter: wp_viewporter::WpViewporter,
+    scales: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    dmabuf: zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+    syncobj: wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+}
+
+impl HostWindow {
+    fn open(globals: &HostGlobals, output: u32, qh: &QueueHandle<HostState>) -> Self {
+        let surface = globals.compositor.create_surface(qh, ());
+        let viewport = globals.viewporter.get_viewport(&surface, qh, ());
+        let fractional_scale = globals.scales.get_fractional_scale(&surface, qh, output);
+        globals.dmabuf.get_surface_feedback(&surface, qh, ());
+        let surface_sync = globals.syncobj.get_surface(&surface, qh, ());
+        let xdg_surface = globals.wm_base.get_xdg_surface(&surface, qh, output);
+        let toplevel = xdg_surface.get_toplevel(qh, output);
+        toplevel.set_title(if output == 0 {
+            "Kestrel".into()
+        } else {
+            format!("Kestrel {}", output + 1)
+        });
+        toplevel.set_app_id("com.lantharos.Kestrel".into());
+        surface.commit();
+        Self {
+            surface,
+            viewport,
+            buffers: Buffers::new(
+                globals.dmabuf.clone(),
+                globals.syncobj.clone(),
+                surface_sync,
+            ),
+            frame_pending: false,
+            _fractional_scale: fractional_scale,
+            _toplevel: toplevel,
+            _xdg_surface: xdg_surface,
+        }
+    }
+}
+
 impl Host {
-    pub(crate) fn open(size: (u32, u32)) -> Result<Self, Error> {
+    pub(crate) fn open(size: (u32, u32), outputs: u32) -> Result<Self, Error> {
         let connection = Connection::connect_to_env()?;
         let (globals, mut queue) = registry_queue_init::<HostState>(&connection)?;
         let qh = queue.handle();
 
-        let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 4..=6, ())?;
-        let wm_base: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=6, ())?;
-        let viewporter: wp_viewporter::WpViewporter = globals.bind(&qh, 1..=1, ())?;
-        let scales: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1 =
-            globals.bind(&qh, 1..=1, ())?;
         let cursor_shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1 =
             globals.bind(&qh, 1..=1, ())?;
         let _seat: wl_seat::WlSeat = globals.bind(&qh, 5..=9, ())?;
-        let dmabuf: zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1 = globals.bind(&qh, 4..=5, ())?;
-        let syncobj: wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1 =
-            globals.bind(&qh, 1..=1, ())?;
+        let shared = HostGlobals {
+            compositor: globals.bind(&qh, 4..=6, ())?,
+            wm_base: globals.bind(&qh, 1..=6, ())?,
+            viewporter: globals.bind(&qh, 1..=1, ())?,
+            scales: globals.bind(&qh, 1..=1, ())?,
+            dmabuf: globals.bind(&qh, 4..=5, ())?,
+            syncobj: globals.bind(&qh, 1..=1, ())?,
+        };
 
-        let surface = compositor.create_surface(&qh, ());
-        let viewport = viewporter.get_viewport(&surface, &qh, ());
-        let fractional_scale = scales.get_fractional_scale(&surface, &qh, ());
-        dmabuf.get_surface_feedback(&surface, &qh, ());
-        let surface_sync = syncobj.get_surface(&surface, &qh, ());
-        let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
-        let toplevel = xdg_surface.get_toplevel(&qh, ());
-        toplevel.set_title("Kestrel".into());
-        toplevel.set_app_id("com.lantharos.Kestrel".into());
-        surface.commit();
-
-        let mut state = HostState::new(size, cursor_shapes);
-        while !state.configured || state.formats.is_none() {
+        let mut state = HostState::new(cursor_shapes);
+        let windows: Vec<HostWindow> = (0..outputs.max(1))
+            .map(|output| {
+                let window = HostWindow::open(&shared, output, &qh);
+                state.sizings.push(Sizing::new(window.surface.id(), size));
+                window
+            })
+            .collect();
+        while !state.sizings.iter().all(|sizing| sizing.configured) || state.formats.is_none() {
             queue.blocking_dispatch(&mut state)?;
         }
         let formats = state.formats.take().expect("the loop waited for formats");
         state.events.clear();
-        state.reconfigured = false;
+        for sizing in &mut state.sizings {
+            sizing.reconfigured = false;
+        }
 
         let mut host = Self {
             connection,
             queue,
             state,
-            surface,
-            viewport,
-            buffers: Buffers::new(dmabuf, syncobj, surface_sync),
+            windows,
             main_device: formats.main_device,
             preferred_formats: formats.preferred,
-            frame_pending: false,
-            _compositor: compositor,
-            _fractional_scale: fractional_scale,
-            _toplevel: toplevel,
-            _xdg_surface: xdg_surface,
+            _compositor: shared.compositor,
         };
-        let info = host.output_info();
-        host.state.events.push(Event::OutputAdded(info));
+        for output in 0..host.windows.len() as u32 {
+            let info = host.output_info(output);
+            host.state.events.push(Event::OutputAdded(info));
+        }
         Ok(host)
     }
 
-    fn display_mode(&self) -> DisplayMode {
+    fn display_mode(&self, output: u32) -> DisplayMode {
         DisplayMode {
-            size: self.physical_size(),
+            size: self.physical_size(output),
             refresh: REFRESH_MILLIHERTZ,
         }
     }
 
-    fn output_info(&self) -> OutputInfo {
+    fn output_info(&self, output: u32) -> OutputInfo {
         OutputInfo {
-            key: OUTPUT,
-            name: "KESTREL-1".into(),
+            key: output,
+            name: format!("KESTREL-{}", output + 1),
             make: "Lantharos".into(),
             model: "Kestrel".into(),
             serial: String::new(),
-            modes: vec![self.display_mode()],
-            preferred: self.display_mode(),
+            modes: vec![self.display_mode(output)],
+            preferred: self.display_mode(output),
             physical_mm: (0, 0),
-            mode: self.physical_size(),
+            mode: self.physical_size(output),
             refresh: REFRESH_MILLIHERTZ,
-            scale_120: self.state.scale,
+            scale_120: self.state.sizings[output as usize].scale,
             fourcc: DRM_FORMAT_ARGB8888,
             formats: self.preferred_formats.clone(),
         }
@@ -135,16 +174,18 @@ impl Host {
         self.main_device
     }
 
-    fn physical_size(&self) -> (u32, u32) {
-        let (width, height) = self.state.size;
+    fn physical_size(&self, output: u32) -> (u32, u32) {
+        let sizing = &self.state.sizings[output as usize];
         let scaled = |length: u32| {
-            ((length * self.state.scale + SCALE_DENOMINATOR / 2) / SCALE_DENOMINATOR).max(1)
+            ((length * sizing.scale + SCALE_DENOMINATOR / 2) / SCALE_DENOMINATOR).max(1)
         };
-        (scaled(width), scaled(height))
+        (scaled(sizing.size.0), scaled(sizing.size.1))
     }
 
-    pub(crate) fn ready(&self) -> bool {
-        !self.frame_pending
+    pub(crate) fn ready(&self, output: u32) -> bool {
+        self.windows
+            .get(output as usize)
+            .is_some_and(|window| !window.frame_pending)
     }
 
     pub(crate) fn dispatch(&mut self) -> Result<Vec<Event>, Error> {
@@ -156,16 +197,19 @@ impl Host {
             }
         }
         self.queue.dispatch_pending(&mut self.state)?;
-        if std::mem::take(&mut self.state.reconfigured) {
-            let info = self.output_info();
-            self.state.events.push(Event::OutputChanged(info));
+        for output in 0..self.windows.len() as u32 {
+            if std::mem::take(&mut self.state.sizings[output as usize].reconfigured) {
+                let info = self.output_info(output);
+                self.state.events.push(Event::OutputChanged(info));
+            }
         }
         let events = std::mem::take(&mut self.state.events);
-        if events
-            .iter()
-            .any(|event| matches!(event, Event::Frame { .. }))
-        {
-            self.frame_pending = false;
+        for event in &events {
+            if let Event::Frame { output, .. } = event
+                && let Some(window) = self.windows.get_mut(*output as usize)
+            {
+                window.frame_pending = false;
+            }
         }
         Ok(events)
     }
@@ -195,7 +239,7 @@ impl Host {
         }
     }
 
-    pub(crate) fn add_target(&mut self, target: NewTarget) {
+    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) {
         let image = Dmabuf {
             size: target.size,
             fourcc: target.fourcc,
@@ -207,17 +251,25 @@ impl Host {
                 .collect(),
             fd: target.memory,
         };
-        self.buffers
-            .add(target.id, image, target.timeline, &self.queue.handle());
+        if let Some(window) = self.windows.get_mut(output as usize) {
+            window
+                .buffers
+                .add(target.id, image, target.timeline, &self.queue.handle());
+        }
     }
 
     pub(crate) fn remove_target(&mut self, id: u32) {
-        self.buffers.remove(id);
+        for window in &mut self.windows {
+            window.buffers.remove(id);
+        }
     }
 
-    pub(crate) fn present(&mut self, presentation: Presentation) {
-        self.surface.attach(
-            Some(self.buffers.attach(
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) {
+        let Some(window) = self.windows.get(output as usize) else {
+            return;
+        };
+        window.surface.attach(
+            Some(window.buffers.attach(
                 presentation.target,
                 presentation.acquire,
                 presentation.release,
@@ -226,17 +278,22 @@ impl Host {
             0,
         );
         for rect in &presentation.damage {
-            self.surface
+            window
+                .surface
                 .damage_buffer(rect.x0, rect.y0, rect.width(), rect.height());
         }
-        self.request_frame();
+        self.request_frame(output);
     }
 
-    pub(crate) fn request_frame(&mut self) {
-        let (width, height) = self.state.size;
-        self.viewport.set_destination(width as i32, height as i32);
-        self.surface.frame(&self.queue.handle(), ());
-        self.surface.commit();
-        self.frame_pending = true;
+    pub(crate) fn request_frame(&mut self, output: u32) {
+        let (width, height) = self.state.sizings[output as usize].size;
+        let qh = self.queue.handle();
+        let Some(window) = self.windows.get_mut(output as usize) else {
+            return;
+        };
+        window.viewport.set_destination(width as i32, height as i32);
+        window.surface.frame(&qh, output);
+        window.surface.commit();
+        window.frame_pending = true;
     }
 }

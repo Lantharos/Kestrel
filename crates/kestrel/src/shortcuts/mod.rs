@@ -19,6 +19,13 @@ pub(crate) struct Bound {
     pub(crate) accelerator: Accelerator,
     pub(crate) resource: KestrelShortcutV1,
     pub(crate) unmaskable: bool,
+    pub(crate) lock_screen: bool,
+}
+
+impl Bound {
+    pub(crate) fn active(&self, inhibited: bool, locked: bool) -> bool {
+        (!inhibited || self.unmaskable) && (!locked || self.lock_screen)
+    }
 }
 
 pub(crate) struct Inhibitor {
@@ -59,9 +66,6 @@ impl Shortcuts {
 impl State {
     pub(crate) fn press_shortcut(&mut self, time: u32, key: u32) -> bool {
         self.shortcuts.time = time;
-        if self.lock.locked {
-            return false;
-        }
         let Some(symbols) = &self.shortcuts.symbols else {
             return false;
         };
@@ -80,12 +84,13 @@ impl State {
                 && matches!(accelerator.trigger, Trigger::Key(sym) if pressed.contains(&sym))
         };
         let inhibited = self.shortcuts_inhibited();
+        let locked = self.lock.locked;
         let action = self
             .shortcuts
             .actions
             .iter()
             .find(|(accelerator, action)| {
-                matches(accelerator) && (!inhibited || action.unmaskable())
+                !locked && matches(accelerator) && (!inhibited || action.unmaskable())
             })
             .map(|(_, action)| *action);
         if let Some(action) = action
@@ -99,7 +104,7 @@ impl State {
             .bound
             .iter()
             .rev()
-            .find(|bound| matches(&bound.accelerator) && (!inhibited || bound.unmaskable))
+            .find(|bound| matches(&bound.accelerator) && bound.active(inhibited, locked))
             .map(|bound| bound.resource.clone())
         else {
             return false;

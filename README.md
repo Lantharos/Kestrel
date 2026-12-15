@@ -14,7 +14,7 @@ Started from a text console, it takes over the displays, keyboard, mouse and tou
 kestrel roof
 ```
 
-Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise; `--nested` or `--native` before the command picks one. Either way it listens on the next free `wayland-N` socket and starts the command given to it there.
+Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise; `--nested` or `--native` before the command picks one, and `KESTREL_NESTED_OUTPUTS` opens that many windows as separate outputs. Either way it listens on the next free `wayland-N` socket and starts the command given to it there.
 
 ## On the console
 
@@ -34,7 +34,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports, fractional scale and content types
 - xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper. Popups keep 8px from the screen's edges and move in step with the frame that resizes them. The click that dismisses a popup goes no further, and a dismissed popup stays on screen, without input, until its client removes it
 - Pointer, keyboard, touch, touchpad swipes, pinches and holds, cursor shapes, the clipboard, and drag and drop between apps and onto the shell's surfaces, with copy, move and ask actions and an icon that follows the pointer
-- Locking the session through `ext-session-lock-v1`: while locked only the lock screen's surfaces are shown and get input, and if the lock screen stops, its outputs stay a solid colour until a new one takes over
+- Locking the session through `ext-session-lock-v1`: while locked only the lock screen's surfaces are shown and get input, and if the lock screen stops, its outputs stay a solid colour until a new one takes over. Once the person is let in, `kestrel_lock_manager_v1` shows the session behind the lock surfaces so they can fade away before unlocking
 - The time each frame reached the screen through `wp_presentation`, and commits held to the display's refresh through `wp_fifo_v1`
 - Display arrangement, modes and scale through `wlr-output-management`
 - Idle notifications through `ext_idle_notify_v1`, timed from the last key press, click, scroll or pointer movement, which a shown window or panel holds off with `zwp_idle_inhibitor_v1` unless the client asked to follow input alone
@@ -42,7 +42,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Title bars drawn by the shell: windows that ask for server-side decorations through `xdg-decoration` get a 40px bar above them, which the shell fills with a surface of its own through `kestrel_decoration_v1` and can open a window menu from, and can be resized from 8px past their edges. Windows with title bars of their own can have a hidden one, so the window menu they ask for with `show_window_menu` opens from the shell too
 - Windows come forward through `xdg-activation-v1` only with a token made for the latest key press or click. A window that opens, or asks to come forward, after the person moved on stays behind the window they are using and asks for attention instead
 - A window list for the shell through `ext_foreign_toplevel_list_v1`, where windows of Steam games carry `steam_app_<id>` as their app id, which `kestrel_toplevel_control_v1` extends with activating, minimizing and closing windows, keeping them always on top, hearing which ones want attention, telling Kestrel where each window's button is and passing on the icon each window sets through `xdg-toplevel-icon`, by name or as pixels
-- Shortcuts for the shell through `kestrel_shortcut_manager_v1`, including ones made of held modifiers alone such as Super, after Kestrel's own: switching consoles, and closing, minimizing and maximizing the focused window with the keys picked in Settings
+- Shortcuts for the shell through `kestrel_shortcut_manager_v1`, including ones made of held modifiers alone such as Super, after Kestrel's own: switching consoles, and closing, minimizing and maximizing the focused window with the keys picked in Settings. While the session is locked, only shortcuts bound to work on the lock screen do anything
 - Apps such as virtual machines and remote desktops can take every shortcut with `zwp_keyboard_shortcuts_inhibit_manager_v1`, until Super+Escape gives them back
 - X11 apps through Xwayland, which starts the first time one connects to the display Kestrel sets in `DISPLAY`. Their windows get the shell's title bars unless they draw their own, and share focus, stacking, maximizing, fullscreen, attention and the clipboard with Wayland windows; menus and tooltips show where the app puts them
 - Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, offered only to the programs Kestrel trusts with capturing: `/usr/libexec/kestrel-screencast`, and during development the paths listed in `KESTREL_CAPTURE_PROGRAMS`, separated by colons

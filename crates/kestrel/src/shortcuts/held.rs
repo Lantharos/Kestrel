@@ -54,7 +54,7 @@ impl State {
             .bound
             .iter()
             .rev()
-            .find(|bound| bound.accelerator == wanted && (!inhibited || bound.unmaskable))
+            .find(|bound| bound.accelerator == wanted && bound.active(inhibited, self.lock.locked))
             .map(|bound| bound.resource.clone())
         else {
             return;

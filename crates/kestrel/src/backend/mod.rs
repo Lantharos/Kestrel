@@ -27,6 +27,13 @@ pub(crate) enum Backend {
     Native(Box<Native>),
 }
 
+fn nested_outputs() -> u32 {
+    std::env::var("KESTREL_NESTED_OUTPUTS")
+        .ok()
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(1)
+}
+
 impl Backend {
     pub(crate) fn open(choice: Choice, layout: &Layout) -> Result<Self, Error> {
         let nested = match choice {
@@ -35,7 +42,7 @@ impl Backend {
             Choice::Automatic => std::env::var_os("WAYLAND_DISPLAY").is_some(),
         };
         Ok(if nested {
-            Self::Host(Box::new(Host::open(INITIAL_SIZE)?))
+            Self::Host(Box::new(Host::open(INITIAL_SIZE, nested_outputs())?))
         } else {
             Self::Native(Box::new(Native::open(layout)?))
         })
@@ -78,7 +85,7 @@ impl Backend {
 
     pub(crate) fn ready(&self, output: u32) -> bool {
         match self {
-            Self::Host(host) => host.ready(),
+            Self::Host(host) => host.ready(output),
             Self::Native(native) => native.ready(output),
         }
     }
@@ -86,7 +93,7 @@ impl Backend {
     pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) -> Result<(), Error> {
         match self {
             Self::Host(host) => {
-                host.add_target(target);
+                host.add_target(output, target);
                 Ok(())
             }
             Self::Native(native) => native.add_target(output, target),
@@ -103,7 +110,7 @@ impl Backend {
     pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
         match self {
             Self::Host(host) => {
-                host.present(presentation);
+                host.present(output, presentation);
                 Ok(())
             }
             Self::Native(native) => native.present(output, presentation),
@@ -113,7 +120,7 @@ impl Backend {
     pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
         match self {
             Self::Host(host) => {
-                host.request_frame();
+                host.request_frame(output);
                 Ok(())
             }
             Self::Native(native) => native.request_frame(output),

@@ -44,11 +44,13 @@ pub(crate) enum Event {
     SessionActive(bool),
     Close,
     PointerEnter {
+        output: u32,
         x: f64,
         y: f64,
     },
     PointerLeave,
     PointerMotion {
+        output: u32,
         time: u32,
         x: f64,
         y: f64,

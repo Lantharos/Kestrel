@@ -1,7 +1,8 @@
 mod surface;
 
 use wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
-use wayland_server::backend::ObjectId;
+use wayland_server::Resource;
+use wayland_server::backend::{ClientId, ObjectId};
 
 pub(crate) use surface::LockSurface;
 
@@ -13,6 +14,7 @@ pub(crate) struct Lock {
     pub(crate) locked: bool,
     pub(crate) owner: Option<ExtSessionLockV1>,
     pub(crate) announced: bool,
+    pub(crate) revealed: bool,
     pub(crate) surfaces: Vec<LockSurface>,
 }
 
@@ -47,6 +49,7 @@ impl State {
             locked: true,
             owner: Some(lock),
             announced: false,
+            revealed: false,
             surfaces: Vec::new(),
         };
         if taking_over {
@@ -68,8 +71,22 @@ impl State {
     pub(crate) fn abandon_lock(&mut self, lock: &ExtSessionLockV1) {
         if self.lock.owned_by(lock) {
             self.lock.owner = None;
+            self.lock.revealed = false;
             self.lock.surfaces.clear();
-            self.damaged = true;
+            self.lock_changed();
+        }
+    }
+
+    pub(crate) fn reveal_session(&mut self, client: &ClientId) {
+        let holder = self
+            .lock
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.client())
+            .map(|owner| owner.id());
+        if self.lock.announced && !self.lock.revealed && holder.as_ref() == Some(client) {
+            self.lock.revealed = true;
+            self.lock_changed();
         }
     }
 

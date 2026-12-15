@@ -50,11 +50,15 @@ impl Dispatch<KestrelShortcutManagerV1, ()> for State {
         let Some(parsed) = Accelerator::parse(&accelerator) else {
             return;
         };
-        let unmaskable = matches!(flags, WEnum::Value(flags) if flags.contains(kestrel_shortcut_manager_v1::Flags::Unmaskable));
+        let flags = match flags {
+            WEnum::Value(flags) => flags,
+            WEnum::Unknown(_) => kestrel_shortcut_manager_v1::Flags::empty(),
+        };
         state.shortcuts.bound.push(Bound {
             accelerator: parsed,
             resource,
-            unmaskable,
+            unmaskable: flags.contains(kestrel_shortcut_manager_v1::Flags::Unmaskable),
+            lock_screen: flags.contains(kestrel_shortcut_manager_v1::Flags::LockScreen),
         });
     }
 }

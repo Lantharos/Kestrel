@@ -38,6 +38,8 @@
     <enum name="flags" bitfield="true">
       <entry name="unmaskable" value="1"
              summary="the shortcut stays active while a window inhibits shortcuts"/>
+      <entry name="lock_screen" value="2"
+             summary="the shortcut stays active while the session is locked"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -65,6 +67,7 @@
 
         While the focused window inhibits shortcuts through
         zwp_keyboard_shortcuts_inhibit_manager_v1, only unmaskable shortcuts
+        match. While the session is locked, only lock_screen shortcuts
         match.
       </description>
       <arg name="id" type="new_id" interface="kestrel_shortcut_v1"/>

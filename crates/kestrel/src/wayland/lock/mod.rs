@@ -10,8 +10,11 @@ use crate::lock::LockSurface;
 use crate::state::State;
 use crate::surface::Role;
 
+mod reveal;
+
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtSessionLockManagerV1, ()>(1, ());
+    reveal::create_globals(display);
 }
 
 impl GlobalDispatch<ExtSessionLockManagerV1, ()> for State {

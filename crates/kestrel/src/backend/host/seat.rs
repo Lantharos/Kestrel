@@ -1,5 +1,5 @@
 use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_seat};
-use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, delegate_noop};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
@@ -52,12 +52,18 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
         let event = match event {
             wl_pointer::Event::Enter {
                 serial,
+                surface,
                 surface_x,
                 surface_y,
-                ..
             } => {
                 state.enter_serial = Some(serial);
+                state.pointer_output = state
+                    .sizings
+                    .iter()
+                    .position(|sizing| sizing.surface == surface.id())
+                    .unwrap_or_default() as u32;
                 HostEvent::PointerEnter {
+                    output: state.pointer_output,
                     x: surface_x,
                     y: surface_y,
                 }
@@ -71,6 +77,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for HostState {
                 surface_x,
                 surface_y,
             } => HostEvent::PointerMotion {
+                output: state.pointer_output,
                 time,
                 x: surface_x,
                 y: surface_y,
