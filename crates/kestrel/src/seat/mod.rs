@@ -12,7 +12,7 @@ pub(crate) use drag::Drag;
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
-pub(crate) use sources::{InputSources, KeyboardRequest};
+pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
 pub(crate) use touch::Touch;
 
 use std::os::fd::{BorrowedFd, OwnedFd};

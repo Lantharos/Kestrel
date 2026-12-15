@@ -11,6 +11,7 @@ pub(crate) const SETTINGS: u64 = 3;
 pub(crate) const IDLE: u64 = 4;
 pub(crate) const SHORTCUT_REPEAT: u64 = 5;
 pub(crate) const LAUNCHES: u64 = 6;
+pub(crate) const IBUS: u64 = 7;
 pub(crate) const BACKEND: std::ops::Range<u64> = 8..16;
 pub(crate) const XWAYLAND: std::ops::Range<u64> = 16..24;
 const FIRST_DYNAMIC: u64 = XWAYLAND.end;

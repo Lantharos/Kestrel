@@ -13,6 +13,7 @@ ash.workspace = true
 bytemuck.workspace = true
 drm.workspace = true
 drm-ffi.workspace = true
+futures-lite.workspace = true
 gvdb.workspace = true
 input.workspace = true
 libc.workspace = true
@@ -29,6 +30,7 @@ wayland-protocols-misc.workspace = true
 wayland-protocols-wlr.workspace = true
 xcursor.workspace = true
 x11rb.workspace = true
+zbus.workspace = true
 zvariant.workspace = true
 xkbcommon.workspace = true
 

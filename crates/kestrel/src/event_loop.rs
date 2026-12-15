@@ -7,30 +7,30 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    BACKEND, DISPLAY, IDLE, LAUNCHES, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::remote::Injected;
 use crate::render::Renderer;
-use crate::seat::{AxisEvent, InputSources, KeyboardRequest, Keymap};
+use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::wayland::{self, ClientState};
 use crate::xwayland::Xwayland;
 
 pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
+    let listener = ListeningSocket::bind_auto("wayland", 1..33)?;
+    let socket = listener
+        .socket_name()
+        .ok_or("the socket has no name")?
+        .to_owned();
     let settings = Settings::new()?;
-    let input_sources = InputSources::new(settings.sources());
+    let input_sources = InputSources::new(settings.sources(), Ibus::start(&socket)?);
     let (xkb, group) = input_sources.initial();
     let mut backend = Backend::open(choice, &xkb, group)?;
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
     wayland::create_globals(&handle);
-    let listener = ListeningSocket::bind_auto("wayland", 1..33)?;
-    let socket = listener
-        .socket_name()
-        .ok_or("the socket has no name")?
-        .to_owned();
 
     let poller = Poller::new()?;
     backend.watch(&poller)?;
@@ -40,6 +40,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
+    state.poller.watch(state.input_sources.ibus().fd(), IBUS)?;
     state
         .poller
         .watch(state.shortcuts.repeat.fd(), SHORTCUT_REPEAT)?;
@@ -128,6 +129,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 IDLE => state.idle_timer_fired(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
+                IBUS => state.input_sources.engines_described(),
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;

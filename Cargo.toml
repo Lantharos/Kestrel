@@ -15,6 +15,7 @@ ash = { git = "https://github.com/ash-rs/ash" }
 bytemuck = { version = "1.25", features = ["derive"] }
 drm = "0.15"
 drm-ffi = "0.9"
+futures-lite = "2"
 gvdb = "0.10"
 input = "0.10"
 libc = "0.2.191"
@@ -35,6 +36,7 @@ wayland-protocols-misc = { version = "0.3", features = ["server"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "res", "xfixes"] }
+zbus = { version = "6.6", default-features = false, features = ["default-rt"] }
 zvariant = "5.15"
 xkbcommon = "0.9"
 

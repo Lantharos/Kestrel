@@ -60,11 +60,13 @@ impl State {
         self.touch(TouchEvent::Cancel);
         self.cancel_gesture();
         self.dismiss_grabbed_popups();
+        self.input_sources.lock();
         self.lock_changed();
     }
 
     pub(crate) fn unlock_session(&mut self) {
         self.lock = Lock::default();
+        self.input_sources.unlock();
         self.lock_changed();
     }
 

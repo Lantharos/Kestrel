@@ -40,10 +40,46 @@ impl Scheme {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SourceKind {
+    Layout,
+    Engine,
+}
+
+impl SourceKind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Layout => "xkb",
+            Self::Engine => "ibus",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        [Self::Layout, Self::Engine]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) kind: SourceKind,
+    pub(crate) id: String,
+}
+
+impl Source {
+    fn layout(id: &str) -> Self {
+        Self {
+            kind: SourceKind::Layout,
+            id: id.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sources {
-    pub(crate) layouts: Vec<String>,
-    pub(crate) recent: Vec<String>,
+    pub(crate) chosen: Vec<Source>,
+    pub(crate) recent: Vec<Source>,
     pub(crate) options: String,
     pub(crate) model: String,
     pub(crate) per_window: bool,
@@ -116,7 +152,7 @@ impl Settings {
 
     pub(crate) fn sources(&self) -> Sources {
         let fallback = || Sources {
-            layouts: vec![DEFAULT_LAYOUT.into()],
+            chosen: vec![Source::layout(DEFAULT_LAYOUT)],
             ..Sources::default()
         };
         let Ok(file) = File::from_file(&self.database) else {
@@ -125,21 +161,26 @@ impl Settings {
         let Ok(table) = file.hash_table() else {
             return fallback();
         };
-        let layouts = |key| -> Vec<String> {
+        let sources = |key| -> Vec<Source> {
             table
                 .get::<Vec<(String, String)>>(key)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|(kind, source)| (kind == "xkb").then_some(source))
+                .filter_map(|(kind, id)| {
+                    Some(Source {
+                        kind: SourceKind::named(&kind)?,
+                        id,
+                    })
+                })
                 .collect()
         };
-        let mut chosen = layouts(INPUT_SOURCES);
+        let mut chosen = sources(INPUT_SOURCES);
         if chosen.is_empty() {
-            chosen.push(DEFAULT_LAYOUT.into());
+            chosen.push(Source::layout(DEFAULT_LAYOUT));
         }
         Sources {
-            layouts: chosen,
-            recent: layouts(RECENT_SOURCES),
+            chosen,
+            recent: sources(RECENT_SOURCES),
             options: table
                 .get::<Vec<String>>(XKB_OPTIONS)
                 .unwrap_or_default()

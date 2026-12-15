@@ -24,14 +24,18 @@
   </copyright>
 
   <interface name="kestrel_input_sources_v1" version="1">
-    <description summary="the keyboard layouts people switch between">
-      The compositor keeps the keyboard layouts chosen in the settings and
-      the one that is active. A shell binds this to show which layout is
-      active and to switch to another one.
+    <description summary="the keyboard layouts and input methods people switch between">
+      The compositor keeps the input sources chosen in the settings, keyboard
+      layouts and IBus input methods, and the one that is active. A shell
+      binds this to show which source is active and to switch to another one.
 
-      When the layouts change, and right after binding, the compositor
-      sends a source event for each layout in order, then current and done.
-      When only the active layout changes, it sends current and done.
+      When the sources change, and right after binding, the compositor
+      sends a source event for each source in order, then current and done.
+      When only the active source changes, it sends current and done.
+
+      While the session is locked, input methods can't be activated; an
+      input method that was active gives way to the last keyboard layout
+      until the session is unlocked.
     </description>
 
     <request name="destroy" type="destructor">
@@ -39,25 +43,39 @@
     </request>
 
     <request name="activate">
-      <description summary="switch to a layout">
-        Makes the layout at this index active. An index past the last
-        layout is ignored.
+      <description summary="switch to a source">
+        Makes the source at this index active. An index past the last
+        source is ignored.
       </description>
       <arg name="index" type="uint"/>
     </request>
 
     <event name="source">
-      <description summary="a layout">
-        The layout as the settings name it: an xkb layout, or a layout and
-        its variant joined by a plus sign, such as de+nodeadkeys. The first
-        source event after a done starts the list again.
+      <description summary="an input source">
+        The source as the settings name it. Its kind is xkb for a keyboard
+        layout, whose id is an xkb layout or a layout and its variant joined
+        by a plus sign, such as de+nodeadkeys, and ibus for an input method,
+        whose id names the IBus engine, such as mozc-jp. The first source
+        event after a done starts the list again.
       </description>
-      <arg name="layout" type="string"/>
+      <arg name="kind" type="string"/>
+      <arg name="id" type="string"/>
+    </event>
+
+    <event name="engine">
+      <description summary="what the input method just listed is called">
+        Follows the source event of an input method once IBus has described
+        it: its name, the symbol it shows, which may be empty, and the code
+        of its language, such as ja.
+      </description>
+      <arg name="name" type="string"/>
+      <arg name="symbol" type="string"/>
+      <arg name="language" type="string"/>
     </event>
 
     <event name="current">
-      <description summary="the active layout">
-        The index of the active layout in the list.
+      <description summary="the active source">
+        The index of the active source in the list.
       </description>
       <arg name="index" type="uint"/>
     </event>
