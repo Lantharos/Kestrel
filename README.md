@@ -34,7 +34,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 
 ## What apps get
 
-- Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports, fractional scale and content types
+- Surfaces with shared-memory and dmabuf buffers, explicit and implicit sync, subsurfaces, viewports, fractional scale, content types and alpha multipliers. A surface hidden under opaque windows, or a wallpaper with nothing showing in the work area, gets no frame callbacks until it can be seen again
 - xdg-shell windows and popups, and layer-shell for the shell's panels and wallpaper. Popups keep 8px from the screen's edges and move in step with the frame that resizes them. The click that dismisses a popup goes no further, and a dismissed popup stays on screen, without input, until its client removes it
 - Pointer, keyboard, touch, touchpad swipes, pinches and holds, cursor shapes, locking and confining the pointer, relative motion and warping the pointer, the clipboard and the primary selection, and drag and drop between apps and onto the shell's surfaces, with copy, move and ask actions and an icon that follows the pointer
 - Locking the session through `ext-session-lock-v1`: while locked only the lock screen's surfaces are shown and get input, and if the lock screen stops, its outputs stay a solid colour until a new one takes over. Once the person is let in, `kestrel_lock_manager_v1` shows the session behind the lock surfaces so they can fade away before unlocking

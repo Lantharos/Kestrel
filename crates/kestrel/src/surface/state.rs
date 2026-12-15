@@ -43,6 +43,7 @@ pub(crate) struct Pending {
     pub(crate) buffer_damage: Vec<Rect>,
     pub(crate) input: Option<Option<Region>>,
     pub(crate) opaque: Option<Option<Region>>,
+    pub(crate) alpha: Option<f32>,
     pub(crate) blur: Option<Option<Region>>,
     pub(crate) corners: Option<Vec<Corner>>,
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
@@ -72,6 +73,9 @@ impl Pending {
         }
         if newer.opaque.is_some() {
             self.opaque = newer.opaque;
+        }
+        if newer.alpha.is_some() {
+            self.alpha = newer.alpha;
         }
         if newer.blur.is_some() {
             self.blur = newer.blur;

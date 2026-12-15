@@ -47,7 +47,7 @@ impl State {
         self.push_window(window, frame, elements, false);
         let motion = fitted(frame, area.translate(origin.0, origin.1), preview.opacity);
         for element in &mut elements[start..] {
-            element.motion = motion;
+            element.moved(motion);
             element.copy = Some(preview.id.clone());
         }
     }
