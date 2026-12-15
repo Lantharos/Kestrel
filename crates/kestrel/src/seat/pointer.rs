@@ -222,6 +222,10 @@ impl State {
             return self.dismiss_grabbed_popups();
         };
         let root = self.windows.root_of(&self.root_surface(&focus));
+        if self.lock.surface(&root).is_some() {
+            self.set_keyboard_focus(Some(root));
+            return false;
+        }
         let grabbing_client = self
             .windows
             .popups

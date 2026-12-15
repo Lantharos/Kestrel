@@ -1,0 +1,126 @@
+mod surface;
+
+use wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
+use wayland_server::backend::ObjectId;
+
+pub(crate) use surface::LockSurface;
+
+use crate::state::State;
+
+#[derive(Default)]
+pub(crate) struct Lock {
+    pub(crate) locked: bool,
+    pub(crate) owner: Option<ExtSessionLockV1>,
+    pub(crate) announced: bool,
+    pub(crate) surfaces: Vec<LockSurface>,
+}
+
+impl Lock {
+    pub(crate) fn owned_by(&self, lock: &ExtSessionLockV1) -> bool {
+        self.owner.as_ref() == Some(lock)
+    }
+
+    pub(crate) fn surface(&self, id: &ObjectId) -> Option<&LockSurface> {
+        self.surfaces.iter().find(|surface| surface.surface == *id)
+    }
+
+    pub(crate) fn surface_mut(&mut self, id: &ObjectId) -> Option<&mut LockSurface> {
+        self.surfaces
+            .iter_mut()
+            .find(|surface| surface.surface == *id)
+    }
+
+    pub(crate) fn shown(&self) -> impl Iterator<Item = &LockSurface> {
+        self.surfaces.iter().filter(|surface| surface.mapped)
+    }
+}
+
+impl State {
+    pub(crate) fn lock_session(&mut self, lock: ExtSessionLockV1) {
+        if self.lock.locked && self.lock.owner.is_some() {
+            lock.finished();
+            return;
+        }
+        let taking_over = self.lock.locked;
+        self.lock = Lock {
+            locked: true,
+            owner: Some(lock),
+            announced: false,
+            surfaces: Vec::new(),
+        };
+        if taking_over {
+            self.announce_lock();
+        }
+        self.windows.grab = None;
+        self.cancel_drag();
+        self.dismiss_grabbed_popups();
+        self.lock_changed();
+    }
+
+    pub(crate) fn unlock_session(&mut self) {
+        self.lock = Lock::default();
+        self.lock_changed();
+    }
+
+    pub(crate) fn abandon_lock(&mut self, lock: &ExtSessionLockV1) {
+        if self.lock.owned_by(lock) {
+            self.lock.owner = None;
+            self.lock.surfaces.clear();
+            self.damaged = true;
+        }
+    }
+
+    fn lock_changed(&mut self) {
+        for output in &mut self.outputs {
+            output.damage_all();
+        }
+        self.damaged = true;
+        self.refocus();
+        self.refocus_pointer();
+    }
+
+    pub(crate) fn announce_lock(&mut self) {
+        if !self.lock.locked || self.lock.announced {
+            return;
+        }
+        if let Some(owner) = &self.lock.owner
+            && self.outputs.iter().all(|output| output.damage.is_empty())
+        {
+            owner.locked();
+            self.lock.announced = true;
+        }
+    }
+
+    pub(crate) fn lock_focus(&self) -> Option<ObjectId> {
+        let shown = || self.lock.shown();
+        let current = self
+            .seat
+            .keyboard_focus
+            .as_ref()
+            .filter(|focus| shown().any(|surface| surface.surface == **focus));
+        let under_pointer = || {
+            let output = self.output_at(self.seat.position)?.key();
+            shown().find(|surface| surface.output == Some(output))
+        };
+        current
+            .cloned()
+            .or_else(|| under_pointer().map(|surface| surface.surface.clone()))
+            .or_else(|| shown().next().map(|surface| surface.surface.clone()))
+    }
+
+    pub(crate) fn lock_surface_origin(&self, surface: &LockSurface) -> Option<(i32, i32)> {
+        let output = self.output(surface.output?)?;
+        let rect = output.rect();
+        Some((rect.x0, rect.y0))
+    }
+
+    pub(crate) fn forget_lock_surface(&mut self, id: &ObjectId) {
+        if self.lock.surface(id).is_some() {
+            self.lock.surfaces.retain(|surface| surface.surface != *id);
+            self.damaged = true;
+            if self.lock.locked {
+                self.refocus();
+            }
+        }
+    }
+}

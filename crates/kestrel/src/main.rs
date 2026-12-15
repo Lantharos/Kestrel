@@ -2,6 +2,7 @@ mod activation;
 mod backend;
 mod event_loop;
 mod gpu;
+mod lock;
 mod motion;
 mod output;
 mod poller;

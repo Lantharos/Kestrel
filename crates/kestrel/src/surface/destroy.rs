@@ -7,6 +7,7 @@ impl State {
         self.forget_blockers(id);
         self.unlink_subsurface(id);
         self.windows_forget(id);
+        self.forget_lock_surface(id);
         self.seat_forget(id);
         self.syncobj_surfaces.remove(id);
         let Some(mut surface) = self.surfaces.remove(id) else {

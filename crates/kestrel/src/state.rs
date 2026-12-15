@@ -12,6 +12,7 @@ use wayland_server::DisplayHandle;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
+use crate::lock::Lock;
 use crate::output::Output;
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
@@ -52,6 +53,7 @@ pub(crate) struct State {
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
+    pub(crate) lock: Lock,
     pub(crate) seat: Seat,
     pub(crate) shortcuts: Shortcuts,
     pub(crate) activation: Activation,
@@ -98,6 +100,7 @@ impl State {
             syncobj_surfaces: HashMap::new(),
             damaged: true,
             windows: Windows::default(),
+            lock: Lock::default(),
             seat: Seat::default(),
             shortcuts: Shortcuts::new(&settings),
             activation: Activation::default(),

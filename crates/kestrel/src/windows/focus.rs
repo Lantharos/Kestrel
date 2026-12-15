@@ -141,6 +141,11 @@ impl State {
     }
 
     pub(crate) fn refocus(&mut self) {
+        if self.lock.locked {
+            let target = self.lock_focus();
+            self.set_keyboard_focus(target);
+            return;
+        }
         let windows = &self.windows;
         let popup = windows
             .popups

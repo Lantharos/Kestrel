@@ -89,6 +89,15 @@ impl State {
 
     fn build_scene(&self) -> Vec<Element> {
         let mut elements = Vec::with_capacity(self.scene.elements.len());
+        if self.lock.locked {
+            for surface in self.lock.shown() {
+                if let Some(origin) = self.lock_surface_origin(surface) {
+                    self.push_tree(&surface.surface, origin, &mut elements, true);
+                }
+            }
+            self.push_cursor(&mut elements);
+            return elements;
+        }
         let layers = |level: u32| {
             self.windows
                 .layers
@@ -128,6 +137,11 @@ impl State {
             );
             self.push_tree(icon, origin, &mut elements, false);
         }
+        self.push_cursor(&mut elements);
+        elements
+    }
+
+    fn push_cursor(&self, elements: &mut Vec<Element>) {
         if let Cursor::Surface {
             surface,
             hotspot,
@@ -139,9 +153,8 @@ impl State {
                 self.seat.position.0.floor() as i32 - hotspot.0 + cursor.offset.0 - base_offset.0,
                 self.seat.position.1.floor() as i32 - hotspot.1 + cursor.offset.1 - base_offset.1,
             );
-            self.push_tree(surface, origin, &mut elements, false);
+            self.push_tree(surface, origin, elements, false);
         }
-        elements
     }
 
     fn fullscreen_in_front(&self) -> bool {

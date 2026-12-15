@@ -59,6 +59,9 @@ impl Shortcuts {
 impl State {
     pub(crate) fn press_shortcut(&mut self, time: u32, key: u32) -> bool {
         self.shortcuts.time = time;
+        if self.lock.locked {
+            return false;
+        }
         let Some(symbols) = &self.shortcuts.symbols else {
             return false;
         };

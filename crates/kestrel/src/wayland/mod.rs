@@ -2,6 +2,7 @@ mod activation;
 mod core;
 pub(crate) mod glass;
 mod idle;
+mod lock;
 pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
@@ -25,6 +26,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     seat::create_globals(display);
     glass::create_globals(display);
     idle::create_globals(display);
+    lock::create_globals(display);
     toplevels::create_globals(display);
     shortcuts::create_globals(display);
 }

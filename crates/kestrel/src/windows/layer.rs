@@ -145,6 +145,7 @@ impl State {
         if changed {
             self.fit_windows();
         }
+        self.configure_lock_surfaces();
         self.damaged = true;
     }
 

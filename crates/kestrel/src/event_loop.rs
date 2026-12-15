@@ -53,6 +53,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
             backend.set_variable_refresh(key, state.wants_variable_refresh(key));
         }
         state.render(&mut backend)?;
+        state.announce_lock();
         for key in keys {
             if backend.ready(key) && state.wants_frame(key) {
                 backend.request_frame(key)?;

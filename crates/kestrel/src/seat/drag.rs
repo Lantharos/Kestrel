@@ -291,16 +291,7 @@ impl State {
             drag.source.is_none() || (target.accepted.is_some() && negotiated)
         });
         if !accepted {
-            self.leave_drag_target();
-            if let Some(source) = self
-                .seat
-                .drag
-                .as_ref()
-                .and_then(|drag| drag.source.as_ref())
-            {
-                source.cancelled();
-            }
-            return self.end_drag();
+            return self.cancel_drag();
         }
         let target = drag.target.as_ref().expect("accepted drops have a target");
         for device in &target.devices {
@@ -327,6 +318,22 @@ impl State {
         } else {
             self.end_drag();
         }
+    }
+
+    pub(crate) fn cancel_drag(&mut self) {
+        if self.seat.drag.is_none() {
+            return;
+        }
+        self.leave_drag_target();
+        if let Some(source) = self
+            .seat
+            .drag
+            .as_ref()
+            .and_then(|drag| drag.source.as_ref())
+        {
+            source.cancelled();
+        }
+        self.end_drag();
     }
 
     pub(crate) fn finish_drag(&mut self, offer: &WlDataOffer, performed: bool) {

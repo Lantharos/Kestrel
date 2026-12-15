@@ -154,6 +154,9 @@ impl State {
         let Some(surface) = self.surfaces.get(&id) else {
             return false;
         };
+        if self.lock.locked {
+            return self.lock.surface(&id).is_some_and(|surface| surface.mapped);
+        }
         match surface.role {
             Role::Toplevel => self.windows.window(&id).is_some_and(|w| w.visible()),
             Role::Layer => self
