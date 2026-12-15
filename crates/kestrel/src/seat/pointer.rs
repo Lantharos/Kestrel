@@ -99,11 +99,12 @@ impl State {
     }
 
     fn local_position(&self, surface: &ObjectId) -> Option<(f64, f64)> {
+        self.local_to(surface, self.seat.position)
+    }
+
+    pub(crate) fn local_to(&self, surface: &ObjectId, (x, y): (f64, f64)) -> Option<(f64, f64)> {
         let origin = self.global_origin(surface)?;
-        Some((
-            self.seat.position.0 - f64::from(origin.0),
-            self.seat.position.1 - f64::from(origin.1),
-        ))
+        Some((x - f64::from(origin.0), y - f64::from(origin.1)))
     }
 
     pub(crate) fn refocus_pointer(&mut self) {
@@ -180,7 +181,7 @@ impl State {
                 self.start_resize(&edge.window, edge.edges);
                 return;
             }
-            if self.click_focus() {
+            if self.activate_under(self.seat.pointer_focus.clone()) {
                 self.seat.swallowed.push(button);
                 return;
             }
@@ -217,8 +218,8 @@ impl State {
         }
     }
 
-    fn click_focus(&mut self) -> bool {
-        let Some(focus) = self.seat.pointer_focus.clone() else {
+    pub(crate) fn activate_under(&mut self, focus: Option<ObjectId>) -> bool {
+        let Some(focus) = focus else {
             return self.dismiss_grabbed_popups();
         };
         let root = self.windows.root_of(&self.root_surface(&focus));

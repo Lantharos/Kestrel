@@ -1,10 +1,13 @@
 mod cursor_shape;
 mod data_device;
+mod gestures;
 
 pub(crate) use data_device::{OfferData, SourceData};
 
 use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
-use wayland_server::protocol::{wl_data_device_manager, wl_keyboard, wl_pointer, wl_seat};
+use wayland_server::protocol::{
+    wl_data_device_manager, wl_keyboard, wl_pointer, wl_seat, wl_touch,
+};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::seat::Cursor;
@@ -15,11 +18,12 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, wl_seat::WlSeat, ()>(9, ());
     display.create_global::<State, WpCursorShapeManagerV1, ()>(1, ());
     display.create_global::<State, wl_data_device_manager::WlDataDeviceManager, ()>(3, ());
+    gestures::create_global(display);
 }
 
 impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
     fn bind(
-        _: &mut Self,
+        state: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<wl_seat::WlSeat>,
@@ -27,10 +31,11 @@ impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let seat = data_init.init(resource, ());
-        seat.capabilities(wl_seat::Capability::Pointer | wl_seat::Capability::Keyboard);
+        seat.capabilities(state.seat_capabilities());
         if seat.version() >= 2 {
             seat.name("seat0".into());
         }
+        state.seat.seats.push(seat);
     }
 }
 
@@ -54,8 +59,42 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                 state.introduce_keyboard(&keyboard);
                 state.seat.keyboards.push(keyboard);
             }
+            wl_seat::Request::GetTouch { id } => {
+                state.seat.touch.resources.push(data_init.init(id, ()));
+            }
             _ => {}
         }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        seat: &wl_seat::WlSeat,
+        _: &(),
+    ) {
+        state.seat.seats.retain(|known| known != seat);
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &wl_touch::WlTouch,
+        _: wl_touch::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        touch: &wl_touch::WlTouch,
+        _: &(),
+    ) {
+        state.seat.touch.resources.retain(|known| known != touch);
     }
 }
 

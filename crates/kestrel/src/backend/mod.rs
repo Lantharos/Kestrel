@@ -1,8 +1,10 @@
 mod event;
 pub(crate) mod host;
 mod native;
+mod touch;
 
 pub(crate) use event::{Event, OutputInfo};
+pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
 use crate::poller::{BACKEND, Poller};

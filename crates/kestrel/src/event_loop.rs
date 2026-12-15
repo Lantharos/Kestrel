@@ -165,6 +165,9 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 state.pointer_axis(AxisEvent::Direction { axis, direction })
             }
             Event::PointerFrame => state.pointer_frame(),
+            Event::Touch(event) => state.touch(event),
+            Event::Touchscreen(available) => state.touchscreen_changed(available),
+            Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
             Event::KeyboardEnter { keys } => state.seat.pressed = keys,
             Event::KeyboardLeave => state.keyboard_left(),
@@ -190,5 +193,7 @@ fn is_input(event: &Event) -> bool {
             | Event::PointerButton { .. }
             | Event::Axis { .. }
             | Event::Key { .. }
+            | Event::Touch(_)
+            | Event::Gesture(_)
     )
 }

@@ -1,4 +1,5 @@
 mod keyboard;
+mod touch;
 
 use std::cell::RefCell;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -39,6 +40,7 @@ impl LibinputInterface for Interface {
 pub(crate) struct Input {
     libinput: Libinput,
     keyboard: Keyboard,
+    touchscreens: usize,
 }
 
 pub(crate) enum Action {
@@ -54,6 +56,7 @@ impl Input {
         Ok(Self {
             libinput,
             keyboard: Keyboard::new(layout)?,
+            touchscreens: 0,
         })
     }
 
@@ -88,7 +91,24 @@ impl Input {
         let mut action = None;
         for event in &mut self.libinput {
             match event {
-                input::Event::Device(DeviceEvent::Added(added)) => configure(&mut added.device()),
+                input::Event::Device(DeviceEvent::Added(added)) => {
+                    let mut device = added.device();
+                    configure(&mut device);
+                    if device.has_capability(DeviceCapability::Touch) {
+                        self.touchscreens += 1;
+                        if self.touchscreens == 1 {
+                            events.push(Event::Touchscreen(true));
+                        }
+                    }
+                }
+                input::Event::Device(DeviceEvent::Removed(removed)) => {
+                    if removed.device().has_capability(DeviceCapability::Touch) {
+                        self.touchscreens -= 1;
+                        if self.touchscreens == 0 {
+                            events.push(Event::Touchscreen(false));
+                        }
+                    }
+                }
                 input::Event::Keyboard(KeyboardEvent::Key(key)) => {
                     if let Some(session) = self.keyboard.key(
                         key.time(),
@@ -100,6 +120,8 @@ impl Input {
                     }
                 }
                 input::Event::Pointer(pointer) => translate_pointer(pointer, events),
+                input::Event::Touch(event) => touch::translate_touch(event, events),
+                input::Event::Gesture(event) => touch::translate_gesture(event, events),
                 _ => {}
             }
         }

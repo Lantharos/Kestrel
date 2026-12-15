@@ -1,11 +1,15 @@
 mod drag;
+mod gesture;
 mod idle;
 mod keyboard;
 mod pointer;
+mod touch;
 
 pub(crate) use drag::Drag;
+pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
+pub(crate) use touch::Touch;
 
 use std::os::fd::OwnedFd;
 
@@ -13,7 +17,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::{
     wl_data_device::WlDataDevice, wl_data_source::WlDataSource, wl_keyboard::WlKeyboard,
-    wl_pointer::WlPointer,
+    wl_pointer::WlPointer, wl_seat::WlSeat,
 };
 
 use crate::state::{CursorRequest, State};
@@ -39,7 +43,10 @@ pub(crate) struct Keymap {
 }
 
 pub(crate) struct Seat {
+    pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
+    pub(crate) touch: Touch,
+    pub(crate) gestures: Gestures,
     pub(crate) keyboards: Vec<WlKeyboard>,
     pub(crate) position: (f64, f64),
     pub(crate) moved_at: u32,
@@ -61,7 +68,10 @@ pub(crate) struct Seat {
 impl Default for Seat {
     fn default() -> Self {
         Self {
+            seats: Vec::new(),
             pointers: Vec::new(),
+            touch: Touch::default(),
+            gestures: Gestures::default(),
             keyboards: Vec::new(),
             position: (0.0, 0.0),
             moved_at: 0,
@@ -125,6 +135,8 @@ impl State {
 
     pub(crate) fn seat_forget(&mut self, id: &ObjectId) {
         self.drag_forget(id);
+        self.touch_forget(id);
+        self.gesture_forget(id);
         if self.seat.pointer_focus.as_ref() == Some(id) {
             self.seat.pointer_focus = None;
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));

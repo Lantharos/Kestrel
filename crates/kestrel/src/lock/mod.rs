@@ -5,6 +5,7 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use surface::LockSurface;
 
+use crate::backend::TouchEvent;
 use crate::state::State;
 
 #[derive(Default)]
@@ -53,6 +54,8 @@ impl State {
         }
         self.windows.grab = None;
         self.cancel_drag();
+        self.touch(TouchEvent::Cancel);
+        self.cancel_gesture();
         self.dismiss_grabbed_popups();
         self.lock_changed();
     }

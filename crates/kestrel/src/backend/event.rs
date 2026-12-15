@@ -1,6 +1,8 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
+use crate::backend::{GestureEvent, TouchEvent};
+
 #[derive(Clone)]
 pub(crate) struct OutputInfo {
     pub(crate) key: u32,
@@ -74,6 +76,9 @@ pub(crate) enum Event {
         direction: u32,
     },
     PointerFrame,
+    Touch(TouchEvent),
+    Touchscreen(bool),
+    Gesture(GestureEvent),
     Keymap {
         format: u32,
         fd: OwnedFd,
