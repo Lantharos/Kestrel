@@ -1,6 +1,7 @@
 use crate::backend::tablet::{Axes, ToolKind};
 use crate::output::Output;
 use crate::seat::touch::on_output;
+use crate::settings::write_tablet_output;
 use crate::state::State;
 
 use super::Tablet;
@@ -67,7 +68,20 @@ impl State {
         ))
     }
 
-    pub(super) fn next_tablet_output(&self, device: u64) -> Option<Option<[String; 3]>> {
+    pub(super) fn switch_monitor(&mut self, id: u64) {
+        let Some(device) = self.tablets.near(self.tablets.routed(id)).map(|near| near.device) else {
+            return;
+        };
+        let Some(next) = self.next_tablet_output(device) else {
+            return;
+        };
+        if let Some(tablet) = self.tablets.tablets.iter_mut().find(|tablet| tablet.device == device) {
+            tablet.settings.output = next.clone();
+            write_tablet_output(tablet.id(), next);
+        }
+    }
+
+    fn next_tablet_output(&self, device: u64) -> Option<Option<[String; 3]>> {
         let tablet = self.tablets.tablet(device)?;
         let names: Vec<[String; 3]> = self
             .outputs

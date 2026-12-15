@@ -19,7 +19,7 @@ use crate::output::{Layouts, Output};
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor, TilePreview};
-use crate::seat::{Idle, InputSources, Seat};
+use crate::seat::{Idle, InputSources, Seat, Tablets};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::wayland::DisplayManager;
@@ -61,6 +61,7 @@ pub(crate) struct State {
     pub(crate) windows: Windows,
     pub(crate) lock: Lock,
     pub(crate) seat: Seat,
+    pub(crate) tablets: Tablets,
     pub(crate) text: Text,
     pub(crate) shortcuts: Shortcuts,
     pub(crate) activation: Activation,
@@ -126,6 +127,7 @@ impl State {
             windows: Windows::default(),
             lock: Lock::default(),
             seat: Seat::default(),
+            tablets: Tablets::new(settings.pen()),
             text: Text::default(),
             shortcuts: Shortcuts::new(&settings)?,
             activation: Activation::new()?,
@@ -172,6 +174,7 @@ impl State {
         self.x11_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);
+        self.tablet_settings_changed();
     }
 
     pub(crate) fn session_active(&mut self, active: bool) {

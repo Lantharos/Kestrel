@@ -8,6 +8,7 @@ mod lock;
 pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
+mod tablet;
 pub(crate) mod text;
 pub(crate) mod toplevels;
 pub(crate) mod xwayland;
@@ -38,6 +39,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     toplevels::create_globals(display);
     shortcuts::create_globals(display);
     text::create_globals(display);
+    tablet::create_globals(display);
     displays::create_global(display);
     xwayland::create_globals(display);
     crate::output::create_xdg_global(display);

@@ -153,6 +153,19 @@ pub(crate) enum TabletEvent {
     },
 }
 
+impl TabletEvent {
+    pub(crate) fn is_input(&self) -> bool {
+        !matches!(
+            self,
+            Self::Added { .. }
+                | Self::Removed { .. }
+                | Self::Screen { .. }
+                | Self::PadAdded { .. }
+                | Self::PadRemoved { .. }
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum EraserButton {
     Eraser,

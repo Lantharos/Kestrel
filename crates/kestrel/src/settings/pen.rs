@@ -4,7 +4,7 @@ use zvariant::Value;
 use crate::settings::Settings;
 
 const PEN: &str = "/com/lantharos/kestrel/pen/";
-const TABLETS: &str = "/org/gnome/desktop/peripherals/tablets/";
+pub(super) const TABLETS: &str = "/org/gnome/desktop/peripherals/tablets/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PenAction {

@@ -3,7 +3,7 @@ mod pad;
 mod place;
 mod tool;
 
-pub(crate) use buttons::Held;
+use buttons::Held;
 pub(crate) use pad::{Pad, PadObjects};
 
 use wayland_protocols::wp::tablet::zv2::server::{
@@ -47,7 +47,6 @@ pub(crate) struct Near {
     pub(crate) emulating: bool,
     pub(crate) tip: bool,
     pub(crate) swallowed: bool,
-    pub(crate) held: Vec<Held>,
     pub(crate) hidden: bool,
     pub(crate) serial: u32,
 }
@@ -79,6 +78,8 @@ pub(crate) struct Tablets {
     pub(crate) configured: Option<DeviceConfig>,
     pub(crate) pens: Vec<KestrelPensV1>,
     pub(crate) keys: Vec<(u32, u32, bool)>,
+    pub(crate) held: Vec<(u64, Held)>,
+    pub(crate) erasing: Vec<u64>,
 }
 
 impl Tablets {
@@ -92,6 +93,8 @@ impl Tablets {
             configured: None,
             pens: Vec::new(),
             keys: Vec::new(),
+            held: Vec::new(),
+            erasing: Vec::new(),
         }
     }
 
@@ -113,6 +116,23 @@ impl Tablets {
 
     pub(crate) fn near_mut(&mut self, id: u64) -> Option<&mut Near> {
         self.tool_mut(id)?.near.as_mut()
+    }
+
+    pub(crate) fn routed(&self, id: u64) -> u64 {
+        if self.erasing.contains(&id) {
+            id | 1
+        } else {
+            id
+        }
+    }
+
+    fn pen_of(&self, id: u64) -> u64 {
+        let pen = id & !1;
+        if pen != id && self.erasing.contains(&pen) {
+            pen
+        } else {
+            id
+        }
     }
 
     pub(crate) fn any_near(&self) -> bool {
@@ -153,7 +173,12 @@ impl State {
             } => self.tablet_added(device, group, info),
             TabletEvent::Removed { device } => self.tablet_removed(device),
             TabletEvent::Screen { device, screen } => {
-                if let Some(tablet) = self.tablets.tablets.iter_mut().find(|tablet| tablet.device == device) {
+                if let Some(tablet) = self
+                    .tablets
+                    .tablets
+                    .iter_mut()
+                    .find(|tablet| tablet.device == device)
+                {
                     tablet.info.screen = screen;
                     self.announce_pens();
                 }
@@ -170,12 +195,12 @@ impl State {
                 if near {
                     self.tool_near(device, time, tool, axes);
                 } else {
-                    self.tool_away(tool.id, time);
+                    self.tool_gone(tool.id, time);
                 }
             }
             TabletEvent::Axis {
                 time, tool, axes, ..
-            } => self.tool_moved(tool, time, axes),
+            } => self.tool_moved(self.tablets.routed(tool), time, axes),
             TabletEvent::Tip {
                 time,
                 tool,
@@ -183,8 +208,9 @@ impl State {
                 axes,
                 ..
             } => {
-                self.tool_moved(tool, time, axes);
-                self.tool_tip(tool, time, down);
+                let routed = self.tablets.routed(tool);
+                self.tool_moved(routed, time, axes);
+                self.tool_tip(routed, time, down);
             }
             TabletEvent::Button {
                 time,
@@ -248,11 +274,11 @@ impl State {
             .tools
             .iter()
             .filter(|tool| tool.near.as_ref().is_some_and(|near| near.device == device))
-            .map(|tool| tool.info.id)
+            .map(|tool| self.tablets.pen_of(tool.info.id))
             .collect();
         let time = self.now();
         for tool in gone {
-            self.tool_away(tool, time);
+            self.tool_gone(tool, time);
         }
         self.tablets.tools.retain(|tool| {
             let keep = tool.owner != device || tool.info.unique;
@@ -277,6 +303,13 @@ impl State {
         self.configure_tablets();
         self.announce_pens();
         self.pads_follow_tablets();
+    }
+
+    fn tool_gone(&mut self, id: u64, time: u32) {
+        self.release_held(id, time);
+        let routed = self.tablets.routed(id);
+        self.tablets.erasing.retain(|pen| *pen != id);
+        self.tool_away(routed, time);
     }
 
     pub(crate) fn tablet_settings_changed(&mut self) {
@@ -308,7 +341,6 @@ impl State {
             if let Some(near) = self.tablets.near_mut(id) {
                 near.focus = None;
                 near.tip = false;
-                near.held.clear();
             }
         }
         for pad in &mut self.tablets.pads {

@@ -83,6 +83,15 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 handle_events(&mut state, events)?;
             }
         }
+        if let Some(config) = state.tablets.configured.take() {
+            backend.configure_tablets(config);
+        }
+        while !state.tablets.keys.is_empty() {
+            for (time, keysym, pressed) in std::mem::take(&mut state.tablets.keys) {
+                let events = backend.press_keysym(time, keysym, pressed);
+                handle_events(&mut state, events)?;
+            }
+        }
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
         for &key in &keys {
@@ -260,6 +269,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             } => state.modifiers_changed([depressed, latched, locked, group]),
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
             Event::NextInputSource => state.next_input_source(),
+            Event::Tablet(event) => state.tablet_event(event),
         }
     }
     Ok(())
@@ -275,6 +285,7 @@ fn touch_mode(event: &Event) -> Option<bool> {
         | Event::PointerButton { .. }
         | Event::Axis { .. }
         | Event::Gesture(_) => Some(false),
+        Event::Tablet(event) if event.is_input() => Some(false),
         _ => None,
     }
 }
@@ -292,5 +303,5 @@ fn is_input(event: &Event) -> bool {
             | Event::Touch(_)
             | Event::TouchAt(_)
             | Event::Gesture(_)
-    )
+    ) || matches!(event, Event::Tablet(event) if event.is_input())
 }

@@ -5,6 +5,7 @@ mod idle;
 mod keyboard;
 mod pointer;
 mod sources;
+mod tablet;
 mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
@@ -13,6 +14,7 @@ pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
+pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;
 
 use std::os::fd::{BorrowedFd, OwnedFd};
@@ -240,7 +242,11 @@ impl State {
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
         match &mut self.seat.pointer_cursor {
-            Some(wanted) => *wanted = cursor,
+            Some(wanted) => {
+                let hidden = cursor == Cursor::Hidden;
+                *wanted = cursor;
+                self.show_pen_cursor(hidden);
+            }
             None => self.show_cursor(cursor),
         }
     }
