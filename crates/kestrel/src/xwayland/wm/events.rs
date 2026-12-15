@@ -62,7 +62,11 @@ impl State {
             Event::UnmapNotify(event) => self.dissociate(event.window),
             Event::ConfigureRequest(event) => self.x11_configure_request(event),
             Event::ConfigureNotify(event) => self.x11_configured(event),
-            Event::PropertyNotify(event) => self.x11_property(event.window, event.atom),
+            Event::PropertyNotify(event) => {
+                if !self.x11_transfer_property(&event) {
+                    self.x11_property(event.window, event.atom);
+                }
+            }
             Event::ClientMessage(event) => self.x11_message(event),
             Event::SelectionRequest(event) => self.x11_selection_request(event),
             Event::SelectionNotify(event) => self.x11_selection_notify(event),

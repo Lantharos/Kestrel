@@ -22,7 +22,7 @@ pub(crate) use window::X11Window;
 
 use crate::Error;
 use crate::rect::Rect;
-use crate::xwayland::selection::Clipboard;
+use crate::xwayland::selection::Selections;
 use atoms::Atoms;
 
 const NONE: u32 = 0;
@@ -38,7 +38,7 @@ pub(crate) struct Wm {
     pub(crate) windows: HashMap<u32, X11Window>,
     pub(crate) focus: Option<u32>,
     pub(crate) stack: Vec<u32>,
-    pub(crate) clipboard: Clipboard,
+    pub(crate) selections: Selections,
 }
 
 impl Wm {
@@ -111,14 +111,16 @@ impl Wm {
             connection.set_selection_owner(window, selection, CURRENT_TIME)?;
         }
         xfixes::query_version(&connection, 5, 0)?.reply()?;
-        xfixes::select_selection_input(
-            &connection,
-            window,
-            atoms.CLIPBOARD,
-            SelectionEventMask::SET_SELECTION_OWNER
-                | SelectionEventMask::SELECTION_WINDOW_DESTROY
-                | SelectionEventMask::SELECTION_CLIENT_CLOSE,
-        )?;
+        for selection in [atoms.CLIPBOARD, AtomEnum::PRIMARY.into()] {
+            xfixes::select_selection_input(
+                &connection,
+                window,
+                selection,
+                SelectionEventMask::SET_SELECTION_OWNER
+                    | SelectionEventMask::SELECTION_WINDOW_DESTROY
+                    | SelectionEventMask::SELECTION_CLIENT_CLOSE,
+            )?;
+        }
         connection.flush()?;
         Ok(Self {
             connection,
@@ -128,7 +130,7 @@ impl Wm {
             windows: HashMap::new(),
             focus: None,
             stack: Vec::new(),
-            clipboard: Clipboard::default(),
+            selections: Selections::default(),
         })
     }
 

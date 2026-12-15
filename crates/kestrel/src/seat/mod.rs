@@ -11,7 +11,13 @@ pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use touch::Touch;
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
+use std::sync::Mutex;
+
+use wayland_protocols::wp::primary_selection::zv1::server::{
+    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
+    zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+};
 
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
@@ -36,9 +42,16 @@ pub(crate) enum Cursor {
     Hidden,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Board {
+    Clipboard,
+    Primary,
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) enum Selection {
     Client(WlDataSource),
+    Primary(ZwpPrimarySelectionSourceV1),
     X11(Vec<String>),
 }
 
@@ -53,7 +66,25 @@ impl Selection {
                         .mime_types
                         .clone()
                 }),
+            Self::Primary(source) => {
+                source
+                    .data::<Mutex<Vec<String>>>()
+                    .map_or_else(Vec::new, |mime_types| {
+                        mime_types
+                            .lock()
+                            .expect("source locks are never poisoned")
+                            .clone()
+                    })
+            }
             Self::X11(mime_types) => mime_types.clone(),
+        }
+    }
+
+    pub(crate) fn send(&self, mime_type: String, fd: BorrowedFd<'_>) {
+        match self {
+            Self::Client(source) if source.is_alive() => source.send(mime_type, fd),
+            Self::Primary(source) if source.is_alive() => source.send(mime_type, fd),
+            _ => {}
         }
     }
 }
@@ -84,6 +115,8 @@ pub(crate) struct Seat {
     pub(crate) cursor: Cursor,
     pub(crate) data_devices: Vec<WlDataDevice>,
     pub(crate) selection: Option<Selection>,
+    pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
+    pub(crate) primary: Option<Selection>,
     pub(crate) drag: Option<Drag>,
 }
 
@@ -109,12 +142,36 @@ impl Default for Seat {
             cursor: Cursor::Shape(DEFAULT_SHAPE),
             data_devices: Vec::new(),
             selection: None,
+            primary_devices: Vec::new(),
+            primary: None,
             drag: None,
         }
     }
 }
 
 impl Seat {
+    pub(crate) fn board(&self, board: Board) -> &Option<Selection> {
+        match board {
+            Board::Clipboard => &self.selection,
+            Board::Primary => &self.primary,
+        }
+    }
+
+    fn board_mut(&mut self, board: Board) -> &mut Option<Selection> {
+        match board {
+            Board::Clipboard => &mut self.selection,
+            Board::Primary => &mut self.primary,
+        }
+    }
+
+    pub(crate) fn replace_selection(
+        &mut self,
+        board: Board,
+        selection: Option<Selection>,
+    ) -> Option<Selection> {
+        std::mem::replace(self.board_mut(board), selection)
+    }
+
     pub(crate) fn pointers_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlPointer> {
         self.pointers
             .iter()

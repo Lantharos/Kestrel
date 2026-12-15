@@ -7,7 +7,7 @@ use wayland_server::protocol::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::seat::Selection;
+use crate::seat::{Board, Selection};
 use crate::state::State;
 use crate::surface::Role;
 
@@ -66,7 +66,7 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
                 if let Some(focus) = state.seat.keyboard_focus.clone()
                     && focus.same_client_as(&device.id())
                 {
-                    state.offer_selection(&device);
+                    state.offer_clipboard(&device);
                 }
                 state.seat.data_devices.push(device);
             }
@@ -103,7 +103,7 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
     ) {
         state.drag_source_gone(source);
         if state.seat.selection == Some(Selection::Client(source.clone())) {
-            state.set_selection(None);
+            state.set_selection(Board::Clipboard, None);
         }
     }
 }
@@ -148,7 +148,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                     }
                     return;
                 }
-                state.set_selection(source.map(Selection::Client));
+                state.set_selection(Board::Clipboard, source.map(Selection::Client));
             }
             _ => {}
         }
@@ -175,13 +175,9 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            wl_data_offer::Request::Receive { mime_type, fd } => match &data.source {
-                Selection::Client(source) if source.is_alive() => {
-                    source.send(mime_type, std::os::fd::AsFd::as_fd(&fd));
-                }
-                Selection::Client(_) => {}
-                Selection::X11(_) => state.receive_x11_selection(mime_type, fd),
-            },
+            wl_data_offer::Request::Receive { mime_type, fd } => {
+                state.receive_selection(Board::Clipboard, &data.source, mime_type, fd);
+            }
             wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
                 state.drag_accepted(mime_type);
             }
@@ -203,59 +199,5 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
         if data.drag {
             state.finish_drag(offer, false);
         }
-    }
-}
-
-impl State {
-    pub(crate) fn set_selection(&mut self, selection: Option<Selection>) {
-        if let Some(Selection::Client(previous)) =
-            std::mem::replace(&mut self.seat.selection, selection)
-            && Some(Selection::Client(previous.clone())) != self.seat.selection
-        {
-            previous.cancelled();
-        }
-        self.announce_selection();
-        self.claim_x11_selection();
-    }
-
-    pub(crate) fn announce_selection(&mut self) {
-        let Some(focus) = self.seat.keyboard_focus.clone() else {
-            return;
-        };
-        let devices: Vec<wl_data_device::WlDataDevice> = self
-            .seat
-            .data_devices
-            .iter()
-            .filter(|device| device.id().same_client_as(&focus))
-            .cloned()
-            .collect();
-        for device in devices {
-            self.offer_selection(&device);
-        }
-    }
-
-    fn offer_selection(&self, device: &wl_data_device::WlDataDevice) {
-        let Some(selection) = self.seat.selection.clone() else {
-            device.selection(None);
-            return;
-        };
-        let Some(client) = device.client() else {
-            return;
-        };
-        let Ok(offer) = client.create_resource::<wl_data_offer::WlDataOffer, _, State>(
-            &self.display,
-            device.version(),
-            OfferData {
-                source: selection.clone(),
-                drag: false,
-            },
-        ) else {
-            return;
-        };
-        device.data_offer(&offer);
-        for mime_type in selection.mime_types() {
-            offer.offer(mime_type);
-        }
-        device.selection(Some(&offer));
     }
 }

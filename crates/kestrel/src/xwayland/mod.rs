@@ -11,7 +11,7 @@ use x11rb::connection::Connection;
 
 use crate::Error;
 use crate::poller::{Poller, XWAYLAND};
-use crate::seat::Selection;
+use crate::seat::Board;
 use crate::state::State;
 use process::Process;
 use sockets::Sockets;
@@ -113,7 +113,8 @@ impl State {
         let wm = Wm::connect(stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.xwayland.wm = Some(wm);
-        self.claim_x11_selection();
+        self.claim_x11_selection(Board::Clipboard);
+        self.claim_x11_selection(Board::Primary);
         Ok(())
     }
 
@@ -122,9 +123,7 @@ impl State {
         self.xwayland.process = None;
         self.xwayland.pending_serials.clear();
         self.xwayland.committed_serials.clear();
-        if matches!(self.seat.selection, Some(Selection::X11(_))) {
-            self.set_selection(None);
-        }
+        self.forget_x11_selections();
         if let Some(sockets) = &self.xwayland.sockets {
             listen(&self.poller, sockets)?;
         }
