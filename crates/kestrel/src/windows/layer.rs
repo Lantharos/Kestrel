@@ -175,7 +175,7 @@ impl State {
         }
     }
 
-    pub(crate) fn layer_committed(&mut self, id: &ObjectId) {
+    pub(crate) fn layer_committed(&mut self, id: &ObjectId, detached: bool) {
         let has_content = self
             .surfaces
             .get(id)
@@ -193,7 +193,7 @@ impl State {
             && layer.mapped
             && layer.current.layer == LAYER_OVERLAY
             && layer.current.keyboard == KEYBOARD_EXCLUSIVE;
-        if was_mapped && !has_content {
+        if !has_content && (was_mapped || detached) {
             layer.committed = false;
             layer.configured_size = None;
         }

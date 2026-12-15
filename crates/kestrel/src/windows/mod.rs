@@ -271,14 +271,14 @@ impl Windows {
 }
 
 impl State {
-    pub(crate) fn role_committed(&mut self, id: &ObjectId) {
+    pub(crate) fn role_committed(&mut self, id: &ObjectId, detached: bool) {
         let Some(role) = self.surfaces.get(id).map(|surface| surface.role) else {
             return;
         };
         match role {
             Role::Toplevel => self.toplevel_committed(id),
             Role::Popup => self.popup_committed(id),
-            Role::Layer => self.layer_committed(id),
+            Role::Layer => self.layer_committed(id, detached),
             Role::Lock => self.lock_surface_committed(id),
             Role::Xwayland => self.xwayland_committed(id),
             Role::Decoration | Role::Unmanaged => self.damaged = true,

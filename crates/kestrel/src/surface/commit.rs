@@ -212,13 +212,14 @@ impl State {
             )
             .collect();
 
+        let detached = matches!(pending.buffer, Some(None));
         if let Some(buffer) = pending.buffer {
             self.apply_buffer(id, buffer, pending.release, buffer_damage);
         } else if let Some(surface) = self.surfaces.get_mut(id) {
             surface.upload.extend(buffer_damage);
         }
         self.apply_children(id);
-        self.role_committed(id);
+        self.role_committed(id, detached);
         if !self.captures.sessions.is_empty() {
             self.capture_committed(id);
         }
