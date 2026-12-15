@@ -1,3 +1,5 @@
+mod session;
+
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::{Duration, Instant};
 
@@ -12,6 +14,7 @@ use wayland_server::backend::ObjectId;
 use crate::Error;
 use crate::state::State;
 use crate::surface::Role;
+use session::SessionInhibitors;
 
 pub(crate) struct Notification {
     pub(crate) resource: ExtIdleNotificationV1,
@@ -27,6 +30,8 @@ pub(crate) struct Idle {
     last_input: Instant,
     notifications: Vec<Notification>,
     pub(crate) inhibitors: Vec<(ObjectId, ObjectId)>,
+    session: SessionInhibitors,
+    session_inhibited: bool,
 }
 
 impl Idle {
@@ -40,11 +45,45 @@ impl Idle {
             last_input: Instant::now(),
             notifications: Vec::new(),
             inhibitors: Vec::new(),
+            session: SessionInhibitors::follow()?,
+            session_inhibited: false,
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.timer.as_fd()
+    }
+
+    pub(crate) fn session_fd(&self) -> BorrowedFd<'_> {
+        self.session.fd()
+    }
+
+    fn session_changed(&mut self) {
+        let Some(inhibited) = self.session.latest() else {
+            return;
+        };
+        let lifted = self.session_inhibited && !inhibited;
+        self.session_inhibited = inhibited;
+        if lifted {
+            self.restart_inhibitable();
+        }
+    }
+
+    fn restart_inhibitable(&mut self) {
+        let now = Instant::now();
+        let mut earliest = None::<Instant>;
+        for notification in self
+            .notifications
+            .iter_mut()
+            .filter(|n| n.obeys_inhibitors && !n.idle)
+        {
+            notification.since = now;
+            let deadline = now + notification.timeout;
+            earliest = Some(earliest.map_or(deadline, |at| at.min(deadline)));
+        }
+        if let Some(deadline) = earliest {
+            self.arm(deadline);
+        }
     }
 
     pub(crate) fn add(
@@ -134,11 +173,17 @@ impl State {
         self.idle.expire(inhibited);
     }
 
+    pub(crate) fn session_inhibitors_changed(&mut self) {
+        self.idle.session_changed();
+    }
+
     fn idle_inhibited(&self) -> bool {
-        self.idle
-            .inhibitors
-            .iter()
-            .any(|(_, surface)| self.surface_shown(surface))
+        self.idle.session_inhibited
+            || self
+                .idle
+                .inhibitors
+                .iter()
+                .any(|(_, surface)| self.surface_shown(surface))
     }
 
     fn surface_shown(&self, id: &ObjectId) -> bool {

@@ -16,6 +16,7 @@ use kestrel_protocols::input_mode::server::kestrel_input_mode_v1::KestrelInputMo
 use crate::state::State;
 
 pub(crate) use input_method::Method;
+use input_mode::Posture;
 pub(crate) use popup::InputPopup;
 pub(crate) use text_input::TextInput;
 pub(crate) use virtual_keyboard::VirtualKeyboard;
@@ -29,11 +30,12 @@ pub(crate) struct Text {
     pub(crate) borrowed_keymap: Option<wayland_server::backend::ObjectId>,
     pub(crate) input_modes: Vec<KestrelInputModeV1>,
     pub(crate) touch: bool,
+    pub(crate) posture: Posture,
 }
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
     display.create_global::<State, ZwpInputMethodManagerV2, ()>(1, ());
     display.create_global::<State, ZwpVirtualKeyboardManagerV1, ()>(1, ());
-    display.create_global::<State, KestrelInputModeManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelInputModeManagerV1, ()>(2, ());
 }

@@ -1,3 +1,4 @@
+mod posture;
 mod touch;
 
 use std::cell::RefCell;
@@ -7,6 +8,7 @@ use std::rc::Rc;
 
 use input::event::keyboard::{KeyState, KeyboardEventTrait};
 use input::event::pointer::{Axis, ButtonState, PointerEventTrait, PointerScrollEvent};
+use input::event::switch::SwitchEvent;
 use input::event::{DeviceEvent, EventTrait, KeyboardEvent, PointerEvent};
 use input::{DeviceCapability, Libinput, LibinputInterface};
 
@@ -16,6 +18,7 @@ use crate::backend::Xkb;
 use crate::backend::keyboard::Keyboard;
 use crate::backend::native::session::Session;
 use crate::seat::Motion;
+use posture::Posture;
 
 const SOURCE_WHEEL: u32 = 0;
 const SOURCE_FINGER: u32 = 1;
@@ -41,6 +44,7 @@ pub(crate) struct Input {
     libinput: Libinput,
     pub(crate) keyboard: Keyboard,
     touchscreens: usize,
+    posture: Posture,
 }
 
 pub(crate) enum Action {
@@ -57,6 +61,7 @@ impl Input {
             libinput,
             keyboard: Keyboard::new(xkb, group)?,
             touchscreens: 0,
+            posture: Posture::default(),
         })
     }
 
@@ -82,6 +87,7 @@ impl Input {
                 input::Event::Device(DeviceEvent::Added(added)) => {
                     let mut device = added.device();
                     configure(&mut device);
+                    self.posture.added(&device);
                     if device.has_capability(DeviceCapability::Touch) {
                         self.touchscreens += 1;
                         if self.touchscreens == 1 {
@@ -90,6 +96,7 @@ impl Input {
                     }
                 }
                 input::Event::Device(DeviceEvent::Removed(removed)) => {
+                    self.posture.removed(&removed.device());
                     if removed.device().has_capability(DeviceCapability::Touch) {
                         self.touchscreens -= 1;
                         if self.touchscreens == 0 {
@@ -110,9 +117,11 @@ impl Input {
                 input::Event::Pointer(pointer) => translate_pointer(pointer, events),
                 input::Event::Touch(event) => touch::translate_touch(event, events),
                 input::Event::Gesture(event) => touch::translate_gesture(event, events),
+                input::Event::Switch(SwitchEvent::Toggle(toggle)) => self.posture.switched(&toggle),
                 _ => {}
             }
         }
+        self.posture.report(events);
         Ok(action)
     }
 }

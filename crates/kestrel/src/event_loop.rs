@@ -7,7 +7,8 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, Poller, SESSION_INHIBITORS, SETTINGS,
+    SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::remote::Injected;
 use crate::render::Renderer;
@@ -40,6 +41,9 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
+    state
+        .poller
+        .watch(state.idle.session_fd(), SESSION_INHIBITORS)?;
     state.poller.watch(state.input_sources.ibus().fd(), IBUS)?;
     state
         .poller
@@ -127,6 +131,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 SETTINGS => state.settings_changed(),
                 IDLE => state.idle_timer_fired(),
+                SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
                 IBUS => state.input_sources.ibus_changed(),
@@ -241,6 +246,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::Touch(event) => state.touch(event),
             Event::TouchAt(event) => state.touch_at(event),
             Event::Touchscreen(available) => state.touchscreen_changed(available),
+            Event::Posture { tablet, keyboard } => state.set_posture(tablet, keyboard),
             Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
             Event::KeyboardEnter { keys } => state.seat.pressed = keys,

@@ -23,13 +23,15 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <description summary="whether the seat is used by touch">
-    Lets a shell follow whether the person last pointed with a touchscreen or
-    with a mouse or touchpad, such as to show an on-screen keyboard only when
-    a text field is focused by touch.
+  <description summary="how the seat is used">
+    Lets a shell or a desktop service follow whether the person last pointed
+    with a touchscreen or with a mouse or touchpad, such as to show an
+    on-screen keyboard only when a text field is focused by touch, whether
+    the computer is used as a tablet and whether it has a keyboard to type
+    on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="1">
+  <interface name="kestrel_input_mode_manager_v1" version="2">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -37,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="1">
+  <interface name="kestrel_input_mode_v1" version="2">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -47,6 +49,26 @@
         scrolling with a pointer device turns it off.
       </description>
       <arg name="touch" type="uint" summary="1 in touch mode, 0 otherwise"/>
+    </event>
+
+    <event name="tablet_mode" since="2">
+      <description summary="the computer is or stops being used as a tablet">
+        Sent once when the object is created and again whenever it changes.
+        Only a computer with a touchscreen is used as a tablet. One with a
+        tablet mode switch, such as a convertible folded back or a detached
+        screen, is while the switch is on; one without a switch is while it
+        has no mouse or touchpad.
+      </description>
+      <arg name="tablet" type="uint" summary="1 in tablet mode, 0 otherwise"/>
+    </event>
+
+    <event name="keyboard" since="2">
+      <description summary="a keyboard to type on comes or goes">
+        Sent once when the object is created and again whenever it changes.
+        A keyboard plugged in or paired counts at any time, a built-in one
+        only while the computer isn't used as a tablet.
+      </description>
+      <arg name="attached" type="uint" summary="1 while a keyboard can be used, 0 otherwise"/>
     </event>
   </interface>
 </protocol>

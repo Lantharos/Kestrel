@@ -109,6 +109,10 @@ pub(crate) enum Event {
     Touch(TouchEvent),
     TouchAt(TouchEvent),
     Touchscreen(bool),
+    Posture {
+        tablet: bool,
+        keyboard: bool,
+    },
     Gesture(GestureEvent),
     Keymap {
         format: u32,
