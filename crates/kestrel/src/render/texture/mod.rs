@@ -67,6 +67,13 @@ fn create_view(
     }
 }
 
+pub(crate) struct LostTexture {
+    pub(crate) id: TextureId,
+    pub(crate) size: (u32, u32),
+    pub(crate) format: ClientFormat,
+    pub(crate) source: Source,
+}
+
 #[derive(Default)]
 pub(crate) struct Textures {
     slots: Vec<Option<Texture>>,
@@ -87,6 +94,10 @@ impl Textures {
                 TextureId(self.slots.len() as u32 - 1)
             }
         }
+    }
+
+    fn place(&mut self, id: TextureId, texture: Texture) {
+        self.slots[id.0 as usize] = Some(texture);
     }
 
     pub(crate) fn get(&self, id: TextureId) -> &Texture {
@@ -128,6 +139,34 @@ impl Textures {
             self.free.push(id.0);
             false
         });
+    }
+
+    pub(crate) fn lose(&mut self, gpu: &Gpu) -> Vec<LostTexture> {
+        let doomed: HashSet<TextureId> = self.doomed.drain(..).collect();
+        self.pinned.clear();
+        let mut lost = Vec::new();
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            let Some(texture) = slot.take() else {
+                continue;
+            };
+            texture.destroy(gpu);
+            let id = TextureId(index as u32);
+            if doomed.contains(&id) {
+                self.free.push(id.0);
+                continue;
+            }
+            lost.push(LostTexture {
+                id,
+                size: texture.size,
+                format: texture.format,
+                source: texture.source,
+            });
+        }
+        lost
+    }
+
+    pub(crate) fn forget(&mut self, id: TextureId) {
+        self.free.push(id.0);
     }
 
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {

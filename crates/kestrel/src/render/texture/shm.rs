@@ -4,7 +4,7 @@ use crate::Error;
 use crate::gpu::{Gpu, Staging};
 use crate::rect::Rect;
 use crate::render::texture::{
-    ClientFormat, Layout, Source, Texture, TextureId, Textures, create_view,
+    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures, create_view,
 };
 
 pub(crate) struct ShmUpload<'a> {
@@ -26,13 +26,12 @@ impl Textures {
         size: (u32, u32),
         format: ClientFormat,
     ) -> Result<TextureId, Error> {
-        self.create_owned(
-            gpu,
-            size,
-            format,
-            vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
-            Source::Shm,
-        )
+        Ok(self.insert(shm_texture(gpu, size, format)?))
+    }
+
+    pub(crate) fn restore_shm(&mut self, gpu: &Gpu, lost: &LostTexture) -> Result<(), Error> {
+        self.place(lost.id, shm_texture(gpu, lost.size, lost.format)?);
+        Ok(())
     }
 
     pub(crate) fn create_snapshot(
@@ -42,67 +41,13 @@ impl Textures {
     ) -> Result<TextureId, Error> {
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
             .expect("ARGB8888 is a client format");
-        self.create_owned(
+        Ok(self.insert(owned_texture(
             gpu,
             size,
             format,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
             Source::Snapshot,
-        )
-    }
-
-    fn create_owned(
-        &mut self,
-        gpu: &Gpu,
-        size: (u32, u32),
-        format: ClientFormat,
-        usage: vk::ImageUsageFlags,
-        source: Source,
-    ) -> Result<TextureId, Error> {
-        let device = &gpu.device;
-        let image = unsafe {
-            device.create_image(
-                &vk::ImageCreateInfo::default()
-                    .image_type(vk::ImageType::TYPE_2D)
-                    .format(format.vk)
-                    .extent(vk::Extent3D {
-                        width: size.0,
-                        height: size.1,
-                        depth: 1,
-                    })
-                    .mip_levels(1)
-                    .array_layers(1)
-                    .samples(vk::SampleCountFlags::TYPE_1)
-                    .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(usage)
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                    .initial_layout(vk::ImageLayout::UNDEFINED),
-                None,
-            )?
-        };
-        let requirements = unsafe { device.get_image_memory_requirements(image) };
-        let memory = unsafe {
-            device.allocate_memory(
-                &vk::MemoryAllocateInfo::default()
-                    .allocation_size(requirements.size)
-                    .memory_type_index(
-                        gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-                    ),
-                None,
-            )?
-        };
-        unsafe { device.bind_image_memory(image, memory, 0)? };
-        let view = create_view(gpu, image, format.vk)?;
-        Ok(self.insert(Texture {
-            image,
-            view,
-            memory,
-            size,
-            format,
-            source,
-            layout: Layout::Fresh,
-            last_used: 0,
-        }))
+        )?))
     }
 
     pub(crate) fn stage(
@@ -169,4 +114,67 @@ impl Textures {
             regions,
         })
     }
+}
+
+fn shm_texture(gpu: &Gpu, size: (u32, u32), format: ClientFormat) -> Result<Texture, Error> {
+    owned_texture(
+        gpu,
+        size,
+        format,
+        vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
+        Source::Shm,
+    )
+}
+
+fn owned_texture(
+    gpu: &Gpu,
+    size: (u32, u32),
+    format: ClientFormat,
+    usage: vk::ImageUsageFlags,
+    source: Source,
+) -> Result<Texture, Error> {
+    let device = &gpu.device;
+    let image = unsafe {
+        device.create_image(
+            &vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(format.vk)
+                .extent(vk::Extent3D {
+                    width: size.0,
+                    height: size.1,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(1)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .tiling(vk::ImageTiling::OPTIMAL)
+                .usage(usage)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                .initial_layout(vk::ImageLayout::UNDEFINED),
+            None,
+        )?
+    };
+    let requirements = unsafe { device.get_image_memory_requirements(image) };
+    let memory = unsafe {
+        device.allocate_memory(
+            &vk::MemoryAllocateInfo::default()
+                .allocation_size(requirements.size)
+                .memory_type_index(
+                    gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
+                ),
+            None,
+        )?
+    };
+    unsafe { device.bind_image_memory(image, memory, 0)? };
+    let view = create_view(gpu, image, format.vk)?;
+    Ok(Texture {
+        image,
+        view,
+        memory,
+        size,
+        format,
+        source,
+        layout: Layout::Fresh,
+        last_used: 0,
+    })
 }

@@ -1,6 +1,7 @@
 mod buffer;
 mod commit;
 mod destroy;
+mod recover;
 mod region;
 mod state;
 

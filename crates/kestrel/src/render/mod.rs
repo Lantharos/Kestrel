@@ -23,7 +23,9 @@ use draw::{Draw, TargetDraw};
 use frame::Frame;
 use output::{OutputFormat, View};
 use pipeline::Pipelines;
-use texture::{ClientFormat, DmabufParams, ImportableModifier, PendingCopy, ShmUpload, Textures};
+use texture::{
+    ClientFormat, DmabufParams, ImportableModifier, LostTexture, PendingCopy, ShmUpload, Textures,
+};
 
 const FRAMES_IN_FLIGHT: usize = 3;
 const OUTPUT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -132,9 +134,7 @@ impl Renderer {
     pub(crate) fn new(main_device: u64) -> Result<Self, Error> {
         let gpu = Gpu::new(main_device)?;
         let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;
-        let frames = (0..FRAMES_IN_FLIGHT)
-            .map(|_| Frame::new(&gpu))
-            .collect::<Result<_, _>>()?;
+        let frames = new_frames(&gpu)?;
         Ok(Self {
             importable: texture::importable_modifiers(&gpu),
             gpu,
@@ -199,7 +199,7 @@ impl Renderer {
         if self.views[&id].size == size {
             return Ok(());
         }
-        unsafe { self.gpu.device.device_wait_idle()? };
+        self.gpu.wait_idle()?;
         let view = self.views.get_mut(&id).expect("outputs keep their view");
         view.clear(&self.gpu, &mut self.retired);
         view.size = size;
@@ -207,7 +207,7 @@ impl Renderer {
     }
 
     pub(crate) fn destroy_view(&mut self, id: u32) -> Result<(), Error> {
-        unsafe { self.gpu.device.device_wait_idle()? };
+        self.gpu.wait_idle()?;
         if let Some(mut view) = self.views.remove(&id) {
             view.clear(&self.gpu, &mut self.retired);
         }
@@ -394,26 +394,66 @@ impl Renderer {
         }
         Ok((rendered, presentations))
     }
+
+    pub(crate) fn recover(&mut self) -> Result<Vec<LostTexture>, Error> {
+        let gpu = self.gpu.recreate()?;
+        let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;
+        let frames = new_frames(&gpu)?;
+        let old = std::mem::replace(&mut self.gpu, gpu);
+        destroy_frames(&mut self.frames, &mut self.staging, &old);
+        for view in self.views.values_mut() {
+            view.clear(&old, &mut self.retired);
+        }
+        let lost = self.textures.lose(&old);
+        std::mem::replace(&mut self.pipelines, pipelines).destroy(&old);
+        old.destroy();
+        self.frames = frames;
+        self.staging = (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect();
+        self.importable = texture::importable_modifiers(&self.gpu);
+        self.current = 0;
+        self.begun = false;
+        self.copies.clear();
+        self.drawn.clear();
+        self.new_targets.clear();
+        self.completed = self.serial;
+        Ok(lost)
+    }
+
+    pub(crate) fn restore_shm(&mut self, lost: &LostTexture) -> Result<(), Error> {
+        self.textures.restore_shm(&self.gpu, lost)
+    }
+
+    pub(crate) fn restore_dmabuf(
+        &mut self,
+        id: TextureId,
+        params: &DmabufParams,
+    ) -> Result<(), Error> {
+        self.textures.restore_dmabuf(&self.gpu, id, params)
+    }
+}
+
+fn destroy_frames(frames: &mut [Frame], staging: &mut [Staging], gpu: &Gpu) {
+    for frame in frames {
+        frame.destroy(gpu);
+    }
+    for staging in staging {
+        staging.destroy(gpu);
+    }
+}
+
+fn new_frames(gpu: &Gpu) -> Result<Vec<Frame>, Error> {
+    (0..FRAMES_IN_FLIGHT).map(|_| Frame::new(gpu)).collect()
 }
 
 impl Drop for Renderer {
     fn drop(&mut self) {
-        let gpu = &self.gpu;
-        unsafe {
-            let _ = gpu.device.device_wait_idle();
-            for frame in &mut self.frames {
-                frame.destroy(gpu);
-            }
-            for staging in &mut self.staging {
-                staging.destroy(gpu);
-            }
-            for view in self.views.values_mut() {
-                view.clear(gpu, &mut self.retired);
-            }
-            self.textures.destroy(gpu);
-            self.pipelines.destroy(gpu);
-            gpu.device.destroy_device(None);
-            gpu.instance.destroy_instance(None);
+        let _ = self.gpu.wait_idle();
+        destroy_frames(&mut self.frames, &mut self.staging, &self.gpu);
+        for view in self.views.values_mut() {
+            view.clear(&self.gpu, &mut self.retired);
         }
+        self.textures.destroy(&self.gpu);
+        self.pipelines.destroy(&self.gpu);
+        self.gpu.destroy();
     }
 }

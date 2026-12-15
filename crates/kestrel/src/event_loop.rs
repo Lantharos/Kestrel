@@ -5,6 +5,7 @@ use wayland_server::{Display, ListeningSocket};
 
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
+use crate::gpu::is_device_lost;
 use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
@@ -52,7 +53,12 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         for &key in &keys {
             backend.set_variable_refresh(key, state.wants_variable_refresh(key));
         }
-        state.render(&mut backend)?;
+        if let Err(error) = state.render(&mut backend) {
+            if !is_device_lost(&error) {
+                return Err(error);
+            }
+            state.recover_gpu(&mut backend)?;
+        }
         state.announce_lock();
         for key in keys {
             if backend.ready(key) && state.wants_frame(key) {

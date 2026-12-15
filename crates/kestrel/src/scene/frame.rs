@@ -32,7 +32,9 @@ impl State {
         let uploads: Vec<ObjectId> = self
             .surfaces
             .iter()
-            .filter(|(_, surface)| matches!(surface.attached, Some(Attached::Shm(_))))
+            .filter(|(_, surface)| {
+                !surface.upload.is_empty() && matches!(surface.attached, Some(Attached::Shm(_)))
+            })
             .map(|(id, _)| id.clone())
             .collect();
         if ready.is_empty() && uploads.is_empty() && !self.renderer.begun() {
@@ -171,13 +173,12 @@ impl State {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return Ok(());
         };
-        let Some(Attached::Shm(buffer)) = surface.attached.take() else {
+        let Some(Attached::Shm(buffer)) = &surface.attached else {
             return Ok(());
         };
         let damage = std::mem::take(&mut surface.upload);
         if let (Some(content), Some(BufferData::Shm(shm))) =
             (surface.content, buffer.data::<BufferData>())
-            && !damage.is_empty()
         {
             let renderer = &mut self.renderer;
             shm.pool.with_bytes(|bytes| {
@@ -191,7 +192,6 @@ impl State {
                 )
             })?;
         }
-        buffer.release();
         Ok(())
     }
 

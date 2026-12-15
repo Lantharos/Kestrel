@@ -28,66 +28,80 @@ impl Textures {
         gpu: &Gpu,
         params: &DmabufParams,
     ) -> Result<TextureId, Error> {
-        let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
-        if !shares_one_buffer(&params.planes)? {
-            return Err("dmabuf planes from separate buffers are not supported".into());
-        }
-        let device = &gpu.device;
-        let layouts: Vec<_> = params
-            .planes
-            .iter()
-            .map(|plane| vk::SubresourceLayout {
-                offset: u64::from(plane.offset),
-                row_pitch: u64::from(plane.stride),
-                ..Default::default()
-            })
-            .collect();
-        let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
-            .drm_format_modifier(params.modifier)
-            .plane_layouts(&layouts);
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let image = unsafe {
-            device.create_image(
-                &vk::ImageCreateInfo::default()
-                    .image_type(vk::ImageType::TYPE_2D)
-                    .format(format.vk)
-                    .extent(vk::Extent3D {
-                        width: params.size.0,
-                        height: params.size.1,
-                        depth: 1,
-                    })
-                    .mip_levels(1)
-                    .array_layers(1)
-                    .samples(vk::SampleCountFlags::TYPE_1)
-                    .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-                    .usage(vk::ImageUsageFlags::SAMPLED)
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                    .initial_layout(vk::ImageLayout::UNDEFINED)
-                    .push(&mut external)
-                    .push(&mut explicit),
-                None,
-            )?
-        };
-        let memory = match import_memory(gpu, image, &params.planes[0].fd) {
-            Ok(memory) => memory,
-            Err(error) => {
-                unsafe { device.destroy_image(image, None) };
-                return Err(error);
-            }
-        };
-        let view = create_view(gpu, image, format.vk)?;
-        Ok(self.insert(Texture {
-            image,
-            view,
-            memory,
-            size: params.size,
-            format,
-            source: Source::Dmabuf,
-            layout: Layout::Fresh,
-            last_used: 0,
-        }))
+        Ok(self.insert(import(gpu, params)?))
     }
+
+    pub(crate) fn restore_dmabuf(
+        &mut self,
+        gpu: &Gpu,
+        id: TextureId,
+        params: &DmabufParams,
+    ) -> Result<(), Error> {
+        self.place(id, import(gpu, params)?);
+        Ok(())
+    }
+}
+
+fn import(gpu: &Gpu, params: &DmabufParams) -> Result<Texture, Error> {
+    let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
+    if !shares_one_buffer(&params.planes)? {
+        return Err("dmabuf planes from separate buffers are not supported".into());
+    }
+    let device = &gpu.device;
+    let layouts: Vec<_> = params
+        .planes
+        .iter()
+        .map(|plane| vk::SubresourceLayout {
+            offset: u64::from(plane.offset),
+            row_pitch: u64::from(plane.stride),
+            ..Default::default()
+        })
+        .collect();
+    let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+        .drm_format_modifier(params.modifier)
+        .plane_layouts(&layouts);
+    let mut external = vk::ExternalMemoryImageCreateInfo::default()
+        .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+    let image = unsafe {
+        device.create_image(
+            &vk::ImageCreateInfo::default()
+                .image_type(vk::ImageType::TYPE_2D)
+                .format(format.vk)
+                .extent(vk::Extent3D {
+                    width: params.size.0,
+                    height: params.size.1,
+                    depth: 1,
+                })
+                .mip_levels(1)
+                .array_layers(1)
+                .samples(vk::SampleCountFlags::TYPE_1)
+                .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+                .usage(vk::ImageUsageFlags::SAMPLED)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                .initial_layout(vk::ImageLayout::UNDEFINED)
+                .push(&mut external)
+                .push(&mut explicit),
+            None,
+        )?
+    };
+    let memory = match import_memory(gpu, image, &params.planes[0].fd) {
+        Ok(memory) => memory,
+        Err(error) => {
+            unsafe { device.destroy_image(image, None) };
+            return Err(error);
+        }
+    };
+    let view = create_view(gpu, image, format.vk)?;
+    Ok(Texture {
+        image,
+        view,
+        memory,
+        size: params.size,
+        format,
+        source: Source::Dmabuf,
+        layout: Layout::Fresh,
+        last_used: 0,
+    })
 }
 
 fn import_memory(gpu: &Gpu, image: vk::Image, fd: &OwnedFd) -> Result<vk::DeviceMemory, Error> {

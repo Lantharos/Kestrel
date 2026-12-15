@@ -139,6 +139,8 @@ impl Head {
         let _ = card.close_buffer(entry.gem);
         if self.shown.is_some_and(|(shown, _)| shown == id) {
             self.shown = None;
+            self.modeset = true;
+            self.cursor_dirty = true;
         }
         true
     }

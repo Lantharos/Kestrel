@@ -40,10 +40,19 @@ pub(crate) struct Gpu {
     pub(crate) family: u32,
     pub(crate) render_node: Arc<RenderNode>,
     pub(crate) render_device: u64,
+    main_device: u64,
 }
 
 impl Gpu {
     pub(crate) fn new(main_device: u64) -> Result<Self, Error> {
+        Self::create(main_device, None)
+    }
+
+    pub(crate) fn recreate(&self) -> Result<Self, Error> {
+        Self::create(self.main_device, Some(self.render_node.clone()))
+    }
+
+    fn create(main_device: u64, render_node: Option<Arc<RenderNode>>) -> Result<Self, Error> {
         let entry = unsafe { ash::Entry::load()? };
         let app = vk::ApplicationInfo::default()
             .application_name(c"Kestrel")
@@ -56,7 +65,10 @@ impl Gpu {
             )?
         };
         let (physical, family, render_minor) = pick_device(&instance, main_device)?;
-        let render_node = Arc::new(RenderNode::open(render_minor)?);
+        let render_node = match render_node {
+            Some(render_node) => render_node,
+            None => Arc::new(RenderNode::open(render_minor)?),
+        };
         let render_device = render_node.device_number()?;
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
 
@@ -97,7 +109,22 @@ impl Gpu {
             family,
             render_node,
             render_device,
+            main_device,
         })
+    }
+
+    pub(crate) fn wait_idle(&self) -> Result<(), Error> {
+        match unsafe { self.device.device_wait_idle() } {
+            Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn destroy(&self) {
+        unsafe {
+            self.device.destroy_device(None);
+            self.instance.destroy_instance(None);
+        }
     }
 
     pub(crate) fn memory_type(
@@ -166,6 +193,10 @@ fn supports_extensions(
             .iter()
             .any(|extension| extension.extension_name_as_c_str() == Ok(*wanted))
     }))
+}
+
+pub(crate) fn is_device_lost(error: &Error) -> bool {
+    error.downcast_ref::<vk::Result>() == Some(&vk::Result::ERROR_DEVICE_LOST)
 }
 
 pub(crate) fn color_range() -> vk::ImageSubresourceRange {
