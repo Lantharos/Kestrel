@@ -70,6 +70,7 @@ impl Native {
             pending,
         };
         let mut queued = std::mem::take(&mut native.pending);
+        native.dispatch_input(&mut queued)?;
         if native.session.borrow().active() {
             native.take_over(&mut queued)?;
         }
@@ -101,11 +102,7 @@ impl Native {
         match token {
             SESSION => self.dispatch_session(&mut events)?,
             DISPLAY => self.drm.dispatch(&mut events)?,
-            INPUT => {
-                if let Some(Action::SwitchSession(target)) = self.input.dispatch(&mut events)? {
-                    self.session.borrow_mut().switch_to(target);
-                }
-            }
+            INPUT => self.dispatch_input(&mut events)?,
             HOTPLUG => {
                 let ours = self
                     .hotplug
@@ -125,6 +122,13 @@ impl Native {
             _ => {}
         }
         Ok(events)
+    }
+
+    fn dispatch_input(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        if let Some(Action::SwitchSession(target)) = self.input.dispatch(events)? {
+            self.session.borrow_mut().switch_to(target);
+        }
+        Ok(())
     }
 
     fn dispatch_session(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
@@ -154,6 +158,7 @@ impl Native {
                 }
                 SeatEvent::Enable => {
                     self.input.resume();
+                    self.dispatch_input(events)?;
                     self.take_over(events)?;
                 }
             }
