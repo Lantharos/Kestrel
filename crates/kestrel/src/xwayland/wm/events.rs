@@ -44,12 +44,14 @@ impl State {
                         ),
                     ),
                 );
+                self.x11_windows_changed();
             }
             Event::DestroyNotify(event) => {
                 self.dissociate(event.window);
                 if let Some(wm) = self.xwayland.wm.as_mut() {
                     wm.windows.remove(&event.window);
                 }
+                self.x11_windows_changed();
             }
             Event::MapRequest(event) => {
                 let properties = wm.read_all(event.window);

@@ -1,10 +1,12 @@
 mod associate;
+mod linger;
 mod process;
 mod selection;
 mod sockets;
 mod wm;
 
 use std::collections::HashMap;
+use std::os::fd::OwnedFd;
 
 use wayland_server::backend::ObjectId;
 use x11rb::connection::Connection;
@@ -21,31 +23,35 @@ const LISTENING: std::ops::Range<u64> = XWAYLAND.start..XWAYLAND.start + 2;
 const READY: u64 = XWAYLAND.start + 2;
 const EXITED: u64 = XWAYLAND.start + 3;
 const CONNECTION: u64 = XWAYLAND.start + 4;
+const LINGERED: u64 = XWAYLAND.start + 5;
 
 #[derive(Default)]
 pub(crate) struct Xwayland {
     sockets: Option<Sockets>,
     process: Option<Process>,
     wm: Option<Wm>,
+    linger: Option<OwnedFd>,
     pub(crate) pending_serials: HashMap<ObjectId, u64>,
     committed_serials: HashMap<u64, ObjectId>,
 }
 
 impl Xwayland {
     pub(crate) fn open(poller: &Poller) -> Self {
-        let sockets = match Sockets::open().and_then(|sockets| {
+        match Sockets::open().and_then(|sockets| {
             listen(poller, &sockets)?;
-            Ok(sockets)
+            let linger = linger::timer()?;
+            poller.watch(&linger, LINGERED)?;
+            Ok((sockets, linger))
         }) {
-            Ok(sockets) => Some(sockets),
+            Ok((sockets, linger)) => Self {
+                sockets: Some(sockets),
+                linger: Some(linger),
+                ..Self::default()
+            },
             Err(error) => {
                 eprintln!("kestrel: X11 apps are unavailable: {error}");
-                None
+                Self::default()
             }
-        };
-        Self {
-            sockets,
-            ..Self::default()
         }
     }
 
@@ -79,6 +85,7 @@ impl State {
                 self.dispatch_x11();
                 Ok(())
             }
+            LINGERED => self.xwayland_lingered(),
             _ => Ok(()),
         };
         if let Err(error) = result {
@@ -115,6 +122,7 @@ impl State {
         self.xwayland.wm = Some(wm);
         self.claim_x11_selection(Board::Clipboard);
         self.claim_x11_selection(Board::Primary);
+        self.x11_windows_changed();
         Ok(())
     }
 
