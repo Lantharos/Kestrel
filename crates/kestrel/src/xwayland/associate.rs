@@ -42,10 +42,12 @@ impl State {
         window.requested = properties.positioned.then_some((inner.x0, inner.y0));
         window.decorated = decorations && properties.framed();
         window.listing.title = properties.title.clone();
-        window.listing.app_id = properties.class.clone();
+        window.pid = properties.pid;
+        let class = properties.class.clone();
         let (maximized, fullscreen) = (x11.wants_maximized, x11.wants_fullscreen);
         self.set_role(&surface, Role::Toplevel);
         self.windows.stack.insert(0, window);
+        self.describe_window(&surface, None, Some(class));
         if maximized {
             self.set_maximized(&surface, true);
         }

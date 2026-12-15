@@ -92,8 +92,11 @@ impl State {
         if let Some(title) = title {
             window.listing.title = title;
         }
-        if let Some(app_id) = app_id {
-            window.listing.app_id = app_id;
+        if let Some(class) = app_id.filter(|class| window.class.as_ref() != Some(class)) {
+            let identity = crate::windows::identify(&class, window.pid);
+            window.listing.app_id = identity.app_id;
+            window.game = identity.game;
+            window.class = Some(class);
         }
         for handle in &window.listing.handles {
             window.listing.describe(handle);

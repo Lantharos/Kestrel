@@ -8,6 +8,7 @@ use wayland_server::{
 };
 
 use crate::state::State;
+use crate::surface::Shows;
 
 impl GlobalDispatch<WpContentTypeManagerV1, ()> for State {
     fn bind(
@@ -49,15 +50,17 @@ impl Dispatch<WpContentTypeV1, ObjectId> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let game = match request {
-            wp_content_type_v1::Request::SetContentType { content_type } => {
-                content_type == WEnum::Value(Type::Game)
-            }
-            wp_content_type_v1::Request::Destroy => false,
+        let shows = match request {
+            wp_content_type_v1::Request::SetContentType { content_type } => match content_type {
+                WEnum::Value(Type::Game) => Shows::Game,
+                WEnum::Value(Type::Photo | Type::Video) => Shows::Media,
+                _ => Shows::Unknown,
+            },
+            wp_content_type_v1::Request::Destroy => Shows::Unknown,
             _ => return,
         };
         if let Some(surface) = state.surfaces.get_mut(surface) {
-            surface.pending.game = Some(game);
+            surface.pending.shows = Some(shows);
         }
     }
 }

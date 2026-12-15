@@ -48,6 +48,7 @@ pub(crate) struct Properties {
     pub(crate) max_size: (i32, i32),
     pub(crate) positioned: bool,
     pub(crate) margins: [i32; 4],
+    pub(crate) pid: Option<i32>,
 }
 
 impl Properties {
@@ -106,6 +107,7 @@ impl Wm {
             self.atoms._MOTIF_WM_HINTS,
             self.atoms._NET_WM_WINDOW_TYPE,
             self.atoms._GTK_FRAME_EXTENTS,
+            self.atoms._NET_WM_PID,
         ] {
             self.read(window, atom, &mut properties);
         }
@@ -192,6 +194,13 @@ impl Wm {
                     }
                     _ => [0; 4],
                 };
+            }
+            atom if atom == atoms._NET_WM_PID => {
+                properties.pid = self
+                    .atoms_of(window, atom)
+                    .first()
+                    .map(|&pid| pid as i32)
+                    .filter(|&pid| pid > 0);
             }
             _ => return false,
         }

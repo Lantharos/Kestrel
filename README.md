@@ -27,7 +27,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - When the GPU resets, Kestrel starts over on a new device and every window stays where it was
 - Keys follow the first keyboard layout and the layout options picked in Settings, and change as soon as they do
 - Ctrl+Alt+F1 to F12 switch consoles, and Kestrel gives up and takes back its devices as the console changes
-- A display with variable refresh follows a fullscreen window only while that window says it shows a game, through `wp_content_type_v1`
+- A display with variable refresh follows a fullscreen game: a window that says it shows a game through `wp_content_type_v1`, or one Kestrel knows as a game because Steam, Lutris or Heroic started it or its desktop entry lists it under games, unless it says it shows a photo or video. With variable refresh set to follow every fullscreen window in Settings, it does
 
 ## What apps get
 
@@ -41,7 +41,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Windows with squircle corners, an outline and a soft shadow, which grow in when they open, fade out when they close and fly to their taskbar button when minimized. Maximized and fullscreen windows are square, and a focused fullscreen window covers the shell's panels
 - Title bars drawn by the shell: windows that ask for server-side decorations through `xdg-decoration` get a 40px bar above them, which the shell fills with a surface of its own through `kestrel_decoration_v1` and can open a window menu from, and can be resized from 8px past their edges. Windows with title bars of their own can have a hidden one, so the window menu they ask for with `show_window_menu` opens from the shell too
 - Windows come forward through `xdg-activation-v1` only with a token made for the latest key press or click. A window that opens, or asks to come forward, after the person moved on stays behind the window they are using and asks for attention instead
-- A window list for the shell through `ext_foreign_toplevel_list_v1`, which `kestrel_toplevel_control_v1` extends with activating, minimizing and closing windows, keeping them always on top, hearing which ones want attention, telling Kestrel where each window's button is and passing on the icon each window sets through `xdg-toplevel-icon`, by name or as pixels
+- A window list for the shell through `ext_foreign_toplevel_list_v1`, where windows of Steam games carry `steam_app_<id>` as their app id, which `kestrel_toplevel_control_v1` extends with activating, minimizing and closing windows, keeping them always on top, hearing which ones want attention, telling Kestrel where each window's button is and passing on the icon each window sets through `xdg-toplevel-icon`, by name or as pixels
 - Shortcuts for the shell through `kestrel_shortcut_manager_v1`, including ones made of held modifiers alone such as Super, after Kestrel's own: switching consoles, and closing, minimizing and maximizing the focused window with the keys picked in Settings
 - Apps such as virtual machines and remote desktops can take every shortcut with `zwp_keyboard_shortcuts_inhibit_manager_v1`, until Super+Escape gives them back
 - X11 apps through Xwayland, which starts the first time one connects to the display Kestrel sets in `DISPLAY`. Their windows get the shell's title bars unless they draw their own, and share focus, stacking, maximizing, fullscreen, attention and the clipboard with Wayland windows; menus and tooltips show where the app puts them

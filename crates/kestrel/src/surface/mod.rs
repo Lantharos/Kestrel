@@ -61,6 +61,13 @@ pub(crate) struct Subsurface {
     pub(crate) synchronized: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Shows {
+    Unknown,
+    Game,
+    Media,
+}
+
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
     pub(crate) pending: Pending,
@@ -74,7 +81,7 @@ pub(crate) struct Surface {
     pub(crate) scale: i32,
     pub(crate) viewport_source: Option<ViewportSource>,
     pub(crate) viewport_destination: Option<(i32, i32)>,
-    pub(crate) game: bool,
+    pub(crate) shows: Shows,
     pub(crate) input: Option<Region>,
     pub(crate) blur: Option<Region>,
     pub(crate) corners: Vec<Corner>,
@@ -108,7 +115,7 @@ impl Surface {
             scale: 1,
             viewport_source: None,
             viewport_destination: None,
-            game: false,
+            shows: Shows::Unknown,
             input: None,
             blur: None,
             corners: Vec::new(),

@@ -5,6 +5,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
+use crate::surface::Shows;
 
 impl State {
     pub(super) fn update_surface_outputs(&mut self) {
@@ -132,10 +133,15 @@ impl State {
             .find(|window| window.visible() && self.shown_on(&window.surface, output))
             .is_some_and(|window| {
                 window.fullscreen
-                    && self
+                    && match self
                         .surfaces
                         .get(&window.surface)
-                        .is_some_and(|surface| surface.game)
+                        .map(|surface| surface.shows)
+                    {
+                        Some(Shows::Game) => true,
+                        Some(Shows::Media) => false,
+                        _ => self.refresh_follows_fullscreen || window.game,
+                    }
             })
     }
 }

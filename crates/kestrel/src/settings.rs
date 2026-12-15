@@ -11,6 +11,7 @@ use crate::Error;
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
 const XKB_OPTIONS: &str = "/org/gnome/desktop/input-sources/xkb-options";
+const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -71,6 +72,13 @@ impl Settings {
             .and_then(|file| file.hash_table().ok()?.get::<String>(COLOR_SCHEME).ok())
             .is_some_and(|scheme| scheme == "prefer-dark");
         if dark { Scheme::Dark } else { Scheme::Light }
+    }
+
+    pub(crate) fn refresh_follows_fullscreen(&self) -> bool {
+        File::from_file(&self.database)
+            .ok()
+            .and_then(|file| file.hash_table().ok()?.get::<String>(VARIABLE_REFRESH).ok())
+            .is_some_and(|choice| choice == "fullscreen")
     }
 
     pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {

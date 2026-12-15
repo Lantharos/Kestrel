@@ -74,6 +74,7 @@ pub(crate) struct State {
     pub(crate) running: bool,
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
+    pub(crate) refresh_follows_fullscreen: bool,
     pub(crate) layout: Layout,
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
@@ -127,6 +128,7 @@ impl State {
             software_cursor: None,
             running: true,
             scheme: settings.scheme(),
+            refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
             layout: settings.layout(),
             settings,
             xwayland: Xwayland::default(),
@@ -139,6 +141,7 @@ impl State {
     pub(crate) fn settings_changed(&mut self) -> Option<&Layout> {
         self.settings.drain();
         self.shortcuts.reload(&self.settings);
+        self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;

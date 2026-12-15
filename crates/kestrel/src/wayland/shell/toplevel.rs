@@ -38,17 +38,21 @@ impl State {
             );
         }
         let identifier = format!("kestrel-{}", self.next_serial());
-        self.windows.stack.insert(
-            0,
-            Window::new(
-                surface.clone(),
-                Shell::Xdg {
-                    xdg_surface: xdg_surface.clone(),
-                    toplevel,
-                },
-                identifier,
-            ),
+        let pid = toplevel
+            .client()
+            .and_then(|client| client.get_credentials(&self.display).ok())
+            .map(|credentials| credentials.pid);
+        let mut window = Window::new(
+            surface.clone(),
+            Shell::Xdg {
+                xdg_surface: xdg_surface.clone(),
+                toplevel,
+            },
+            identifier,
         );
+        window.pid = pid;
+        self.windows.stack.insert(0, window);
+        self.describe_window(surface, None, Some(String::new()));
     }
 
     fn pointer_grab_allowed(&self, surface: &ObjectId) -> bool {
