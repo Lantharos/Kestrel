@@ -45,6 +45,7 @@ impl Ghost {
             look: Some(self.look),
             shadow: true,
             motion: Default::default(),
+            copy: None,
         })
     }
 }

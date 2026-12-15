@@ -1,6 +1,7 @@
 mod control;
 mod decoration;
 mod icon;
+mod preview;
 
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
     ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
@@ -13,6 +14,7 @@ use wayland_protocols::xdg::toplevel_icon::v1::server::xdg_toplevel_icon_manager
 
 use kestrel_protocols::decoration::server::kestrel_decoration_manager_v1::KestrelDecorationManagerV1;
 use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_manager_v1::KestrelToplevelControlManagerV1;
+use kestrel_protocols::window_preview::server::kestrel_window_preview_manager_v1::KestrelWindowPreviewManagerV1;
 
 pub(crate) use control::Controls;
 pub(crate) use icon::Icon;
@@ -25,6 +27,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, KestrelToplevelControlManagerV1, ()>(4, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(1, ());
 }
 
 #[derive(Default)]

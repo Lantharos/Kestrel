@@ -2,18 +2,20 @@ use std::collections::HashMap;
 
 use wayland_server::backend::ObjectId;
 
-use crate::rect::Rect;
+use crate::rect::{Area, Rect};
 use crate::render::TextureId;
 use crate::scene::Element;
 use crate::state::State;
 
-fn key(element: &Element) -> (&ObjectId, TextureId) {
-    (&element.surface, element.texture)
+type Key<'a> = (&'a ObjectId, TextureId, Option<&'a ObjectId>);
+
+fn key(element: &Element) -> Key<'_> {
+    (&element.surface, element.texture, element.copy.as_ref())
 }
 
 impl State {
     pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
-        let previous: HashMap<(&ObjectId, TextureId), &Element> = self
+        let previous: HashMap<Key, &Element> = self
             .scene
             .elements
             .iter()
@@ -43,8 +45,10 @@ impl State {
                                 .damage
                                 .iter()
                                 .map(|rect| {
-                                    rect.translate(element.rect.x0, element.rect.y0)
-                                        .intersect(element.rect)
+                                    let placed = rect
+                                        .translate(element.rect.x0, element.rect.y0)
+                                        .intersect(element.rect);
+                                    element.motion.apply(Area::of(placed)).bounds()
                                 })
                                 .filter(|rect| !rect.is_empty()),
                         );
@@ -53,7 +57,7 @@ impl State {
             }
             wallpaper_changed |= element.background && damage.len() > before;
         }
-        let current: HashMap<(&ObjectId, TextureId), usize> = elements
+        let current: HashMap<Key, usize> = elements
             .iter()
             .enumerate()
             .map(|(index, element)| (key(element), index))
@@ -64,7 +68,7 @@ impl State {
                 wallpaper_changed |= element.background;
             }
         }
-        let kept_before: Vec<(&ObjectId, TextureId)> = self
+        let kept_before: Vec<Key> = self
             .scene
             .elements
             .iter()

@@ -102,6 +102,7 @@ impl State {
             look: None,
             shadow: false,
             motion: Motion::default(),
+            copy: None,
         })
     }
 }

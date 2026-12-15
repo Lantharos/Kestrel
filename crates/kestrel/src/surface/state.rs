@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use wayland_server::backend::ObjectId;
 use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
 
 use crate::gpu::Timeline;
@@ -27,6 +28,13 @@ pub(crate) struct Corner {
     pub(crate) round: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PreviewChange {
+    Area(Rect),
+    Opacity(f32),
+    Gone,
+}
+
 #[derive(Default)]
 pub(crate) struct Pending {
     pub(crate) buffer: Option<Option<WlBuffer>>,
@@ -36,6 +44,7 @@ pub(crate) struct Pending {
     pub(crate) input: Option<Option<Region>>,
     pub(crate) blur: Option<Option<Region>>,
     pub(crate) corners: Option<Vec<Corner>>,
+    pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
@@ -66,6 +75,7 @@ impl Pending {
         if newer.corners.is_some() {
             self.corners = newer.corners;
         }
+        self.window_previews.extend(newer.window_previews);
         if newer.scale.is_some() {
             self.scale = newer.scale;
         }

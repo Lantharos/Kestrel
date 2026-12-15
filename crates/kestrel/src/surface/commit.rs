@@ -176,6 +176,9 @@ impl State {
         if let Some(corners) = pending.corners {
             surface.corners = corners;
         }
+        for (id, change) in pending.window_previews {
+            surface.change_window_preview(&id, change);
+        }
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);

@@ -4,8 +4,9 @@ mod frame;
 mod look;
 mod outputs;
 mod planes;
-mod preview;
 mod scanout;
+mod tile_preview;
+mod window_preview;
 
 use std::collections::HashMap;
 
@@ -14,7 +15,7 @@ use wayland_server::backend::ObjectId;
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
 pub(crate) use look::{Look, Motion};
 pub(crate) use planes::Lifted;
-pub(crate) use preview::TilePreview;
+pub(crate) use tile_preview::TilePreview;
 
 use crate::rect::{Area, Rect};
 use crate::render::{GlassPiece, Material, TextureId};
@@ -22,7 +23,7 @@ use crate::seat::Cursor;
 use crate::settings::Scheme;
 use crate::state::State;
 use crate::surface::Surface;
-use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP};
+use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, Window};
 
 #[derive(Clone)]
 pub(crate) struct Element {
@@ -37,6 +38,7 @@ pub(crate) struct Element {
     pub(crate) look: Option<Look>,
     pub(crate) shadow: bool,
     pub(crate) motion: Motion,
+    pub(crate) copy: Option<ObjectId>,
 }
 
 impl Element {
@@ -90,7 +92,7 @@ impl State {
         self.scene
             .elements
             .iter()
-            .find(|element| element.surface == *surface)
+            .find(|element| element.surface == *surface && element.copy.is_none())
             .map(|element| (element.rect.x0, element.rect.y0))
     }
 
@@ -210,26 +212,11 @@ impl State {
             else {
                 continue;
             };
-            let look = Look::window(
-                frame,
-                window.fullscreen || window.maximized,
-                window.activated,
-            );
             let motion = self.window_motion(&window.surface, frame);
             elements.extend(self.tile_preview_below(&window.surface));
             let start = elements.len();
-            if let Some(bar) = &window.bar
-                && window.bar_height() > 0
-                && let Some(origin) = self.windows.surface_origin(&bar.surface)
-            {
-                self.push_tree(&bar.surface, origin, elements, !window.minimized);
-            }
-            if let Some(origin) = self.windows.surface_origin(&window.surface) {
-                self.push_tree(&window.surface, origin, elements, !window.minimized);
-            }
+            self.push_window(window, frame, elements, !window.minimized);
             for (index, element) in elements[start..].iter_mut().enumerate() {
-                element.window = Some(window.surface.clone());
-                element.look = Some(look);
                 element.shadow = index == 0;
                 element.motion = motion;
             }
@@ -253,9 +240,38 @@ impl State {
         }
     }
 
+    pub(super) fn push_window(
+        &self,
+        window: &Window,
+        frame: Rect,
+        elements: &mut Vec<Element>,
+        input: bool,
+    ) {
+        let look = Look::window(
+            frame,
+            window.fullscreen || window.maximized,
+            window.activated,
+        );
+        let start = elements.len();
+        if let Some(bar) = &window.bar
+            && window.bar_height() > 0
+            && let Some(origin) = self.windows.surface_origin(&bar.surface)
+        {
+            self.push_tree(&bar.surface, origin, elements, input);
+        }
+        if let Some(origin) = self.windows.surface_origin(&window.surface) {
+            self.push_tree(&window.surface, origin, elements, input);
+        }
+        for element in &mut elements[start..] {
+            element.window = Some(window.surface.clone());
+            element.look = Some(look);
+        }
+    }
+
     fn push_root(&self, root: &ObjectId, elements: &mut Vec<Element>) {
         if let Some(origin) = self.windows.surface_origin(root) {
             self.push_tree(root, origin, elements, true);
+            self.push_window_previews(root, origin, elements);
         }
         for popup in self.windows.popups_of(root) {
             if let Some(origin) = self.windows.surface_origin(&popup.surface) {
@@ -312,6 +328,7 @@ impl State {
                         look: None,
                         shadow: false,
                         motion: Motion::default(),
+                        copy: None,
                     });
                 }
                 continue;

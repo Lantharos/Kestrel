@@ -70,7 +70,9 @@ impl State {
         let input = self.active_text_input()?;
         let (x, y, width, height) = input.current.cursor?;
         let focus = input.focus.as_ref()?;
-        let field = elements.iter().find(|element| &element.surface == focus)?;
+        let field = elements
+            .iter()
+            .find(|element| &element.surface == focus && element.copy.is_none())?;
         Some(Rect::new(
             field.rect.x0 + x,
             field.rect.y0 + y,

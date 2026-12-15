@@ -1,6 +1,7 @@
 mod buffer;
 mod commit;
 mod destroy;
+mod preview;
 mod recover;
 mod region;
 mod state;
@@ -18,8 +19,9 @@ use wayland_server::protocol::wl_surface::WlSurface;
 pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
+pub(crate) use preview::WindowPreview;
 pub(crate) use region::Region;
-pub(crate) use state::{Corner, Pending, SyncPoint, ViewportSource};
+pub(crate) use state::{Corner, Pending, PreviewChange, SyncPoint, ViewportSource};
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
 use crate::rect::Rect;
@@ -86,6 +88,7 @@ pub(crate) struct Surface {
     pub(crate) input: Option<Region>,
     pub(crate) blur: Option<Region>,
     pub(crate) corners: Vec<Corner>,
+    pub(crate) window_previews: Vec<WindowPreview>,
     pub(crate) effect: bool,
     pub(crate) glass: Option<Glass>,
     pub(crate) damage: Vec<Rect>,
@@ -122,6 +125,7 @@ impl Surface {
             input: None,
             blur: None,
             corners: Vec::new(),
+            window_previews: Vec::new(),
             effect: false,
             glass: None,
             damage: Vec::new(),

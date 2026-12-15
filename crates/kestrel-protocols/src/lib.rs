@@ -252,3 +252,39 @@ pub mod input_mode {
         wayland_scanner::generate_server_code!("../../protocols/kestrel-input-mode-v1.xml");
     }
 }
+
+pub mod window_preview {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+        use wayland_client::protocol::*;
+        use wayland_protocols::ext::foreign_toplevel_list::v1::client::*;
+
+        pub mod __interfaces {
+            use wayland_client::protocol::__interfaces::*;
+            use wayland_protocols::ext::foreign_toplevel_list::v1::client::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-window-preview-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-window-preview-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        use wayland_protocols::ext::foreign_toplevel_list::v1::server::*;
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+        use wayland_server::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_protocols::ext::foreign_toplevel_list::v1::server::__interfaces::*;
+            use wayland_server::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-window-preview-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-window-preview-v1.xml");
+    }
+}

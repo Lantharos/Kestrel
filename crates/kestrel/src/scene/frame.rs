@@ -163,7 +163,7 @@ impl State {
             .iter()
             .filter(|element| {
                 !element.bounds().intersect(bounds).is_empty()
-                    && !self.lifted_on(output, &element.surface)
+                    && (element.copy.is_some() || !self.lifted_on(output, &element.surface))
             })
             .map(|element| {
                 let shape = element.look.and_then(|look| look.shape(element.motion));

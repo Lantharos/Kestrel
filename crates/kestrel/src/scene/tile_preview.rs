@@ -200,6 +200,7 @@ impl State {
                 opacity: shown.opacity(now),
                 ..Motion::default()
             },
+            copy: None,
         })
     }
 }
