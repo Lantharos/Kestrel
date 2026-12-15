@@ -3,15 +3,12 @@ use std::collections::HashSet;
 use crate::rect::Rect;
 use crate::settings::Settings;
 use crate::state::State;
-use crate::windows::Class;
+use crate::windows::identify;
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 
 const UPSCALED_APPS: &str = "/com/lantharos/kestrel/x11-upscaled-apps";
-const DEFAULT_UPSCALED_APPS: [&str; 14] = [
-    "xcalc", "xclock", "xeyes", "xmessage", "xload", "xmag", "xedit", "xman", "xfontsel", "xlogo",
-    "xbiff", "xconsole", "xgc", "editres",
-];
+const DEFAULT_UPSCALED_APPS: [&str; 4] = ["XCalc", "XClock", "XEyes", "Xmessage"];
 
 pub(crate) fn upscaled_apps(settings: &Settings) -> Vec<String> {
     settings
@@ -19,16 +16,6 @@ pub(crate) fn upscaled_apps(settings: &Settings) -> Vec<String> {
         .pop()
         .flatten()
         .unwrap_or_else(|| DEFAULT_UPSCALED_APPS.map(str::to_owned).to_vec())
-}
-
-fn listed(apps: &[String], class: &Class) -> bool {
-    let names = [
-        Some(class.instance.to_lowercase()),
-        Some(class.class.to_lowercase()),
-        class.application.clone(),
-    ];
-    apps.iter()
-        .any(|app| names.iter().flatten().any(|name| name == app))
 }
 
 impl Wm {
@@ -75,28 +62,51 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
+        let entries = &mut self.windows.entries;
+        let apps = &self.xwayland.upscaled_apps;
         let upscaled: HashSet<u32> = wm
             .windows
             .iter()
             .filter(|(_, x11)| !x11.override_redirect)
-            .filter(|(_, x11)| listed(&self.xwayland.upscaled_apps, &x11.properties.class))
+            .filter(|(_, x11)| {
+                let app_id = identify(entries, &x11.properties.class, x11.properties.pid).app_id;
+                apps.contains(&app_id)
+            })
             .map(|(id, _)| wm.client(*id))
             .collect();
         if upscaled == wm.upscaled {
             return;
         }
         wm.upscaled = upscaled;
+        let mut changed = Vec::new();
         for (id, x11) in &wm.windows {
-            let Some(surface) = x11
+            let Some((surface, known)) = x11
                 .surface
                 .as_ref()
-                .and_then(|id| self.surfaces.get_mut(id))
+                .and_then(|id| Some((id, self.surfaces.get_mut(id)?)))
             else {
                 continue;
             };
-            surface.upscaled = wm.upscaled.contains(&wm.client(*id));
-            surface.scale = wm.space(*id, self.xwayland.scale).density;
+            let upscaled = wm.upscaled.contains(&wm.client(*id));
+            if known.upscaled != upscaled {
+                changed.push((surface.clone(), upscaled));
+            }
+            known.upscaled = upscaled;
+            known.scale = wm.space(*id, self.xwayland.scale).density;
+        }
+        let scale = self.xwayland.scale;
+        for (surface, upscaled) in &changed {
+            if let Some(window) = self.windows.window_mut(surface) {
+                window.size = match upscaled {
+                    true => (window.size.0 * scale, window.size.1 * scale),
+                    false => (window.size.0 / scale, window.size.1 / scale),
+                };
+            }
         }
         self.rescale_x11_windows();
+        for (surface, _) in changed {
+            self.configure_bar(&surface);
+            self.window_state_changed(&surface);
+        }
     }
 }

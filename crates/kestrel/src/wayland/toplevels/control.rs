@@ -9,8 +9,10 @@ use kestrel_protocols::toplevel_control::server::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::wayland::toplevels::Icon;
+use crate::windows::Shell;
 
 const URGENT_SINCE: u32 = 3;
+const X11_SINCE: u32 = 4;
 
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
@@ -54,6 +56,16 @@ impl State {
                 window.always_on_top,
             );
             flags.set(kestrel_toplevel_control_v1::State::Urgent, window.urgent);
+            flags.set(
+                kestrel_toplevel_control_v1::State::X11,
+                matches!(window.shell, Shell::X11(_)),
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Enlarged,
+                self.surfaces
+                    .get(surface)
+                    .is_some_and(|known| known.upscaled),
+            );
         }
         flags
     }
@@ -181,6 +193,11 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
 fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_control_v1::State) {
     if control.version() < URGENT_SINCE {
         state.remove(kestrel_toplevel_control_v1::State::Urgent);
+    }
+    if control.version() < X11_SINCE {
+        state.remove(
+            kestrel_toplevel_control_v1::State::X11 | kestrel_toplevel_control_v1::State::Enlarged,
+        );
     }
     control.state(state);
 }

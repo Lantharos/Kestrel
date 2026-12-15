@@ -22,7 +22,7 @@ use crate::windows::{Class, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
-    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(3, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(4, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
 }
