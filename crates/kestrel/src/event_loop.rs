@@ -134,6 +134,9 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         if is_input(&event) {
             state.idle.input();
         }
+        if let Some(touch) = touch_mode(&event) {
+            state.set_touch_mode(touch);
+        }
         match event {
             Event::OutputAdded(info) => state.add_output(info)?,
             Event::OutputChanged(info) => state.change_output(info)?,
@@ -213,6 +216,19 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+fn touch_mode(event: &Event) -> Option<bool> {
+    match event {
+        Event::Touch(_) => Some(true),
+        Event::PointerMotion { .. }
+        | Event::PointerRelative { .. }
+        | Event::PointerAbsolute { .. }
+        | Event::PointerButton { .. }
+        | Event::Axis { .. }
+        | Event::Gesture(_) => Some(false),
+        _ => None,
+    }
 }
 
 fn is_input(event: &Event) -> bool {

@@ -146,6 +146,7 @@ impl State {
             self.fit_windows();
         }
         self.configure_lock_surfaces();
+        self.lift_for_text();
         self.damaged = true;
     }
 

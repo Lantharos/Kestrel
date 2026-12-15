@@ -54,6 +54,7 @@ impl State {
         if window.maximized {
             self.set_maximized(id, false);
         }
+        self.let_go_of_lift(id);
         self.windows.grab = Some(Grab::Move {
             window: id.clone(),
             pointer: self.seat.position,

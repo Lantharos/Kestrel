@@ -24,6 +24,7 @@ pub(crate) enum Kind {
     Close,
     Minimize(Rect),
     Restore(Rect),
+    Slide(i32),
 }
 
 #[derive(Clone, Copy)]
@@ -57,7 +58,7 @@ impl Animation {
         match self.kind {
             Kind::Open => curve::settled(spring) && fade >= 1.0,
             Kind::Close => fade >= 1.0,
-            Kind::Minimize(_) | Kind::Restore(_) => curve::settled(spring),
+            Kind::Minimize(_) | Kind::Restore(_) | Kind::Slide(_) => curve::settled(spring),
         }
     }
 
@@ -104,6 +105,7 @@ impl Animation {
                     curve::window(spring, 0.0, 0.4),
                 )
             }
+            Kind::Slide(by) => (1.0, (0.0, -(by as f32) * (1.0 - spring)), 1.0),
         };
         Motion {
             scale,

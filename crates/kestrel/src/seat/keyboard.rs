@@ -15,6 +15,8 @@ impl State {
         }
         let serial = self.next_serial();
         self.keyboard_focus_moved(self.seat.keyboard_focus.as_ref(), target.as_ref());
+        let old = self.seat.keyboard_focus.clone();
+        self.text_focus_moved(old.as_ref(), target.as_ref());
         if let Some(old) = self.seat.keyboard_focus.take()
             && let Some(surface) = self.surfaces.get(&old)
         {
@@ -76,6 +78,8 @@ impl State {
         }
         self.shortcuts.symbols = Symbols::read(&keymap);
         self.seat.keymap = Some(keymap);
+        self.text.borrowed_keymap = None;
+        self.grab_keymap();
     }
 
     pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {
@@ -91,6 +95,10 @@ impl State {
             }
             self.seat.pressed.retain(|held| *held != key);
         }
+        if self.grab_key(time, key, pressed) {
+            return;
+        }
+        self.return_keymap();
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
         };
@@ -111,6 +119,7 @@ impl State {
     pub(crate) fn modifiers_changed(&mut self, modifiers: [u32; 4]) {
         self.seat.modifiers = modifiers;
         self.held_modifiers_changed();
+        self.grab_modifiers(modifiers);
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
         };

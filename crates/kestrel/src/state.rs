@@ -24,6 +24,7 @@ use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
+use crate::wayland::text::Text;
 use crate::windows::Windows;
 use crate::xwayland::Xwayland;
 
@@ -59,6 +60,7 @@ pub(crate) struct State {
     pub(crate) windows: Windows,
     pub(crate) lock: Lock,
     pub(crate) seat: Seat,
+    pub(crate) text: Text,
     pub(crate) shortcuts: Shortcuts,
     pub(crate) activation: Activation,
     pub(crate) idle: Idle,
@@ -118,6 +120,7 @@ impl State {
             windows: Windows::default(),
             lock: Lock::default(),
             seat: Seat::default(),
+            text: Text::default(),
             shortcuts: Shortcuts::new(&settings),
             activation: Activation::default(),
             idle: Idle::new()?,

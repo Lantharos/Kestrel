@@ -4,6 +4,7 @@ mod focus;
 mod grab;
 mod identity;
 mod layer;
+mod lift;
 mod popup;
 mod toplevel;
 
@@ -170,6 +171,7 @@ pub(crate) struct Windows {
     pub(crate) focused: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
     pub(crate) entries: DesktopEntries,
+    pub(crate) lift: Option<(ObjectId, i32)>,
 }
 
 impl Windows {
@@ -286,6 +288,7 @@ impl State {
 
     pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
         self.forget_bar(id);
+        self.let_go_of_lift(id);
         if self.windows.window(id).is_some() {
             self.stop_captures(&crate::capture::Source::Window(id.clone()));
             self.unmap_window(id);

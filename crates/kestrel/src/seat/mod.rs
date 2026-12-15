@@ -222,6 +222,7 @@ impl State {
         }
         if self.seat.keyboard_focus.as_ref() == Some(id) {
             self.seat.keyboard_focus = None;
+            self.text_focus_moved(Some(id), None);
         }
         if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));

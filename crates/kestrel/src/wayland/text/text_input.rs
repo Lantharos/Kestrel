@@ -1,0 +1,236 @@
+use wayland_protocols::wp::text_input::zv3::server::{
+    zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+    zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
+};
+use wayland_server::backend::ObjectId;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
+
+use crate::state::State;
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Field {
+    pub(crate) enabled: bool,
+    pub(crate) surrounding: Option<(String, i32, i32)>,
+    pub(crate) cause: Option<ChangeCause>,
+    pub(crate) content: Option<(ContentHint, ContentPurpose)>,
+    pub(crate) cursor: Option<(i32, i32, i32, i32)>,
+}
+
+pub(crate) struct TextInput {
+    pub(crate) resource: ZwpTextInputV3,
+    pub(crate) focus: Option<ObjectId>,
+    pending: Field,
+    enabling: bool,
+    pub(crate) current: Field,
+    pub(crate) commits: u32,
+}
+
+impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<ZwpTextInputManagerV3>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<ZwpTextInputManagerV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ZwpTextInputManagerV3,
+        request: zwp_text_input_manager_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_text_input_manager_v3::Request::GetTextInput { id, .. } = request {
+            let resource = data_init.init(id, ());
+            let mut input = TextInput {
+                resource,
+                focus: None,
+                pending: Field::default(),
+                enabling: false,
+                current: Field::default(),
+                commits: 0,
+            };
+            if let Some(focus) = state.seat.keyboard_focus.clone()
+                && focus.same_client_as(&input.resource.id())
+                && let Some(surface) = state.surfaces.get(&focus)
+            {
+                input.resource.enter(&surface.resource);
+                input.focus = Some(focus);
+            }
+            state.text.inputs.push(input);
+        }
+    }
+}
+
+impl Dispatch<ZwpTextInputV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        resource: &ZwpTextInputV3,
+        request: zwp_text_input_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let Some(input) = state
+            .text
+            .inputs
+            .iter_mut()
+            .find(|input| &input.resource == resource)
+        else {
+            return;
+        };
+        match request {
+            zwp_text_input_v3::Request::Enable => {
+                input.enabling = true;
+                input.pending = Field {
+                    enabled: true,
+                    ..Field::default()
+                };
+            }
+            zwp_text_input_v3::Request::Disable => {
+                input.enabling = false;
+                input.pending.enabled = false;
+            }
+            zwp_text_input_v3::Request::SetSurroundingText {
+                text,
+                cursor,
+                anchor,
+            } => input.pending.surrounding = Some((text, cursor, anchor)),
+            zwp_text_input_v3::Request::SetTextChangeCause { cause } => {
+                input.pending.cause = known(cause);
+            }
+            zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
+                input.pending.content = Some((
+                    known(hint).unwrap_or(ContentHint::None),
+                    known(purpose).unwrap_or(ContentPurpose::Normal),
+                ));
+            }
+            zwp_text_input_v3::Request::SetCursorRectangle {
+                x,
+                y,
+                width,
+                height,
+            } => input.pending.cursor = Some((x, y, width, height)),
+            zwp_text_input_v3::Request::Commit => {
+                input.commits = input.commits.wrapping_add(1);
+                let enabling = std::mem::take(&mut input.enabling);
+                let was_enabled = input.current.enabled && !enabling;
+                input.current = input.pending.clone();
+                input.pending.cause = None;
+                let enabled = input.current.enabled;
+                if input.focus.is_some() {
+                    state.field_committed(resource.id(), was_enabled, enabled);
+                    state.lift_for_text();
+                }
+            }
+            zwp_text_input_v3::Request::Destroy => state.forget_text_input(resource),
+            _ => {}
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        resource: &ZwpTextInputV3,
+        _: &(),
+    ) {
+        state.forget_text_input(resource);
+    }
+}
+
+fn known<T>(value: WEnum<T>) -> Option<T> {
+    match value {
+        WEnum::Value(value) => Some(value),
+        WEnum::Unknown(_) => None,
+    }
+}
+
+impl State {
+    pub(crate) fn active_text_input(&self) -> Option<&TextInput> {
+        self.text
+            .inputs
+            .iter()
+            .find(|input| input.focus.is_some() && input.current.enabled)
+    }
+
+    fn field_committed(&mut self, input: ObjectId, was_enabled: bool, enabled: bool) {
+        let active = self
+            .active_text_input()
+            .is_some_and(|active| active.resource.id() == input);
+        match (was_enabled, enabled) {
+            (false, true) if active => self.activate_method(),
+            (true, false) => self.deactivate_method(),
+            (true, true) if active => self.update_method(),
+            _ => {}
+        }
+    }
+
+    fn forget_text_input(&mut self, resource: &ZwpTextInputV3) {
+        let active = self
+            .active_text_input()
+            .is_some_and(|active| &active.resource == resource);
+        self.text.inputs.retain(|input| &input.resource != resource);
+        if active {
+            self.deactivate_method();
+        }
+        self.lift_for_text();
+    }
+
+    pub(crate) fn text_focus_moved(&mut self, from: Option<&ObjectId>, to: Option<&ObjectId>) {
+        let was_active = self.active_text_input().is_some();
+        for input in &mut self.text.inputs {
+            if input.focus.is_some() && input.focus.as_ref() == from {
+                if let Some(surface) = from.and_then(|from| self.surfaces.get(from)) {
+                    input.resource.leave(&surface.resource);
+                }
+                input.focus = None;
+                input.current.enabled = false;
+            }
+            if let Some(to) = to
+                && to.same_client_as(&input.resource.id())
+                && let Some(surface) = self.surfaces.get(to)
+            {
+                input.resource.enter(&surface.resource);
+                input.focus = Some(to.clone());
+            }
+        }
+        if was_active {
+            self.deactivate_method();
+        }
+        self.lift_for_text();
+    }
+
+    pub(crate) fn send_to_field(
+        &mut self,
+        preedit: Option<(String, i32, i32)>,
+        delete: Option<(u32, u32)>,
+        commit: Option<String>,
+    ) {
+        let Some(input) = self.active_text_input() else {
+            return;
+        };
+        let resource = &input.resource;
+        match preedit {
+            Some((text, begin, end)) => resource.preedit_string(Some(text), begin, end),
+            None => resource.preedit_string(None, 0, 0),
+        }
+        if let Some((before, after)) = delete {
+            resource.delete_surrounding_text(before, after);
+        }
+        if commit.is_some() {
+            resource.commit_string(commit);
+        }
+        resource.done(input.commits);
+    }
+}

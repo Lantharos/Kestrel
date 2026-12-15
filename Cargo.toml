@@ -28,6 +28,7 @@ wayland-client = "0.31"
 wayland-server = "0.31"
 wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
+wayland-protocols-misc = { version = "0.3", features = ["server"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "res", "xfixes"] }
