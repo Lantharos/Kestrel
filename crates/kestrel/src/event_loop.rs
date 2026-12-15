@@ -6,7 +6,9 @@ use wayland_server::{Display, ListeningSocket};
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
-use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS, XWAYLAND};
+use crate::poller::{
+    BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
@@ -37,6 +39,9 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
+    state
+        .poller
+        .watch(state.shortcuts.repeat.fd(), SHORTCUT_REPEAT)?;
     state.xwayland = Xwayland::open(&state.poller);
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
@@ -115,6 +120,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 SETTINGS => state.settings_changed(),
                 IDLE => state.idle_timer_fired(),
+                SHORTCUT_REPEAT => state.repeat_shortcut(),
                 token => {
                     if !state.unblock(token) && !state.x11_transfer(token) {
                         state.frame_finished(token);

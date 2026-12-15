@@ -12,6 +12,7 @@ pub(crate) struct Symbols {
     keymap: xkb::Keymap,
     masks: [(u32, u8); 4],
     latin: u32,
+    locks: [u32; 2],
 }
 
 pub(crate) fn latin_layout(keymap: &xkb::Keymap) -> Option<u32> {
@@ -53,11 +54,18 @@ impl Symbols {
             (mask(xkb::MOD_NAME_ALT), ALT),
             (mask(xkb::MOD_NAME_LOGO), SUPER),
         ];
+        let locks = [mask(xkb::MOD_NAME_CAPS), mask(xkb::MOD_NAME_NUM)];
         Some(Self {
             latin: latin_layout(&parsed).unwrap_or(0),
             keymap: parsed,
             masks,
+            locks,
         })
+    }
+
+    pub(crate) fn locks(&self, [_, _, locked, _]: [u32; 4]) -> (bool, bool) {
+        let [caps, num] = self.locks.map(|mask| locked & mask != 0);
+        (caps, num)
     }
 
     pub(crate) fn modifiers(&self, [depressed, latched, _, _]: [u32; 4]) -> u8 {

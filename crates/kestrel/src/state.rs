@@ -122,7 +122,7 @@ impl State {
             lock: Lock::default(),
             seat: Seat::default(),
             text: Text::default(),
-            shortcuts: Shortcuts::new(&settings),
+            shortcuts: Shortcuts::new(&settings)?,
             activation: Activation::default(),
             idle: Idle::new()?,
             outputs: Vec::new(),

@@ -2,6 +2,8 @@ mod accelerator;
 mod actions;
 mod held;
 mod keymap;
+mod locks;
+mod repeat;
 
 pub(crate) use accelerator::{Accelerator, Trigger};
 pub(crate) use actions::Action;
@@ -9,11 +11,13 @@ pub(crate) use keymap::{Symbols, latin_layout};
 
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_prompter_v1::KestrelShortcutInhibitPrompterV1;
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_inhibit_request_v1::KestrelShortcutInhibitRequestV1;
+use kestrel_protocols::shortcuts::server::kestrel_shortcut_manager_v1::KestrelShortcutManagerV1;
 use kestrel_protocols::shortcuts::server::kestrel_shortcut_v1::KestrelShortcutV1;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::server::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1;
 
+use crate::Error;
 use crate::settings::Settings;
 use crate::state::State;
 
@@ -22,6 +26,7 @@ pub(crate) struct Bound {
     pub(crate) resource: KestrelShortcutV1,
     pub(crate) unmaskable: bool,
     pub(crate) lock_screen: bool,
+    pub(crate) repeats: bool,
 }
 
 impl Bound {
@@ -44,24 +49,35 @@ impl Inhibitor {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Shortcuts {
     pub(crate) symbols: Option<Symbols>,
     pub(crate) actions: Vec<(Accelerator, Action)>,
     pub(crate) bound: Vec<Bound>,
+    pub(crate) managers: Vec<KestrelShortcutManagerV1>,
     pub(crate) inhibitors: Vec<Inhibitor>,
     pub(crate) prompter: Option<KestrelShortcutInhibitPrompterV1>,
+    pub(crate) repeat: repeat::Repeat,
+    locks: Option<(bool, bool)>,
     taken: Vec<(u32, Option<KestrelShortcutV1>)>,
     held: held::Held,
     time: u32,
 }
 
 impl Shortcuts {
-    pub(crate) fn new(settings: &Settings) -> Self {
-        Self {
+    pub(crate) fn new(settings: &Settings) -> Result<Self, Error> {
+        Ok(Self {
+            symbols: None,
             actions: actions::read(settings),
-            ..Self::default()
-        }
+            bound: Vec::new(),
+            managers: Vec::new(),
+            inhibitors: Vec::new(),
+            prompter: None,
+            repeat: repeat::Repeat::new()?,
+            locks: None,
+            taken: Vec::new(),
+            held: held::Held::default(),
+            time: 0,
+        })
     }
 
     pub(crate) fn reload(&mut self, settings: &Settings) {
@@ -71,12 +87,14 @@ impl Shortcuts {
     pub(crate) fn unbind(&mut self, resource: &KestrelShortcutV1) {
         self.bound.retain(|bound| bound.resource != *resource);
         self.held.forget(resource);
+        self.repeat.forget(resource);
     }
 }
 
 impl State {
     pub(crate) fn press_shortcut(&mut self, time: u32, key: u32) -> bool {
         self.shortcuts.time = time;
+        self.shortcuts.repeat.stop();
         let Some(symbols) = &self.shortcuts.symbols else {
             return false;
         };
@@ -110,27 +128,42 @@ impl State {
             self.shortcuts.taken.push((key, None));
             return true;
         }
-        let Some(resource) = self
+        let Some((resource, repeats)) = self
             .shortcuts
             .bound
             .iter()
             .rev()
             .find(|bound| matches(&bound.accelerator) && bound.active(inhibited, locked))
-            .map(|bound| bound.resource.clone())
+            .map(|bound| (bound.resource.clone(), bound.repeats))
         else {
             return false;
         };
-        let serial = self.next_serial();
-        if let Some(client) = resource.client() {
-            self.activation.delivered(serial, client.id());
+        self.send_pressed(&resource, time);
+        if repeats {
+            self.shortcuts
+                .repeat
+                .start(key, resource.clone(), self.seat.repeat);
         }
-        resource.pressed(serial, time);
         self.shortcuts.taken.push((key, Some(resource)));
         true
     }
 
+    pub(crate) fn send_pressed(&mut self, resource: &KestrelShortcutV1, time: u32) {
+        let serial = self.next_serial();
+        if let Some(client) = resource.client() {
+            self.activation.delivered(serial, client.id());
+        }
+        if resource.version() >= 2
+            && let Some(output) = self.output_at(self.seat.position)
+        {
+            resource.output(output.info.name.clone());
+        }
+        resource.pressed(serial, time);
+    }
+
     pub(crate) fn release_shortcut(&mut self, time: u32, key: u32) -> bool {
         self.shortcuts.time = time;
+        self.shortcuts.repeat.release(key);
         let Some(index) = self
             .shortcuts
             .taken

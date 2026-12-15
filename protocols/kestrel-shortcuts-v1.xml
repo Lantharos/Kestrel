@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_shortcut_manager_v1" version="1">
+  <interface name="kestrel_shortcut_manager_v1" version="2">
     <description summary="bind keyboard shortcuts for the whole desktop">
       A shell binds the shortcuts that work wherever the keyboard focus is,
       such as opening its launcher or showing its notifications. The keys of
@@ -40,6 +40,8 @@
              summary="the shortcut stays active while a window inhibits shortcuts"/>
       <entry name="lock_screen" value="2"
              summary="the shortcut stays active while the session is locked"/>
+      <entry name="repeats" value="4" since="2"
+             summary="the shortcut is pressed again while the keyboard repeats its key"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -74,9 +76,18 @@
       <arg name="accelerator" type="string"/>
       <arg name="flags" type="uint" enum="flags"/>
     </request>
+
+    <event name="lock_keys" since="2">
+      <description summary="Caps Lock or Num Lock turned on or off">
+        Sent once the keyboard's state is known after binding, and again
+        whenever Caps Lock or Num Lock turns on or off on any keyboard.
+      </description>
+      <arg name="caps_lock" type="uint" summary="1 while Caps Lock is on, 0 otherwise"/>
+      <arg name="num_lock" type="uint" summary="1 while Num Lock is on, 0 otherwise"/>
+    </event>
   </interface>
 
-  <interface name="kestrel_shortcut_v1" version="1">
+  <interface name="kestrel_shortcut_v1" version="2">
     <description summary="one bound shortcut">
       Destroying the object unbinds the shortcut. A shortcut destroyed while
       it is pressed still keeps its key's release from the focused window.
@@ -89,11 +100,21 @@
     <event name="pressed">
       <description summary="the shortcut was pressed">
         The serial can be used to ask for an xdg_activation_v1 token for a
-        window the shortcut opens. Keys the keyboard repeats are not sent
-        again.
+        window the shortcut opens. Keys the keyboard repeats are only sent
+        again, at the seat's repeat delay and rate, for shortcuts bound with
+        repeats, until the key is let go of or another key is pressed.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+    </event>
+
+    <event name="output" since="2">
+      <description summary="the display the pointer is on">
+        Sent right before each pressed event, with the name of the output
+        the pointer is on as wl_output.name gives it, so a shortcut can act
+        on that display.
+      </description>
+      <arg name="name" type="string"/>
     </event>
 
     <event name="released">

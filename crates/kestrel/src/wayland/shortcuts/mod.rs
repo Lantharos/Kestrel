@@ -12,21 +12,22 @@ use crate::shortcuts::{Accelerator, Bound};
 use crate::state::State;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
-    display.create_global::<State, KestrelShortcutManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelShortcutManagerV1, ()>(2, ());
     inhibit::create_globals(display);
     prompter::create_global(display);
 }
 
 impl GlobalDispatch<KestrelShortcutManagerV1, ()> for State {
     fn bind(
-        _: &mut Self,
+        state: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<KestrelShortcutManagerV1>,
         _: &(),
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        let manager = data_init.init(resource, ());
+        state.introduce_shortcut_manager(manager);
     }
 }
 
@@ -61,7 +62,15 @@ impl Dispatch<KestrelShortcutManagerV1, ()> for State {
             resource,
             unmaskable: flags.contains(kestrel_shortcut_manager_v1::Flags::Unmaskable),
             lock_screen: flags.contains(kestrel_shortcut_manager_v1::Flags::LockScreen),
+            repeats: flags.contains(kestrel_shortcut_manager_v1::Flags::Repeats),
         });
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, resource: &KestrelShortcutManagerV1, _: &()) {
+        state
+            .shortcuts
+            .managers
+            .retain(|manager| manager != resource);
     }
 }
 

@@ -80,6 +80,7 @@ impl State {
         }
         self.shortcuts.symbols = Symbols::read(&keymap);
         self.seat.keymap = Some(keymap);
+        self.announce_lock_keys();
         self.text.borrowed_keymap = None;
         self.grab_keymap();
     }
@@ -121,6 +122,7 @@ impl State {
     pub(crate) fn modifiers_changed(&mut self, modifiers: [u32; 4]) {
         self.seat.modifiers = modifiers;
         self.held_modifiers_changed();
+        self.announce_lock_keys();
         self.grab_modifiers(modifiers);
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
