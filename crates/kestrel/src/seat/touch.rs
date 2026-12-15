@@ -7,8 +7,6 @@ use crate::backend::TouchEvent;
 use crate::output::{inverse, map_point};
 use crate::state::State;
 
-const BUILT_IN_PANELS: [&str; 3] = ["eDP", "LVDS", "DSI"];
-
 struct Point {
     slot: i32,
     surface: ObjectId,
@@ -158,11 +156,7 @@ impl State {
         let output = self
             .outputs
             .iter()
-            .find(|output| {
-                BUILT_IN_PANELS
-                    .iter()
-                    .any(|panel| output.info.name.starts_with(panel))
-            })
+            .find(|output| output.built_in())
             .or(self.outputs.first())?;
         let rect = output.rect();
         let (x, y) = map_point(inverse(output.transform), (x, y), (1.0, 1.0));

@@ -113,5 +113,6 @@ impl State {
         for mode in &self.text.input_modes {
             self.text.posture.send(mode);
         }
+        self.tablet_changed(tablet);
     }
 }

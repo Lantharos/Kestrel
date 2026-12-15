@@ -23,7 +23,12 @@ pub(crate) struct SurfaceDraw {
     pub(crate) outline: f32,
     pub(crate) round: f32,
     pub(crate) turn: u32,
+    pub(crate) spin: [f32; 2],
+    pub(crate) clip: [f32; 2],
 }
+
+pub(crate) const UPRIGHT: [f32; 2] = [1.0, 0.0];
+pub(crate) const UNCLIPPED: [f32; 2] = [0.0, 0.0];
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

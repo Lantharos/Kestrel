@@ -13,8 +13,9 @@ pub(crate) const SHORTCUT_REPEAT: u64 = 5;
 pub(crate) const LAUNCHES: u64 = 6;
 pub(crate) const IBUS: u64 = 7;
 pub(crate) const SESSION_INHIBITORS: u64 = 8;
-pub(crate) const BACKEND: std::ops::Range<u64> = 9..17;
-pub(crate) const XWAYLAND: std::ops::Range<u64> = 17..25;
+pub(crate) const ORIENTATION: u64 = 9;
+pub(crate) const BACKEND: std::ops::Range<u64> = 10..18;
+pub(crate) const XWAYLAND: std::ops::Range<u64> = 18..26;
 const FIRST_DYNAMIC: u64 = XWAYLAND.end;
 
 pub(crate) struct Poller {

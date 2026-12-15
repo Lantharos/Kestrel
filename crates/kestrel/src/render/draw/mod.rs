@@ -2,8 +2,10 @@ mod glass;
 mod readback;
 mod shadow;
 mod snapshot;
+mod spin;
 mod turn;
 
+pub(crate) use spin::{Picture, Spin};
 pub(crate) use turn::Turn;
 
 use ash::vk;
@@ -11,7 +13,7 @@ use ash::vk;
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
-use crate::render::pipeline::SurfaceDraw;
+use crate::render::pipeline::{SurfaceDraw, UNCLIPPED, UPRIGHT};
 use crate::render::readback::Target;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
@@ -410,6 +412,8 @@ impl<'a> Draw<'a> {
             outline: shape.map_or(0.0, |shape| shape.outline),
             round: shape.is_some_and(|shape| shape.round).into(),
             turn: 0,
+            spin: UPRIGHT,
+            clip: UNCLIPPED,
         }));
     }
 

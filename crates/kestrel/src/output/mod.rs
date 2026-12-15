@@ -1,6 +1,7 @@
 mod arrange;
 mod global;
 mod layout;
+mod orientation;
 mod scale;
 mod transform;
 mod xdg;
@@ -13,6 +14,7 @@ use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use global::VERSION;
 pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
+pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
 pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
 pub(crate) use xdg::create_global as create_xdg_global;
@@ -38,6 +40,7 @@ pub(crate) struct Output {
     pub(crate) wallpaper_changed: bool,
     pub(crate) presenting: Vec<WpPresentationFeedback>,
     pub(crate) transform: Transform,
+    pub(crate) placed: Transform,
     pub(crate) adaptive_sync: bool,
     pub(crate) lifted: Vec<Lifted>,
     default_scale_120: u32,
@@ -67,6 +70,7 @@ impl Output {
             wallpaper_changed: true,
             presenting: Vec::new(),
             transform: Transform::Normal,
+            placed: Transform::Normal,
             adaptive_sync: true,
             lifted: Vec::new(),
             default_scale_120,

@@ -53,6 +53,7 @@ impl State {
         let bounds = output.rect();
         if output.info.overlay_formats.is_empty()
             || output.transform != Transform::Normal
+            || self.turning() == Some(output.key())
             || self.captures.watch(&Source::Output(output.key()))
         {
             return Vec::new();

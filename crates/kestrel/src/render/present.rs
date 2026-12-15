@@ -33,6 +33,7 @@ impl Renderer {
             damage,
             clear,
             wallpaper_changed,
+            spin,
             ..
         } = *pass;
         let logical = view.logical();
@@ -43,7 +44,7 @@ impl Renderer {
         if wallpaper_changed && let Some(blur) = &mut view.blur {
             blur.wallpaper_ready = false;
         }
-        let mut damage: Vec<Rect> = if view.resized {
+        let mut damage: Vec<Rect> = if view.resized || spin.is_some() {
             vec![full]
         } else {
             damage
@@ -74,7 +75,7 @@ impl Renderer {
             fresh: target.rendered.is_none(),
             readbacks,
         };
-        if view.transform == Transform::Normal {
+        if view.transform == Transform::Normal && spin.is_none() {
             Draw::new(self, logical, view.blur.as_mut()).record(items, output, missed, clear);
         } else {
             let fresh = view.canvas.is_none();
@@ -82,7 +83,7 @@ impl Renderer {
                 view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
             }
             let canvas = view.canvas.as_ref().expect("the canvas was just made");
-            let region = if fresh {
+            let region = if fresh || spin.is_some() {
                 full
             } else {
                 glass::spread_region(items, changed, full)
@@ -94,7 +95,10 @@ impl Renderer {
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut());
             draw.record_canvas(items, canvas, fresh, region, clear);
-            draw.turn(canvas, output, turn);
+            match spin {
+                Some(spin) => draw.spin(canvas, output, turn, spin),
+                None => draw.turn(canvas, output, turn),
+            }
             damage = damage
                 .iter()
                 .map(|rect| map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32)))

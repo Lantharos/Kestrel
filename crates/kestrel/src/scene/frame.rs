@@ -14,7 +14,7 @@ use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
 use crate::surface::{Attached, BufferData};
 
-const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
+pub(crate) const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const KEPT_FENCES: usize = 3;
 const MAX_RECTS: usize = 32;
 
@@ -28,12 +28,19 @@ impl State {
             self.update_window_outputs();
         }
         self.forget_scanouts(backend);
+        if self.turning_finished() {
+            self.finish_turning()?;
+        }
+        let turning = self.turning();
+        if let Some(output) = turning.and_then(|key| self.output_mut(key)) {
+            output.damage = vec![output.rect()];
+        }
         let mut ready = Vec::new();
         for index in 0..self.outputs.len() {
             let output = &self.outputs[index];
             if !output.damage.is_empty()
                 && backend.ready(output.key())
-                && !self.scan_out(backend, index)?
+                && (turning == Some(output.key()) || !self.scan_out(backend, index)?)
                 && self.lift(backend, index)?
             {
                 ready.push(index);
@@ -66,7 +73,7 @@ impl State {
             let output = &self.outputs[index];
             self.renderer
                 .reshape_view(output.view, output.info.mode, output.transform)?;
-            let items = self.items_for(output);
+            let items = self.items_for(output, false);
             let damage: Vec<Rect> = output
                 .damage
                 .iter()
@@ -78,6 +85,7 @@ impl State {
                 clear: CLEAR,
                 wallpaper_changed: output.wallpaper_changed,
                 readbacks: &readbacks,
+                spin: self.spin_for(key),
             };
             if self.renderer.render(output.view, &pass)? {
                 self.output_captured(key);
@@ -156,7 +164,7 @@ impl State {
         Ok(())
     }
 
-    fn items_for(&self, output: &Output) -> Vec<DrawItem> {
+    pub(crate) fn items_for(&self, output: &Output, lifted_too: bool) -> Vec<DrawItem> {
         let scale = output.scale as f32;
         let origin = (output.origin.0 as f32, output.origin.1 as f32);
         let bounds = output.rect();
@@ -167,7 +175,9 @@ impl State {
             .iter()
             .filter(|element| {
                 !element.bounds().intersect(bounds).is_empty()
-                    && (element.copy.is_some() || !self.lifted_on(output, &element.surface))
+                    && (lifted_too
+                        || element.copy.is_some()
+                        || !self.lifted_on(output, &element.surface))
             })
             .map(|element| {
                 let shape = element.look.and_then(|look| look.shape(element.motion));

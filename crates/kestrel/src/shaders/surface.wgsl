@@ -9,6 +9,8 @@ struct Draw {
     outline: f32,
     round: f32,
     turn: u32,
+    spin: vec2<f32>,
+    clip: vec2<f32>,
 }
 
 const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
@@ -36,10 +38,28 @@ fn turned(corner: vec2<f32>) -> vec2<f32> {
     }
 }
 
+fn center() -> vec2<f32> {
+    return draw.destination.xy + draw.destination.zw * 0.5;
+}
+
+fn spun(offset: vec2<f32>, spin: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(offset.x * spin.x - offset.y * spin.y, offset.x * spin.y + offset.y * spin.x);
+}
+
+fn clip_coverage(position: vec2<f32>) -> f32 {
+    if draw.clip.x <= 0.0 {
+        return 1.0;
+    }
+    let local = abs(spun(position - center(), vec2<f32>(draw.spin.x, -draw.spin.y)));
+    let inside = min(draw.clip.x - local.x, draw.clip.y - local.y);
+    return clamp(inside + 0.5, 0.0, 1.0);
+}
+
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
     let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
-    let point = draw.destination.xy + corner * draw.destination.zw;
+    let flat = draw.destination.xy + corner * draw.destination.zw;
+    let point = center() + spun(flat - center(), draw.spin);
     var out: SurfaceOut;
     out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
     out.uv = draw.source.xy + turned(corner) * draw.source.zw;
@@ -51,7 +71,7 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     color.a = max(color.a, draw.ignore_alpha);
     if draw.radius < 0.0 {
-        return color * draw.opacity;
+        return color * draw.opacity * clip_coverage(surface_in.position.xy);
     }
     let distance = shape_distance(surface_in.position.xy, draw.shape, draw.radius, draw.round);
     if draw.outline > 0.0 {

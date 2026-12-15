@@ -21,6 +21,7 @@ impl State {
         self.damaged = true;
         self.displays_changed();
         self.x11_scale_changed();
+        self.sync_orientation();
     }
 
     pub(crate) fn remember_layout(&mut self, placements: Vec<(u32, Placement)>) {
@@ -88,6 +89,8 @@ impl State {
                 ),
             };
             output.adaptive_sync = placement.is_none_or(|placement| placement.adaptive_sync);
+            output.placed = transform;
+            let transform = self.orientation.transform_of(output, transform);
             if output.info.scale_120 != scale_120 || output.transform != transform {
                 output.info.scale_120 = scale_120;
                 output.transform = transform;
@@ -137,7 +140,7 @@ impl crate::output::Output {
             origin: self.origin,
             scale_120: self.info.scale_120,
             mode: self.mode(),
-            transform: self.transform,
+            transform: self.placed,
             enabled: true,
             adaptive_sync: self.adaptive_sync,
         }

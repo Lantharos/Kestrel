@@ -7,8 +7,8 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, Poller, SESSION_INHIBITORS, SETTINGS,
-    SHORTCUT_REPEAT, XWAYLAND,
+    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller, SESSION_INHIBITORS,
+    SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::remote::Injected;
 use crate::render::Renderer;
@@ -54,6 +54,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         .poller
         .watch(state.idle.session_fd(), SESSION_INHIBITORS)?;
     state.poller.watch(state.input_sources.ibus().fd(), IBUS)?;
+    state.poller.watch(state.orientation.fd(), ORIENTATION)?;
     state
         .poller
         .watch(state.shortcuts.repeat.fd(), SHORTCUT_REPEAT)?;
@@ -144,6 +145,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
                 IBUS => state.input_sources.ibus_changed(),
+                ORIENTATION => state.orientation_sensed(),
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;

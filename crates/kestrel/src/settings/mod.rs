@@ -23,6 +23,8 @@ const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
 const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
+const REDUCED_MOTION: &str = "/org/gnome/desktop/a11y/interface/reduced-motion";
+const ORIENTATION_LOCK: &str = "/com/lantharos/kestrel/touchscreen/orientation-lock";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -140,6 +142,20 @@ impl Settings {
             .ok()
             .and_then(|file| file.hash_table().ok()?.get::<bool>(EDGE_TILING).ok())
             .unwrap_or(true)
+    }
+
+    pub(crate) fn orientation_locked(&self) -> bool {
+        File::from_file(&self.database)
+            .ok()
+            .and_then(|file| file.hash_table().ok()?.get::<bool>(ORIENTATION_LOCK).ok())
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn reduced_motion(&self) -> bool {
+        File::from_file(&self.database)
+            .ok()
+            .and_then(|file| file.hash_table().ok()?.get::<String>(REDUCED_MOTION).ok())
+            .is_some_and(|motion| motion == "reduce")
     }
 
     pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {

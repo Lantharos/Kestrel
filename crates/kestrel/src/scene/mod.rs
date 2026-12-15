@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use wayland_server::backend::ObjectId;
 
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
+pub(crate) use frame::CLEAR;
 pub(crate) use look::{Look, Motion};
 pub(crate) use planes::Lifted;
 pub(crate) use tile_preview::TilePreview;

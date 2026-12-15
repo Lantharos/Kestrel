@@ -130,6 +130,7 @@ impl State {
     pub(crate) fn animating(&self) -> bool {
         !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()
+            || self.turning().is_some()
             || self.motions.now.is_some_and(|now| {
                 self.tile_preview.moving(now)
                     || self

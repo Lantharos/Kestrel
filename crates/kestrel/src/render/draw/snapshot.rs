@@ -22,6 +22,23 @@ impl Draw<'_> {
         snapshot.last_used = self.renderer.serial;
     }
 
+    pub(crate) fn freeze(&mut self, items: &[DrawItem], into: TextureId, clear: [f32; 4]) {
+        let target = self.renderer.textures.get(into);
+        let (image, view, size) = (target.image, target.view, target.size);
+        self.barrier(image, &FRESH, &ATTACHMENT);
+        self.paint(
+            items,
+            image,
+            view,
+            Rect::new(0, 0, size.0 as i32, size.1 as i32),
+            clear,
+        );
+        self.barrier(image, &ATTACHMENT, &SAMPLED);
+        let frozen = self.renderer.textures.get_mut(into);
+        frozen.layout = Layout::Sampled;
+        frozen.last_used = self.renderer.serial;
+    }
+
     pub(crate) fn snapshot_into(
         &mut self,
         items: &[DrawItem],

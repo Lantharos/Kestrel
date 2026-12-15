@@ -15,7 +15,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 
 use crate::backend::{DisplayRequest, OutputInfo};
 use crate::lock::Lock;
-use crate::output::{Layouts, Output};
+use crate::output::{Layouts, Orientation, Output};
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor, TilePreview};
@@ -70,6 +70,7 @@ pub(crate) struct State {
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) layouts: Layouts,
+    pub(crate) orientation: Orientation,
     pub(crate) display_requests: Vec<DisplayRequest>,
     pub(crate) disabled_outputs: Vec<OutputInfo>,
     pub(crate) scanned: Vec<(u32, u64)>,
@@ -139,6 +140,7 @@ impl State {
             idle: Idle::new()?,
             outputs: Vec::new(),
             layouts: Layouts::load(),
+            orientation: Orientation::new(settings.orientation_locked())?,
             display_requests: Vec::new(),
             disabled_outputs: Vec::new(),
             scanned: Vec::new(),
@@ -181,6 +183,7 @@ impl State {
         self.x11_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);
+        self.orientation_lock_changed();
     }
 
     pub(crate) fn session_active(&mut self, active: bool) {

@@ -22,6 +22,7 @@ use crate::Error;
 use crate::gpu::{Gpu, Staging};
 use crate::rect::{Area, Rect};
 use draw::Draw;
+pub(crate) use draw::{Picture, Spin};
 use frame::Frame;
 use output::{OutputFormat, View};
 use pipeline::Pipelines;
@@ -45,6 +46,7 @@ pub(crate) struct Pass<'a> {
     pub(crate) clear: [f32; 4],
     pub(crate) wallpaper_changed: bool,
     pub(crate) readbacks: &'a [Readback],
+    pub(crate) spin: Option<Spin>,
 }
 
 pub(crate) struct DrawItem {
@@ -333,6 +335,40 @@ impl Renderer {
         self.flush_copies();
         Draw::new(self, size, None).snapshot(items, texture);
         Ok(texture)
+    }
+
+    pub(crate) fn freeze(
+        &mut self,
+        id: u32,
+        items: &[DrawItem],
+        clear: [f32; 4],
+    ) -> Result<Option<TextureId>, Error> {
+        let mut view = self.views.remove(&id).expect("outputs keep their view");
+        let logical = view.logical();
+        let frozen = if view.targets.is_empty() {
+            None
+        } else {
+            let texture = self.textures.create_snapshot(&self.gpu, logical)?;
+            self.flush_copies();
+            Draw::new(self, logical, view.blur.as_mut()).freeze(items, texture, clear);
+            Some(texture)
+        };
+        self.views.insert(id, view);
+        Ok(frozen)
+    }
+
+    pub(crate) fn settle_view(&mut self, id: u32) -> Result<(), Error> {
+        let view = &self.views[&id];
+        if view.transform != Transform::Normal || view.canvas.is_none() {
+            return Ok(());
+        }
+        self.gpu.wait_idle()?;
+        let view = self.views.get_mut(&id).expect("outputs keep their view");
+        if let Some(canvas) = view.canvas.take() {
+            canvas.destroy(&self.gpu);
+        }
+        view.resized = true;
+        Ok(())
     }
 
     fn flush_copies(&mut self) {
