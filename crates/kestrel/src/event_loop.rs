@@ -126,14 +126,20 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 output,
                 time,
                 released,
+                shown,
             } => {
                 if let Some((target, point)) = released {
                     state.renderer.release(target, point)?;
                 }
+                if let Some(shown) = shown {
+                    state.presented(output, shown);
+                }
+                state.release_barriers(output);
                 state.damaged |= state.animating();
                 state.send_frame_callbacks(output, time);
             }
             Event::Vblank { output, time } => {
+                state.release_barriers(output);
                 state.damaged |= state.animating();
                 state.send_frame_callbacks(output, time);
             }

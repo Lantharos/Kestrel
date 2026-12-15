@@ -13,6 +13,7 @@ impl State {
         let Some(mut surface) = self.surfaces.remove(id) else {
             return;
         };
+        surface.timing.discard();
         for child in &surface.stack {
             if let Some(child) = self.surfaces.get_mut(child) {
                 child.subsurface = None;

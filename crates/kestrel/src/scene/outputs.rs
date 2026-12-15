@@ -88,7 +88,7 @@ impl State {
             .fold(1.0, f64::max)
     }
 
-    fn shown_on(&self, surface: &ObjectId, output: u32) -> bool {
+    pub(crate) fn shown_on(&self, surface: &ObjectId, output: u32) -> bool {
         self.surfaces.get(surface).is_some_and(|surface| {
             surface.outputs.contains(&output)
                 || surface.outputs.is_empty()
@@ -118,10 +118,9 @@ impl State {
         self.animating()
             || self.scene.elements.iter().any(|element| {
                 self.shown_on(&element.surface, output)
-                    && self
-                        .surfaces
-                        .get(&element.surface)
-                        .is_some_and(|surface| !surface.callbacks.is_empty())
+                    && self.surfaces.get(&element.surface).is_some_and(|surface| {
+                        !surface.callbacks.is_empty() || surface.timing.barrier
+                    })
             })
     }
 

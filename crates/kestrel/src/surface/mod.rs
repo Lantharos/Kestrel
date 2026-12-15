@@ -4,6 +4,7 @@ mod destroy;
 mod recover;
 mod region;
 mod state;
+mod timing;
 
 use std::collections::VecDeque;
 
@@ -19,6 +20,7 @@ pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
 pub(crate) use region::Region;
 pub(crate) use state::{Corner, Pending, SyncPoint, ViewportSource};
+pub(crate) use timing::{PendingTiming, Shown, Timing};
 
 use crate::rect::Rect;
 use crate::render::TextureId;
@@ -85,6 +87,7 @@ pub(crate) struct Surface {
     pub(crate) outputs: Vec<u32>,
     pub(crate) scale_120: u32,
     pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
+    pub(crate) timing: Timing,
 }
 
 impl Surface {
@@ -118,6 +121,7 @@ impl Surface {
             outputs: Vec::new(),
             scale_120: 0,
             fractional_scale: None,
+            timing: Timing::default(),
         }
     }
 

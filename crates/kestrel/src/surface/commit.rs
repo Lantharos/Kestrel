@@ -11,6 +11,12 @@ pub(crate) struct Queued {
     blocker: Option<u64>,
 }
 
+impl Queued {
+    fn ready(&self, barrier: bool) -> bool {
+        self.blocker.is_none() && !(self.pending.timing.wait && barrier)
+    }
+}
+
 impl State {
     pub(crate) fn commit(&mut self, id: &ObjectId) {
         let Some(surface) = self.surfaces.get_mut(id) else {
@@ -91,12 +97,12 @@ impl State {
         Some(token)
     }
 
-    fn drain(&mut self, id: &ObjectId) {
+    pub(crate) fn drain(&mut self, id: &ObjectId) {
         while let Some(surface) = self.surfaces.get_mut(id)
             && surface
                 .queue
                 .front()
-                .is_some_and(|queued| queued.blocker.is_none())
+                .is_some_and(|queued| queued.ready(surface.timing.barrier))
         {
             let queued = surface.queue.pop_front().expect("the front was checked");
             if self.is_synchronized(id) {
@@ -153,6 +159,9 @@ impl State {
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);
+        surface
+            .timing
+            .apply(pending.timing, pending.buffer.is_some());
 
         let scale = surface.scale.max(1);
         let viewported =

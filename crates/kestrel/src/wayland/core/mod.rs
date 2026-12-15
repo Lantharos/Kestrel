@@ -5,6 +5,7 @@ mod fractional_scale;
 mod shm;
 mod subsurface;
 mod syncobj;
+mod timing;
 mod viewporter;
 
 use wayland_protocols::wp::content_type::v1::server::wp_content_type_manager_v1::WpContentTypeManagerV1;
@@ -30,4 +31,5 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, WpViewporter, ()>(1, ());
     display.create_global::<State, WpFractionalScaleManagerV1, ()>(1, ());
     display.create_global::<State, WpContentTypeManagerV1, ()>(1, ());
+    timing::create_globals(display);
 }

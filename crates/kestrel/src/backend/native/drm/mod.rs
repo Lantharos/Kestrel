@@ -16,6 +16,7 @@ use crate::backend::Event;
 use crate::backend::native::cursor::Picture;
 use crate::rect::Rect;
 use crate::render::NewTarget;
+use crate::surface::Shown;
 use device::Card;
 use head::Head;
 use probe::Probe;
@@ -213,11 +214,16 @@ impl Drm {
                     else {
                         continue;
                     };
-                    let released = head.flipped(card)?;
+                    let (released, content) = head.flipped(card)?;
                     events.push(Event::Frame {
                         output: head.key(),
                         time: flip.duration,
                         released,
+                        shown: content.then_some(Shown {
+                            time: flip.duration,
+                            sequence: flip.frame.into(),
+                            hardware: true,
+                        }),
                     });
                 }
                 DrmEvent::Vblank(vblank) => {

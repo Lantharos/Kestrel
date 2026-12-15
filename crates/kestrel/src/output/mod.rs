@@ -1,6 +1,7 @@
 mod global;
 mod scale;
 
+use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
 use wayland_server::DisplayHandle;
 use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::WlOutput;
@@ -25,6 +26,7 @@ pub(crate) struct Output {
     pub(crate) usable: Rect,
     pub(crate) damage: Vec<Rect>,
     pub(crate) wallpaper_changed: bool,
+    pub(crate) presenting: Vec<WpPresentationFeedback>,
 }
 
 impl Output {
@@ -47,6 +49,7 @@ impl Output {
             usable: Rect::default(),
             damage: Vec::new(),
             wallpaper_changed: true,
+            presenting: Vec::new(),
         };
         output.apply_scale();
         output.usable = output.rect();
@@ -180,6 +183,9 @@ impl State {
             return Ok(());
         };
         let output = self.outputs.remove(index);
+        for feedback in output.presenting {
+            feedback.discarded();
+        }
         self.display.remove_global::<State>(output.global);
         self.renderer.destroy_view(output.view)?;
         for surface in self.surfaces.values_mut() {

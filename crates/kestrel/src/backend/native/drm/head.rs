@@ -294,13 +294,14 @@ impl Head {
         Ok(())
     }
 
-    pub(crate) fn flipped(&mut self, card: &Card) -> Result<Option<(u32, u64)>, Error> {
+    pub(crate) fn flipped(&mut self, card: &Card) -> Result<(Option<(u32, u64)>, bool), Error> {
         let Some(flip) = self.in_flight.take() else {
-            return Ok(None);
+            return Ok((None, false));
         };
         if let Some(blob) = flip.damage_blob {
             let _ = card.destroy_property_blob(blob);
         }
+        let content = flip.target.is_some();
         let released = match flip.target {
             Some(shown) => self.shown.replace(shown),
             None => None,
@@ -308,7 +309,7 @@ impl Head {
         if self.cursor_dirty {
             self.commit_cursor(card)?;
         }
-        Ok(released)
+        Ok((released, content))
     }
 
     pub(crate) fn request_vblank(&mut self, card: &Card) -> Result<(), Error> {

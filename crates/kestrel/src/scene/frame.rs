@@ -59,6 +59,7 @@ impl State {
                 CLEAR,
                 output.wallpaper_changed,
             )?;
+            self.queue_presentation(index);
             let output = &mut self.outputs[index];
             output.damage.clear();
             output.wallpaper_changed = false;

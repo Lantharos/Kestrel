@@ -2,6 +2,7 @@ use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use crate::backend::{GestureEvent, TouchEvent};
+use crate::surface::Shown;
 
 #[derive(Clone)]
 pub(crate) struct OutputInfo {
@@ -25,6 +26,7 @@ pub(crate) enum Event {
         output: u32,
         time: Duration,
         released: Option<(u32, u64)>,
+        shown: Option<Shown>,
     },
     Vblank {
         output: u32,

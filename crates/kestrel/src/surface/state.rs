@@ -4,7 +4,7 @@ use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
 
 use crate::gpu::Timeline;
 use crate::rect::Rect;
-use crate::surface::Region;
+use crate::surface::{PendingTiming, Region};
 
 #[derive(Clone)]
 pub(crate) struct SyncPoint {
@@ -43,6 +43,7 @@ pub(crate) struct Pending {
     pub(crate) game: Option<bool>,
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
+    pub(crate) timing: PendingTiming,
 }
 
 impl Pending {
@@ -75,6 +76,7 @@ impl Pending {
         if newer.viewport_destination.is_some() {
             self.viewport_destination = newer.viewport_destination;
         }
+        self.timing.merge(newer.timing);
         if newer.game.is_some() {
             self.game = newer.game;
         }

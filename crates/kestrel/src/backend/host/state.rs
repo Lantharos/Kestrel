@@ -16,6 +16,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::backend::Event as HostEvent;
 use crate::backend::host::feedback::{DmabufFormats, FeedbackBuilder};
+use crate::surface::Shown;
 
 pub(crate) const SCALE_DENOMINATOR: u32 = 120;
 pub(crate) const OUTPUT: u32 = 0;
@@ -157,6 +158,11 @@ impl Dispatch<wl_callback::WlCallback, ()> for HostState {
                 output: OUTPUT,
                 time: Duration::from_millis(callback_data.into()),
                 released: None,
+                shown: Some(Shown {
+                    time: Duration::from_millis(callback_data.into()),
+                    sequence: 0,
+                    hardware: false,
+                }),
             });
         }
     }
