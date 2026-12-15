@@ -36,6 +36,28 @@ pub(crate) enum Cursor {
     Hidden,
 }
 
+#[derive(Clone, PartialEq)]
+pub(crate) enum Selection {
+    Client(WlDataSource),
+    X11(Vec<String>),
+}
+
+impl Selection {
+    pub(crate) fn mime_types(&self) -> Vec<String> {
+        match self {
+            Self::Client(source) => source
+                .data::<std::sync::Mutex<crate::wayland::seat::SourceData>>()
+                .map_or_else(Vec::new, |data| {
+                    data.lock()
+                        .expect("source locks are never poisoned")
+                        .mime_types
+                        .clone()
+                }),
+            Self::X11(mime_types) => mime_types.clone(),
+        }
+    }
+}
+
 pub(crate) struct Keymap {
     pub(crate) format: u32,
     pub(crate) fd: OwnedFd,
@@ -61,7 +83,7 @@ pub(crate) struct Seat {
     pub(crate) repeat: (i32, i32),
     pub(crate) cursor: Cursor,
     pub(crate) data_devices: Vec<WlDataDevice>,
-    pub(crate) selection: Option<WlDataSource>,
+    pub(crate) selection: Option<Selection>,
     pub(crate) drag: Option<Drag>,
 }
 

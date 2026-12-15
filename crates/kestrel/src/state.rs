@@ -24,6 +24,7 @@ use crate::surface::Surface;
 use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
+use crate::xwayland::Xwayland;
 
 pub(crate) enum CursorRequest {
     CursorShape(u32),
@@ -73,6 +74,7 @@ pub(crate) struct State {
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
     pub(crate) layout: Layout,
+    pub(crate) xwayland: Xwayland,
     serial: u32,
     started: Instant,
 }
@@ -125,6 +127,7 @@ impl State {
             scheme: settings.scheme(),
             layout: settings.layout(),
             settings,
+            xwayland: Xwayland::default(),
             serial: 0,
             started: Instant::now(),
         })

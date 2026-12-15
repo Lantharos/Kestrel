@@ -19,7 +19,7 @@ gvdb = "0.10"
 input = "0.10"
 libseat = "0.2"
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
-rustix = { version = "1.1", features = ["event", "fs", "mm", "time"] }
+rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "process", "time"] }
 udev = "0.9"
 wayland-backend = "0.3"
 wayland-client = "0.31"
@@ -28,6 +28,7 @@ wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
+x11rb = { version = "0.13", features = ["composite", "xfixes"] }
 xkbcommon = "0.9"
 
 [workspace.lints.clippy]

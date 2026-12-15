@@ -6,12 +6,13 @@ use wayland_server::{Display, ListeningSocket};
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
-use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS};
+use crate::poller::{BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS, XWAYLAND};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::wayland::{self, ClientState};
+use crate::xwayland::Xwayland;
 
 pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     let settings = Settings::new()?;
@@ -33,18 +34,22 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     let mut state = State::new(handle.clone(), renderer, poller, settings)?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
+    state.xwayland = Xwayland::open(&state.poller);
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
     let mut children: Vec<Child> = Vec::new();
     if let Some((program, arguments)) = command.split_first() {
-        children.push(
-            Command::new(program)
-                .args(arguments)
-                .env("WAYLAND_DISPLAY", &socket)
-                .env_remove("WAYLAND_SOCKET")
-                .spawn()?,
-        );
+        let mut child = Command::new(program);
+        child
+            .args(arguments)
+            .env("WAYLAND_DISPLAY", &socket)
+            .env_remove("WAYLAND_SOCKET");
+        match state.xwayland.display() {
+            Some(display) => child.env("DISPLAY", display),
+            None => child.env_remove("DISPLAY"),
+        };
+        children.push(child.spawn()?);
     }
 
     while state.running {
@@ -69,6 +74,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 backend.request_frame(key)?;
             }
         }
+        state.sync_xwayland();
         display.flush_clients()?;
         backend.flush()?;
 
@@ -77,12 +83,14 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 token if BACKEND.contains(&token) => {
                     handle_backend(&mut state, &mut backend, token)?
                 }
+                token if XWAYLAND.contains(&token) => state.xwayland_event(token),
                 LISTENER => {
                     while let Some(stream) = listener.accept()? {
                         handle.clone().insert_client(
                             stream,
                             Arc::new(ClientState {
                                 inputs: state.activation.inputs,
+                                xwayland: false,
                             }),
                         )?;
                     }
@@ -98,7 +106,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 IDLE => state.idle_timer_fired(),
                 token => {
-                    if !state.unblock(token) {
+                    if !state.unblock(token) && !state.x11_transfer(token) {
                         state.frame_finished(token);
                     }
                 }

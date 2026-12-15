@@ -6,7 +6,7 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::Window;
+use crate::windows::{Shell, Window};
 
 const CASCADE: i32 = 32;
 
@@ -21,8 +21,8 @@ impl State {
             return;
         };
         if !window.configured {
-            if has_content {
-                window.xdg_surface.post_error(
+            if has_content && let Shell::Xdg { xdg_surface, .. } = &window.shell {
+                xdg_surface.post_error(
                     xdg_surface::Error::UnconfiguredBuffer,
                     "a buffer was attached before the first configure",
                 );
@@ -77,6 +77,11 @@ impl State {
             (output.x0, output.y0)
         } else if window.maximized {
             (usable.x0, usable.y0 + bar)
+        } else if let Some((x, y)) = window.requested.take() {
+            (
+                x.clamp(usable.x0, (usable.x1 - size.0).max(usable.x0)),
+                y.clamp(usable.y0 + bar, (usable.y1 - size.1).max(usable.y0 + bar)),
+            )
         } else {
             let mut position = (
                 usable.x0 + (usable.width() - size.0).max(0) / 2,
@@ -156,6 +161,17 @@ impl State {
         }
     }
 
+    pub(crate) fn close_window(&mut self, id: &ObjectId) {
+        match self.windows.window(id).map(|window| &window.shell) {
+            Some(Shell::Xdg { toplevel, .. }) => toplevel.close(),
+            Some(Shell::X11(window)) => {
+                let window = *window;
+                self.xwayland.close(window);
+            }
+            None => {}
+        }
+    }
+
     pub(crate) fn configure_window(&mut self, id: &ObjectId) {
         let serial = self.next_serial();
         let Some(window) = self.windows.window_mut(id) else {
@@ -172,10 +188,14 @@ impl State {
                 states.extend_from_slice(&u32::from(state).to_ne_bytes());
             }
         }
-        window
-            .toplevel
-            .configure(window.size.0, window.size.1, states);
-        window.xdg_surface.configure(serial);
+        if let Shell::Xdg {
+            xdg_surface,
+            toplevel,
+        } = &window.shell
+        {
+            toplevel.configure(window.size.0, window.size.1, states);
+            xdg_surface.configure(serial);
+        }
         window.configured = true;
         self.configure_bar(id);
     }

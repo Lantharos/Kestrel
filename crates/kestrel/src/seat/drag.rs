@@ -7,6 +7,7 @@ use wayland_server::protocol::wl_data_device_manager::DndAction;
 use wayland_server::protocol::wl_data_offer::WlDataOffer;
 use wayland_server::protocol::wl_data_source::WlDataSource;
 
+use crate::seat::Selection;
 use crate::state::State;
 use crate::wayland::seat::{OfferData, SourceData};
 
@@ -186,7 +187,7 @@ impl State {
                 &self.display,
                 device.version(),
                 OfferData {
-                    source: source.clone(),
+                    source: Selection::Client(source.clone()),
                     drag: true,
                 },
             )

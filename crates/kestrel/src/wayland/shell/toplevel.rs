@@ -5,8 +5,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, New, Resource};
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::shell::raw;
-use crate::wayland::toplevels::Listing;
-use crate::windows::Window;
+use crate::windows::{Shell, Window};
 
 const CAPABILITY_MAXIMIZE: u32 = 2;
 const CAPABILITY_FULLSCREEN: u32 = 3;
@@ -41,35 +40,14 @@ impl State {
         let identifier = format!("kestrel-{}", self.next_serial());
         self.windows.stack.insert(
             0,
-            Window {
-                surface: surface.clone(),
-                xdg_surface: xdg_surface.clone(),
-                toplevel,
-                position: (0, 0),
-                geometry: None,
-                pending_geometry: None,
-                configured: false,
-                mapped: false,
-                maximized: false,
-                fullscreen: false,
-                activated: false,
-                resizing: false,
-                size: (0, 0),
-                restore: None,
-                min_size: (0, 0),
-                max_size: (0, 0),
-                minimized: false,
-                icon: None,
-                listing: Listing {
-                    identifier,
-                    ..Listing::default()
+            Window::new(
+                surface.clone(),
+                Shell::Xdg {
+                    xdg_surface: xdg_surface.clone(),
+                    toplevel,
                 },
-                decorated: false,
-                always_on_top: false,
-                bar: None,
-                urgent: false,
-                launched: None,
-            },
+                identifier,
+            ),
         );
     }
 

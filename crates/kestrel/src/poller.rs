@@ -10,7 +10,8 @@ pub(crate) const DISPLAY: u64 = 2;
 pub(crate) const SETTINGS: u64 = 3;
 pub(crate) const IDLE: u64 = 4;
 pub(crate) const BACKEND: std::ops::Range<u64> = 8..16;
-const FIRST_DYNAMIC: u64 = BACKEND.end;
+pub(crate) const XWAYLAND: std::ops::Range<u64> = 16..24;
+const FIRST_DYNAMIC: u64 = XWAYLAND.end;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,
@@ -36,6 +37,15 @@ impl Poller {
             EventData::new_u64(token),
             EventFlags::IN,
         )?)
+    }
+
+    pub(crate) fn unwatch(&self, fd: impl AsFd) -> Result<(), Error> {
+        Ok(epoll::delete(&self.epoll, fd)?)
+    }
+
+    pub(crate) fn reserve(&mut self) -> u64 {
+        self.next += 1;
+        self.next - 1
     }
 
     pub(crate) fn own(&mut self, fd: OwnedFd) -> Result<u64, Error> {

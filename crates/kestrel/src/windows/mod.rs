@@ -14,7 +14,7 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use decoration::Bar;
 pub(crate) use edges::Edge;
-pub(crate) use grab::Grab;
+pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Grab};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
 };
@@ -25,10 +25,17 @@ use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::toplevels::Listing;
 
+pub(crate) enum Shell {
+    Xdg {
+        xdg_surface: XdgSurface,
+        toplevel: XdgToplevel,
+    },
+    X11(u32),
+}
+
 pub(crate) struct Window {
     pub(crate) surface: ObjectId,
-    pub(crate) xdg_surface: XdgSurface,
-    pub(crate) toplevel: XdgToplevel,
+    pub(crate) shell: Shell,
     pub(crate) position: (i32, i32),
     pub(crate) geometry: Option<Rect>,
     pub(crate) pending_geometry: Option<Rect>,
@@ -50,9 +57,42 @@ pub(crate) struct Window {
     pub(crate) bar: Option<Bar>,
     pub(crate) urgent: bool,
     pub(crate) launched: Option<u64>,
+    pub(crate) requested: Option<(i32, i32)>,
 }
 
 impl Window {
+    pub(crate) fn new(surface: ObjectId, shell: Shell, identifier: String) -> Self {
+        Self {
+            surface,
+            shell,
+            position: (0, 0),
+            geometry: None,
+            pending_geometry: None,
+            configured: false,
+            mapped: false,
+            maximized: false,
+            fullscreen: false,
+            activated: false,
+            resizing: false,
+            size: (0, 0),
+            restore: None,
+            min_size: (0, 0),
+            max_size: (0, 0),
+            minimized: false,
+            icon: None,
+            listing: Listing {
+                identifier,
+                ..Listing::default()
+            },
+            decorated: false,
+            always_on_top: false,
+            bar: None,
+            urgent: false,
+            launched: None,
+            requested: None,
+        }
+    }
+
     pub(crate) fn visible(&self) -> bool {
         self.mapped && !self.minimized
     }
@@ -95,6 +135,11 @@ impl Popup {
     }
 }
 
+pub(crate) struct Unmanaged {
+    pub(crate) surface: ObjectId,
+    pub(crate) position: (i32, i32),
+}
+
 pub(crate) struct LayerSurface {
     pub(crate) surface: ObjectId,
     pub(crate) resource: ZwlrLayerSurfaceV1,
@@ -113,6 +158,7 @@ pub(crate) struct Windows {
     pub(crate) stack: Vec<Window>,
     pub(crate) popups: Vec<Popup>,
     pub(crate) layers: Vec<LayerSurface>,
+    pub(crate) unmanaged: Vec<Unmanaged>,
     pub(crate) focused: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
 }
@@ -158,6 +204,9 @@ impl Windows {
             return popup
                 .mapped
                 .then_some((parent.0 + popup.placement.x0, parent.1 + popup.placement.y0));
+        }
+        if let Some(unmanaged) = self.unmanaged.iter().find(|item| item.surface == *surface) {
+            return Some(unmanaged.position);
         }
         let layer = self.layers.iter().find(|layer| layer.surface == *surface)?;
         layer.mapped.then_some((layer.rect.x0, layer.rect.y0))
@@ -219,8 +268,9 @@ impl State {
             Role::Toplevel => self.toplevel_committed(id),
             Role::Popup => self.popup_committed(id),
             Role::Layer => self.layer_committed(id),
-            Role::Decoration => self.damaged = true,
             Role::Lock => self.lock_surface_committed(id),
+            Role::Xwayland => self.xwayland_committed(id),
+            Role::Decoration | Role::Unmanaged => self.damaged = true,
             Role::Cursor | Role::DragIcon | Role::Subsurface | Role::None => {}
         }
     }
@@ -236,6 +286,7 @@ impl State {
             self.windows.popups.retain(|popup| popup.surface != *id);
             self.refocus();
         }
+        self.windows.unmanaged.retain(|item| item.surface != *id);
         if self.windows.layers.iter().any(|layer| layer.surface == *id) {
             self.windows.layers.retain(|layer| layer.surface != *id);
             self.arrange();

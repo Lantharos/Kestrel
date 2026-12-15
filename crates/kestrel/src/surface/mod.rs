@@ -36,6 +36,8 @@ pub(crate) enum Role {
     Lock,
     Cursor,
     DragIcon,
+    Xwayland,
+    Unmanaged,
 }
 
 #[derive(Clone, Copy)]

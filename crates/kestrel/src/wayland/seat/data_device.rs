@@ -7,6 +7,7 @@ use wayland_server::protocol::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
+use crate::seat::Selection;
 use crate::state::State;
 use crate::surface::Role;
 
@@ -16,7 +17,7 @@ pub(crate) struct SourceData {
 }
 
 pub(crate) struct OfferData {
-    pub(crate) source: wl_data_source::WlDataSource,
+    pub(crate) source: Selection,
     pub(crate) drag: bool,
 }
 
@@ -101,9 +102,8 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
         _: &Mutex<SourceData>,
     ) {
         state.drag_source_gone(source);
-        if state.seat.selection.as_ref() == Some(source) {
-            state.seat.selection = None;
-            state.announce_selection();
+        if state.seat.selection == Some(Selection::Client(source.clone())) {
+            state.set_selection(None);
         }
     }
 }
@@ -148,12 +148,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                     }
                     return;
                 }
-                if let Some(previous) = std::mem::replace(&mut state.seat.selection, source)
-                    && Some(&previous) != state.seat.selection.as_ref()
-                {
-                    previous.cancelled();
-                }
-                state.announce_selection();
+                state.set_selection(source.map(Selection::Client));
             }
             _ => {}
         }
@@ -180,9 +175,13 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            wl_data_offer::Request::Receive { mime_type, fd } if data.source.is_alive() => {
-                data.source.send(mime_type, std::os::fd::AsFd::as_fd(&fd));
-            }
+            wl_data_offer::Request::Receive { mime_type, fd } => match &data.source {
+                Selection::Client(source) if source.is_alive() => {
+                    source.send(mime_type, std::os::fd::AsFd::as_fd(&fd));
+                }
+                Selection::Client(_) => {}
+                Selection::X11(_) => state.receive_x11_selection(mime_type, fd),
+            },
             wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
                 state.drag_accepted(mime_type);
             }
@@ -208,6 +207,17 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
 }
 
 impl State {
+    pub(crate) fn set_selection(&mut self, selection: Option<Selection>) {
+        if let Some(Selection::Client(previous)) =
+            std::mem::replace(&mut self.seat.selection, selection)
+            && Some(Selection::Client(previous.clone())) != self.seat.selection
+        {
+            previous.cancelled();
+        }
+        self.announce_selection();
+        self.claim_x11_selection();
+    }
+
     pub(crate) fn announce_selection(&mut self) {
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
@@ -225,7 +235,7 @@ impl State {
     }
 
     fn offer_selection(&self, device: &wl_data_device::WlDataDevice) {
-        let Some(source) = self.seat.selection.clone() else {
+        let Some(selection) = self.seat.selection.clone() else {
             device.selection(None);
             return;
         };
@@ -236,21 +246,15 @@ impl State {
             &self.display,
             device.version(),
             OfferData {
-                source: source.clone(),
+                source: selection.clone(),
                 drag: false,
             },
         ) else {
             return;
         };
         device.data_offer(&offer);
-        if let Some(data) = source.data::<Mutex<SourceData>>() {
-            for mime_type in &data
-                .lock()
-                .expect("source locks are never poisoned")
-                .mime_types
-            {
-                offer.offer(mime_type.clone());
-            }
+        for mime_type in selection.mime_types() {
+            offer.offer(mime_type);
         }
         device.selection(Some(&offer));
     }

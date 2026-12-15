@@ -1,0 +1,92 @@
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command};
+use std::sync::Arc;
+
+use rustix::io::FdFlags;
+use rustix::net::{AddressFamily, SocketFlags, SocketType};
+use rustix::pipe::PipeFlags;
+use rustix::process::{Pid, PidfdFlags};
+use wayland_server::DisplayHandle;
+
+use crate::Error;
+use crate::wayland::ClientState;
+use crate::xwayland::sockets::Sockets;
+
+pub(crate) struct Process {
+    child: Child,
+    pub(crate) exited: OwnedFd,
+    pub(crate) ready: OwnedFd,
+    pub(crate) wm: Option<UnixStream>,
+}
+
+impl Process {
+    pub(crate) fn spawn(
+        sockets: &Sockets,
+        display: &mut DisplayHandle,
+        inputs: u64,
+    ) -> Result<Self, Error> {
+        let (wayland, xwayland_wayland) = pair()?;
+        let (wm, xwayland_wm) = pair()?;
+        let (ready, ready_writer) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC)?;
+        let [filed, hidden] = &sockets.listeners;
+        let inherited: [RawFd; 5] = [
+            filed.as_raw_fd(),
+            hidden.as_raw_fd(),
+            xwayland_wayland.as_raw_fd(),
+            xwayland_wm.as_raw_fd(),
+            ready_writer.as_raw_fd(),
+        ];
+        let mut command = Command::new("Xwayland");
+        command
+            .arg(format!(":{}", sockets.display))
+            .args(["-rootless", "-nolisten", "tcp"])
+            .args(["-listenfd", &inherited[0].to_string()])
+            .args(["-listenfd", &inherited[1].to_string()])
+            .args(["-wm", &inherited[3].to_string()])
+            .args(["-displayfd", &inherited[4].to_string()])
+            .env("WAYLAND_SOCKET", inherited[2].to_string())
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY");
+        unsafe {
+            command.pre_exec(move || {
+                for fd in inherited {
+                    rustix::io::fcntl_setfd(BorrowedFd::borrow_raw(fd), FdFlags::empty())?;
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn()?;
+        display.insert_client(
+            UnixStream::from(wayland),
+            Arc::new(ClientState {
+                inputs,
+                xwayland: true,
+            }),
+        )?;
+        let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
+        Ok(Self {
+            child,
+            exited,
+            ready,
+            wm: Some(UnixStream::from(wm)),
+        })
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn pair() -> Result<(OwnedFd, OwnedFd), Error> {
+    Ok(rustix::net::socketpair(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )?)
+}

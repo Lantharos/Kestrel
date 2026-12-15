@@ -16,6 +16,7 @@ mod state;
 mod surface;
 mod wayland;
 mod windows;
+mod xwayland;
 
 use std::process::ExitCode;
 

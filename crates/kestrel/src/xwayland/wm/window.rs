@@ -1,0 +1,215 @@
+use wayland_server::backend::ObjectId;
+use x11rb::properties::{WmClass, WmHints, WmSizeHints, WmSizeHintsSpecification};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply};
+
+use crate::rect::Rect;
+use crate::xwayland::wm::Wm;
+
+const MOTIF_DECORATIONS: u32 = 2;
+
+pub(crate) struct X11Window {
+    pub(crate) override_redirect: bool,
+    pub(crate) geometry: Rect,
+    pub(crate) serial: Option<u64>,
+    pub(crate) surface: Option<ObjectId>,
+    pub(crate) properties: Properties,
+    pub(crate) wants_maximized: bool,
+    pub(crate) wants_fullscreen: bool,
+    pub(crate) net_state: Vec<u32>,
+}
+
+impl X11Window {
+    pub(crate) fn new(override_redirect: bool, geometry: Rect) -> Self {
+        Self {
+            override_redirect,
+            geometry,
+            serial: None,
+            surface: None,
+            properties: Properties::default(),
+            wants_maximized: false,
+            wants_fullscreen: false,
+            net_state: Vec::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Properties {
+    pub(crate) title: String,
+    pub(crate) net_name: bool,
+    pub(crate) class: String,
+    pub(crate) decorations: bool,
+    pub(crate) normal: bool,
+    pub(crate) delete: bool,
+    pub(crate) take_focus: bool,
+    pub(crate) input: bool,
+    pub(crate) urgent: bool,
+    pub(crate) min_size: (i32, i32),
+    pub(crate) max_size: (i32, i32),
+    pub(crate) positioned: bool,
+    pub(crate) margins: [i32; 4],
+}
+
+impl Properties {
+    pub(crate) fn framed(&self) -> bool {
+        self.decorations && self.normal
+    }
+
+    pub(crate) fn outer(&self, inner: Rect) -> Rect {
+        let [left, right, top, bottom] = self.margins;
+        Rect::new(
+            inner.x0 - left,
+            inner.y0 - top,
+            inner.width() + left + right,
+            inner.height() + top + bottom,
+        )
+    }
+
+    pub(crate) fn inner(&self, outer: Rect) -> Rect {
+        let [left, right, top, bottom] = self.margins;
+        Rect::new(
+            outer.x0 + left,
+            outer.y0 + top,
+            outer.width() - left - right,
+            outer.height() - top - bottom,
+        )
+    }
+
+    pub(crate) fn geometry(&self, outer: Rect) -> Option<Rect> {
+        let inner = self.inner(outer);
+        (self.margins != [0; 4]).then(|| {
+            Rect::new(
+                inner.x0 - outer.x0,
+                inner.y0 - outer.y0,
+                inner.width(),
+                inner.height(),
+            )
+        })
+    }
+}
+
+impl Wm {
+    pub(crate) fn read_all(&self, window: u32) -> Properties {
+        let mut properties = Properties {
+            decorations: true,
+            normal: true,
+            input: true,
+            ..Properties::default()
+        };
+        for atom in [
+            AtomEnum::WM_NAME.into(),
+            self.atoms._NET_WM_NAME,
+            AtomEnum::WM_CLASS.into(),
+            AtomEnum::WM_HINTS.into(),
+            AtomEnum::WM_NORMAL_HINTS.into(),
+            self.atoms.WM_PROTOCOLS,
+            self.atoms._MOTIF_WM_HINTS,
+            self.atoms._NET_WM_WINDOW_TYPE,
+            self.atoms._GTK_FRAME_EXTENTS,
+        ] {
+            self.read(window, atom, &mut properties);
+        }
+        properties
+    }
+
+    pub(crate) fn read(&self, window: u32, atom: u32, properties: &mut Properties) -> bool {
+        let atoms = &self.atoms;
+        match atom {
+            atom if atom == u32::from(AtomEnum::WM_NAME) => {
+                if !properties.net_name
+                    && let Some(reply) = self.property(window, atom)
+                {
+                    properties.title = String::from_utf8_lossy(&reply.value).into_owned();
+                }
+            }
+            atom if atom == atoms._NET_WM_NAME => {
+                if let Some(reply) = self.property(window, atom) {
+                    properties.net_name = true;
+                    properties.title = String::from_utf8_lossy(&reply.value).into_owned();
+                }
+            }
+            atom if atom == u32::from(AtomEnum::WM_CLASS) => {
+                if let Some(class) = WmClass::get(&self.connection, window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok().flatten())
+                {
+                    properties.class = String::from_utf8_lossy(class.class()).into_owned();
+                }
+            }
+            atom if atom == u32::from(AtomEnum::WM_HINTS) => {
+                if let Some(hints) = WmHints::get(&self.connection, window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok().flatten())
+                {
+                    properties.input = hints.input.unwrap_or(true);
+                    properties.urgent = hints.urgent;
+                }
+            }
+            atom if atom == u32::from(AtomEnum::WM_NORMAL_HINTS) => {
+                if let Some(hints) = WmSizeHints::get_normal_hints(&self.connection, window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok().flatten())
+                {
+                    properties.min_size = hints.min_size.unwrap_or((0, 0));
+                    properties.max_size = hints.max_size.unwrap_or((0, 0));
+                    properties.positioned = matches!(
+                        hints.position,
+                        Some((WmSizeHintsSpecification::UserSpecified, ..))
+                            | Some((WmSizeHintsSpecification::ProgramSpecified, ..))
+                    );
+                }
+            }
+            atom if atom == atoms.WM_PROTOCOLS => {
+                let protocols = self.atoms_of(window, atom);
+                properties.delete = protocols.contains(&atoms.WM_DELETE_WINDOW);
+                properties.take_focus = protocols.contains(&atoms.WM_TAKE_FOCUS);
+            }
+            atom if atom == atoms._MOTIF_WM_HINTS => {
+                let hints: Vec<u32> = self
+                    .property(window, atom)
+                    .and_then(|reply| reply.value32().map(Iterator::collect))
+                    .unwrap_or_default();
+                properties.decorations = match hints.as_slice() {
+                    [flags, _, decorations, ..] if flags & MOTIF_DECORATIONS != 0 => {
+                        *decorations != 0
+                    }
+                    _ => true,
+                };
+            }
+            atom if atom == atoms._NET_WM_WINDOW_TYPE => {
+                properties.normal = self.atoms_of(window, atom).first().is_none_or(|kind| {
+                    [
+                        atoms._NET_WM_WINDOW_TYPE_NORMAL,
+                        atoms._NET_WM_WINDOW_TYPE_DIALOG,
+                    ]
+                    .contains(kind)
+                });
+            }
+            atom if atom == atoms._GTK_FRAME_EXTENTS => {
+                properties.margins = match self.atoms_of(window, atom)[..] {
+                    [left, right, top, bottom] => {
+                        [left, right, top, bottom].map(|margin| margin as i32)
+                    }
+                    _ => [0; 4],
+                };
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn property(&self, window: u32, atom: u32) -> Option<GetPropertyReply> {
+        self.connection
+            .get_property(false, window, atom, AtomEnum::ANY, 0, 4096)
+            .ok()?
+            .reply()
+            .ok()
+            .filter(|reply| reply.format != 0)
+    }
+
+    fn atoms_of(&self, window: u32, atom: u32) -> Vec<u32> {
+        self.property(window, atom)
+            .and_then(|reply| reply.value32().map(Iterator::collect))
+            .unwrap_or_default()
+    }
+}

@@ -8,6 +8,7 @@ pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
 pub(crate) mod toplevels;
+pub(crate) mod xwayland;
 
 use wayland_server::DisplayHandle;
 use wayland_server::backend::ClientData;
@@ -17,6 +18,7 @@ pub(crate) use displays::DisplayManager;
 
 pub(crate) struct ClientState {
     pub(crate) inputs: u64,
+    pub(crate) xwayland: bool,
 }
 
 impl ClientData for ClientState {}
@@ -32,4 +34,5 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     toplevels::create_globals(display);
     shortcuts::create_globals(display);
     displays::create_global(display);
+    xwayland::create_globals(display);
 }

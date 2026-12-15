@@ -127,6 +127,9 @@ impl State {
                 self.push_root(&root, &mut elements);
             }
         }
+        for unmanaged in &self.windows.unmanaged {
+            self.push_tree(&unmanaged.surface, unmanaged.position, &mut elements, true);
+        }
         for root in layers(LAYER_OVERLAY) {
             self.push_root(&root, &mut elements);
         }

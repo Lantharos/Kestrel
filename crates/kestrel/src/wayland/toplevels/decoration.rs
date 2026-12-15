@@ -119,7 +119,7 @@ impl Dispatch<KestrelDecorationV1, Option<ObjectId>> for State {
                 state.set_maximized(id, !maximized);
             }
             kestrel_decoration_v1::Request::Minimize => state.minimize_window(id),
-            kestrel_decoration_v1::Request::Close => window.toplevel.close(),
+            kestrel_decoration_v1::Request::Close => state.close_window(id),
             _ => {}
         }
     }

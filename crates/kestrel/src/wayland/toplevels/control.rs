@@ -146,11 +146,7 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {
                 state.set_always_on_top(surface, on != 0);
             }
-            kestrel_toplevel_control_v1::Request::Close => {
-                if let Some(window) = state.windows.window(surface) {
-                    window.toplevel.close();
-                }
-            }
+            kestrel_toplevel_control_v1::Request::Close => state.close_window(surface),
             kestrel_toplevel_control_v1::Request::SetRectangle {
                 surface: shown_on,
                 x,

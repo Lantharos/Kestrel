@@ -1,0 +1,181 @@
+mod associate;
+mod process;
+mod selection;
+mod sockets;
+mod wm;
+
+use std::collections::HashMap;
+
+use wayland_server::backend::ObjectId;
+use x11rb::connection::Connection;
+
+use crate::Error;
+use crate::poller::{Poller, XWAYLAND};
+use crate::seat::Selection;
+use crate::state::State;
+use process::Process;
+use sockets::Sockets;
+use wm::Wm;
+
+const LISTENING: std::ops::Range<u64> = XWAYLAND.start..XWAYLAND.start + 2;
+const READY: u64 = XWAYLAND.start + 2;
+const EXITED: u64 = XWAYLAND.start + 3;
+const CONNECTION: u64 = XWAYLAND.start + 4;
+
+#[derive(Default)]
+pub(crate) struct Xwayland {
+    sockets: Option<Sockets>,
+    process: Option<Process>,
+    wm: Option<Wm>,
+    pub(crate) pending_serials: HashMap<ObjectId, u64>,
+    committed_serials: HashMap<u64, ObjectId>,
+}
+
+impl Xwayland {
+    pub(crate) fn open(poller: &Poller) -> Self {
+        let sockets = match Sockets::open().and_then(|sockets| {
+            listen(poller, &sockets)?;
+            Ok(sockets)
+        }) {
+            Ok(sockets) => Some(sockets),
+            Err(error) => {
+                eprintln!("kestrel: X11 apps are unavailable: {error}");
+                None
+            }
+        };
+        Self {
+            sockets,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn display(&self) -> Option<String> {
+        self.sockets
+            .as_ref()
+            .map(|sockets| format!(":{}", sockets.display))
+    }
+
+    pub(crate) fn close(&self, window: u32) {
+        if let Some(wm) = &self.wm {
+            wm.close(window);
+        }
+    }
+}
+
+fn listen(poller: &Poller, sockets: &Sockets) -> Result<(), Error> {
+    for (listener, token) in sockets.listeners.iter().zip(LISTENING) {
+        poller.watch(listener, token)?;
+    }
+    Ok(())
+}
+
+impl State {
+    pub(crate) fn xwayland_event(&mut self, token: u64) {
+        let result = match token {
+            token if LISTENING.contains(&token) => self.start_xwayland(),
+            READY => self.xwayland_ready(),
+            EXITED => self.xwayland_exited(),
+            CONNECTION => {
+                self.dispatch_x11();
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            eprintln!("kestrel: Xwayland failed: {error}");
+            self.xwayland.wm = None;
+            self.xwayland.process = None;
+        }
+    }
+
+    fn start_xwayland(&mut self) -> Result<(), Error> {
+        let Some(sockets) = &self.xwayland.sockets else {
+            return Ok(());
+        };
+        for listener in &sockets.listeners {
+            self.poller.unwatch(listener)?;
+        }
+        let process = Process::spawn(sockets, &mut self.display, self.activation.inputs)?;
+        self.poller.watch(&process.ready, READY)?;
+        self.poller.watch(&process.exited, EXITED)?;
+        self.xwayland.process = Some(process);
+        Ok(())
+    }
+
+    fn xwayland_ready(&mut self) -> Result<(), Error> {
+        let Some(process) = self.xwayland.process.as_mut() else {
+            return Ok(());
+        };
+        self.poller.unwatch(&process.ready)?;
+        let Some(stream) = process.wm.take() else {
+            return Ok(());
+        };
+        let wm = Wm::connect(stream)?;
+        self.poller.watch(wm.connection.stream(), CONNECTION)?;
+        self.xwayland.wm = Some(wm);
+        self.claim_x11_selection();
+        Ok(())
+    }
+
+    fn xwayland_exited(&mut self) -> Result<(), Error> {
+        self.xwayland.wm = None;
+        self.xwayland.process = None;
+        self.xwayland.pending_serials.clear();
+        self.xwayland.committed_serials.clear();
+        if matches!(self.seat.selection, Some(Selection::X11(_))) {
+            self.set_selection(None);
+        }
+        if let Some(sockets) = &self.xwayland.sockets {
+            listen(&self.poller, sockets)?;
+        }
+        Ok(())
+    }
+
+    fn dispatch_x11(&mut self) {
+        while let Some(wm) = self.xwayland.wm.as_mut() {
+            match wm.connection.poll_for_event() {
+                Ok(Some(event)) => self.x11_event(event),
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("kestrel: the X11 connection closed: {error}");
+                    self.xwayland.wm = None;
+                }
+            }
+        }
+        if let Some(wm) = &self.xwayland.wm {
+            let _ = wm.connection.flush();
+        }
+    }
+
+    pub(crate) fn xwayland_committed(&mut self, surface: &ObjectId) {
+        let Some(serial) = self.xwayland.pending_serials.remove(surface) else {
+            return;
+        };
+        self.xwayland
+            .committed_serials
+            .insert(serial, surface.clone());
+        let window = self.xwayland.wm.as_ref().and_then(|wm| {
+            wm.windows
+                .iter()
+                .find(|(_, window)| window.serial == Some(serial))
+                .map(|(&id, _)| id)
+        });
+        if let Some(window) = window {
+            self.associate(window);
+        }
+    }
+
+    pub(crate) fn xwayland_forget_surface(&mut self, surface: &ObjectId) {
+        self.xwayland.pending_serials.remove(surface);
+        self.xwayland
+            .committed_serials
+            .retain(|_, known| known != surface);
+        if let Some(wm) = self.xwayland.wm.as_mut() {
+            for window in wm.windows.values_mut() {
+                if window.surface.as_ref() == Some(surface) {
+                    window.surface = None;
+                }
+            }
+        }
+    }
+}

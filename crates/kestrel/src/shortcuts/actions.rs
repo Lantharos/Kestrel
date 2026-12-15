@@ -78,7 +78,7 @@ impl State {
         };
         let maximized = window.maximized;
         match action {
-            Action::Close => window.toplevel.close(),
+            Action::Close => self.close_window(&id),
             Action::Minimize => self.minimize_window(&id),
             Action::ToggleMaximized => self.set_maximized(&id, !maximized),
             Action::Maximize => self.set_maximized(&id, true),
