@@ -225,6 +225,34 @@ pub mod activation {
     }
 }
 
+pub mod access {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-access-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-access-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-access-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-access-v1.xml");
+    }
+}
+
 pub mod input_mode {
     #[cfg(feature = "client")]
     pub mod client {

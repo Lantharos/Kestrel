@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_access_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="keyboard accessibility feedback for the shell">
+    Tells a shell when keyboard accessibility asks for a sound, and when
+    sticky or slow keys were turned on or off from the keyboard, so it can
+    play the bell and say what happened.
+  </description>
+
+  <interface name="kestrel_access_v1" version="1">
+    <request name="destroy" type="destructor"/>
+
+    <enum name="feature">
+      <entry name="sticky_keys" value="1" summary="sticky keys"/>
+      <entry name="slow_keys" value="2" summary="slow keys"/>
+    </enum>
+
+    <event name="bell">
+      <description summary="play the bell">
+        Sent when a keyboard accessibility feature gives audible feedback,
+        such as a key accepted or rejected by slow keys.
+      </description>
+    </event>
+
+    <event name="keys_toggled">
+      <description summary="a feature was turned on or off from the keyboard">
+        Sticky keys turn on or off when Shift is pressed five times in a row,
+        and slow keys when Shift is held for eight seconds. Kestrel has
+        already saved the new setting.
+      </description>
+      <arg name="feature" type="uint" enum="feature"/>
+      <arg name="enabled" type="uint" summary="1 when turned on, 0 when off"/>
+    </event>
+  </interface>
+</protocol>

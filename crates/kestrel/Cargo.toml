@@ -34,6 +34,7 @@ xcursor.workspace = true
 x11rb.workspace = true
 zbus.workspace = true
 zvariant.workspace = true
+zgvariant.workspace = true
 xkbcommon.workspace = true
 
 [build-dependencies]

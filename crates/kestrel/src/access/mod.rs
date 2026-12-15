@@ -4,6 +4,7 @@ mod zoom;
 
 use std::time::Instant;
 
+use kestrel_protocols::access::server::kestrel_access_v1::KestrelAccessV1;
 use xkbcommon::xkb::keysyms::KEY_Control_L;
 
 use crate::Error;
@@ -28,6 +29,7 @@ pub(crate) struct Access {
     shown: Option<View>,
     timer: Timer,
     tap: bool,
+    pub(crate) listeners: Vec<KestrelAccessV1>,
 }
 
 impl Access {
@@ -40,6 +42,7 @@ impl Access {
             shown: None,
             timer: Timer::new()?,
             tap: false,
+            listeners: Vec::new(),
         })
     }
 

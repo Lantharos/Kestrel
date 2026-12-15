@@ -40,6 +40,7 @@ xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "cursor", "res", "xfixes"] }
 zbus = { version = "6.6", default-features = false, features = ["default-rt", "service"] }
 zvariant = "5.15"
+zgvariant = "2.0"
 xkbcommon = "0.9"
 
 [workspace.lints.clippy]

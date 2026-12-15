@@ -7,7 +7,7 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, Poller,
     SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::recovery::Recovery;
@@ -102,6 +102,8 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 handle_events(&mut state, events)?;
             }
         }
+        let events = backend.follow_keyboard_access(state.access.settings.keyboard);
+        handle_events(&mut state, events)?;
         state.step_access();
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
@@ -152,6 +154,10 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 SETTINGS => state.settings_changed(),
                 ACCESS => state.access_timer_fired(),
+                KEYS => {
+                    let events = backend.keyboard_access_due();
+                    handle_events(&mut state, events)?;
+                }
                 IDLE => state.idle_timer_fired(),
                 SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
@@ -289,6 +295,8 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             } => state.modifiers_changed([depressed, latched, locked, group]),
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
             Event::NextInputSource => state.next_input_source(),
+            Event::Bell => state.ring_bell(),
+            Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
     }
     Ok(())

@@ -13,10 +13,12 @@ mod access;
 mod desktop;
 mod glass;
 mod schemas;
+mod writer;
 
 pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::GlassChoice;
+pub(crate) use writer::write_flag;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
