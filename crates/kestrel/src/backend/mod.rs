@@ -8,6 +8,7 @@ pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
 use crate::poller::{BACKEND, Poller};
+use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::settings::Layout;
 use crate::state::{CursorRequest, State};
@@ -52,6 +53,31 @@ impl Backend {
         match self {
             Self::Host(host) => Ok(host.main_device()),
             Self::Native(native) => native.main_device(),
+        }
+    }
+
+    pub(crate) fn scanout_device(&self) -> Result<Option<u64>, Error> {
+        match self {
+            Self::Host(_) => Ok(None),
+            Self::Native(native) => native.main_device().map(Some),
+        }
+    }
+
+    pub(crate) fn scan_out(
+        &mut self,
+        output: u32,
+        buffer: u64,
+        params: &DmabufParams,
+    ) -> Result<bool, Error> {
+        match self {
+            Self::Host(_) => Ok(false),
+            Self::Native(native) => native.scan_out(output, buffer, params),
+        }
+    }
+
+    pub(crate) fn forget_client(&mut self, buffer: u64) {
+        if let Self::Native(native) = self {
+            native.forget_client(buffer);
         }
     }
 

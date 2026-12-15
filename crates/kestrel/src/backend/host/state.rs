@@ -174,10 +174,12 @@ impl Dispatch<wl_callback::WlCallback, u32> for HostState {
                 output,
                 time: Duration::from_millis(callback_data.into()),
                 released: None,
+                left_screen: None,
                 shown: Some(Shown {
                     time: Duration::from_millis(callback_data.into()),
                     sequence: 0,
                     hardware: false,
+                    zero_copy: false,
                 }),
             });
         }

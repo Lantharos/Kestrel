@@ -21,7 +21,7 @@ use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor};
 use crate::seat::{Idle, Seat};
 use crate::shortcuts::Shortcuts;
-use crate::surface::Surface;
+use crate::surface::{Attached, Surface};
 use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
@@ -66,6 +66,9 @@ pub(crate) struct State {
     pub(crate) layouts: Layouts,
     pub(crate) display_requests: Vec<DisplayRequest>,
     pub(crate) disabled_outputs: Vec<OutputInfo>,
+    pub(crate) scanned: Vec<(u32, u64)>,
+    pub(crate) held: Vec<(u64, Attached, u64)>,
+    pub(crate) forgotten_buffers: Vec<u64>,
     pub(crate) display_managers: Vec<DisplayManager>,
     pub(crate) display_serial: u32,
     pub(crate) scene: Scene,
@@ -122,6 +125,9 @@ impl State {
             layouts: Layouts::load(),
             display_requests: Vec::new(),
             disabled_outputs: Vec::new(),
+            scanned: Vec::new(),
+            held: Vec::new(),
+            forgotten_buffers: Vec::new(),
             display_managers: Vec::new(),
             display_serial: 0,
             scene: Scene::default(),

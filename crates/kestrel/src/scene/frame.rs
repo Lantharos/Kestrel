@@ -23,12 +23,17 @@ impl State {
         if self.damaged {
             self.update_scene()?;
         }
-        let ready: Vec<usize> = (0..self.outputs.len())
-            .filter(|&index| {
-                let output = &self.outputs[index];
-                !output.damage.is_empty() && backend.ready(output.key())
-            })
-            .collect();
+        self.forget_scanouts(backend);
+        let mut ready = Vec::new();
+        for index in 0..self.outputs.len() {
+            let output = &self.outputs[index];
+            if !output.damage.is_empty()
+                && backend.ready(output.key())
+                && !self.scan_out(backend, index)?
+            {
+                ready.push(index);
+            }
+        }
         let uploads: Vec<ObjectId> = self
             .surfaces
             .iter()
@@ -123,6 +128,7 @@ impl State {
         }
         self.scene.elements = elements;
         self.update_surface_outputs();
+        self.refresh_feedback();
         for output in &mut self.outputs {
             let bounds = output.rect();
             output.damage.extend(

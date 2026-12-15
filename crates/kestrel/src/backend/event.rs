@@ -31,6 +31,7 @@ pub(crate) struct OutputInfo {
     pub(crate) scale_120: u32,
     pub(crate) fourcc: u32,
     pub(crate) formats: Vec<(u32, u64)>,
+    pub(crate) scanout_formats: Vec<(u32, u64)>,
     pub(crate) vrr_capable: bool,
     pub(crate) largest: (u32, u32),
 }
@@ -44,6 +45,7 @@ pub(crate) enum Event {
         output: u32,
         time: Duration,
         released: Option<(u32, u64)>,
+        left_screen: Option<u64>,
         shown: Option<Shown>,
     },
     Vblank {

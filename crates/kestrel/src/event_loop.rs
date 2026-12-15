@@ -32,6 +32,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
     let mut state = State::new(handle.clone(), renderer, poller, settings)?;
+    state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state.xwayland = Xwayland::open(&state.poller);
@@ -142,10 +143,14 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 output,
                 time,
                 released,
+                left_screen,
                 shown,
             } => {
                 if let Some((target, point)) = released {
                     state.renderer.release(target, point)?;
+                }
+                if let Some(buffer) = left_screen {
+                    state.left_screen(output, buffer);
                 }
                 if let Some(shown) = shown {
                     state.presented(output, shown);

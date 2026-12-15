@@ -18,6 +18,7 @@ use crate::backend::{DisplayMode, Event};
 use crate::output::{map_point, oriented};
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
+use crate::render::texture::DmabufParams;
 use crate::scene::CursorImage;
 use crate::seat::DEFAULT_SHAPE;
 use crate::settings::Layout;
@@ -188,6 +189,22 @@ impl Native {
         let mut events = Vec::new();
         self.drm.set_enabled(output, enabled, &mut events)?;
         Ok(events)
+    }
+
+    pub(crate) fn scan_out(
+        &mut self,
+        output: u32,
+        buffer: u64,
+        params: &DmabufParams,
+    ) -> Result<bool, Error> {
+        if !self.session.borrow().active() {
+            return Ok(false);
+        }
+        self.drm.scan_out(output, buffer, params)
+    }
+
+    pub(crate) fn forget_client(&mut self, buffer: u64) {
+        self.drm.forget_client(buffer);
     }
 
     pub(crate) fn take_pending(&mut self) -> Vec<Event> {

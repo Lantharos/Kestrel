@@ -15,6 +15,12 @@ use crate::gpu::{Gpu, color_range};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TextureId(u32);
 
+impl TextureId {
+    pub(crate) fn raw(self) -> u64 {
+        self.0.into()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
     Shm,

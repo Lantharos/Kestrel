@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, OwnedFd};
 
 use drm::Device as _;
@@ -13,6 +13,7 @@ use crate::backend::native::cursor::{CursorPlane, Picture};
 use crate::backend::native::drm::cvt::reduced_blanking;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::probe::display_mode;
+use crate::backend::native::drm::scanout::ClientFramebuffer;
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::rect::Rect;
 use crate::render::NewTarget;
@@ -24,9 +25,22 @@ struct Framebuffer {
     gem: GemHandle,
 }
 
-struct Flip {
-    target: Option<(u32, u64)>,
-    damage_blob: Option<u64>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Content {
+    Target(u32, u64),
+    Client(u64),
+}
+
+pub(super) struct Flip {
+    pub(super) content: Option<Content>,
+    pub(super) damage_blob: Option<u64>,
+}
+
+pub(crate) struct Flipped {
+    pub(crate) released: Option<(u32, u64)>,
+    pub(crate) left_screen: Option<u64>,
+    pub(crate) content: bool,
+    pub(crate) zero_copy: bool,
 }
 
 pub(crate) struct Head {
@@ -34,22 +48,25 @@ pub(crate) struct Head {
     pub(crate) connector: connector::Handle,
     pub(crate) crtc: crtc::Handle,
     pub(crate) pipe: u32,
-    primary: plane::Handle,
+    pub(super) primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
     mode: Mode,
-    fallback: Option<Mode>,
+    pub(super) fallback: Option<Mode>,
     modes: Vec<Mode>,
     mode_blob: u64,
     connector_props: Props,
     crtc_props: Props,
-    primary_props: Props,
+    pub(super) primary_props: Props,
     framebuffers: HashMap<u32, Framebuffer>,
-    in_flight: Option<Flip>,
-    shown: Option<(u32, u64)>,
+    pub(super) clients: HashMap<u64, ClientFramebuffer>,
+    pub(super) refused: HashSet<u64>,
+    pub(super) retiring: Vec<(u64, ClientFramebuffer)>,
+    pub(super) in_flight: Option<Flip>,
+    pub(super) shown: Option<Content>,
     pub(crate) modeset: bool,
     pub(crate) vblank_requested: bool,
     cursor_dirty: bool,
-    vrr: bool,
+    pub(super) vrr: bool,
     pub(crate) wants_vrr: bool,
 }
 
@@ -95,6 +112,9 @@ impl Head {
             modes: assignment.modes,
             mode_blob,
             framebuffers: HashMap::new(),
+            clients: HashMap::new(),
+            refused: HashSet::new(),
+            retiring: Vec::new(),
             in_flight: None,
             shown: None,
             modeset: true,
@@ -184,7 +204,7 @@ impl Head {
         };
         let _ = card.destroy_framebuffer(entry.framebuffer);
         let _ = card.close_buffer(entry.gem);
-        if self.shown.is_some_and(|(shown, _)| shown == id) {
+        if matches!(self.shown, Some(Content::Target(shown, _)) if shown == id) {
             self.shown = None;
             self.modeset = true;
             self.cursor_dirty = true;
@@ -219,13 +239,7 @@ impl Head {
             fence.as_raw_fd() as u64,
         );
         let damage_blob = self.damage_blob(card, damage, &mut request)?;
-        if self.vrr != self.wants_vrr && self.vrr_capable() {
-            request.add_raw_property(
-                self.crtc.into(),
-                self.crtc_props.handle("VRR_ENABLED")?,
-                self.wants_vrr.into(),
-            );
-        }
+        self.add_vrr(&mut request)?;
         self.add_cursor(&mut request)?;
         if let Err(error) = card.atomic_commit(flags, request) {
             if let Some(blob) = damage_blob {
@@ -247,13 +261,24 @@ impl Head {
         self.modeset = false;
         self.fallback = None;
         self.in_flight = Some(Flip {
-            target: Some((target, release)),
+            content: Some(Content::Target(target, release)),
             damage_blob,
         });
         Ok(Presented::Flipping)
     }
 
-    fn add_modeset(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
+    pub(super) fn add_vrr(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
+        if self.vrr != self.wants_vrr && self.vrr_capable() {
+            request.add_raw_property(
+                self.crtc.into(),
+                self.crtc_props.handle("VRR_ENABLED")?,
+                self.wants_vrr.into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn add_modeset(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
         let (width, height) = self.mode.size();
         let (width, height) = (u64::from(width), u64::from(height));
         request.add_raw_property(
@@ -309,7 +334,7 @@ impl Head {
         Ok(Some(blob))
     }
 
-    fn add_cursor(&mut self, request: &mut AtomicModeReq) -> Result<(), Error> {
+    pub(super) fn add_cursor(&mut self, request: &mut AtomicModeReq) -> Result<(), Error> {
         if let Some(cursor) = &mut self.cursor
             && std::mem::take(&mut self.cursor_dirty)
         {
@@ -346,28 +371,41 @@ impl Head {
             request,
         )?;
         self.in_flight = Some(Flip {
-            target: None,
+            content: None,
             damage_blob: None,
         });
         Ok(())
     }
 
-    pub(crate) fn flipped(&mut self, card: &Card) -> Result<(Option<(u32, u64)>, bool), Error> {
+    pub(crate) fn flipped(&mut self, card: &Card) -> Result<Flipped, Error> {
+        let mut flipped = Flipped {
+            released: None,
+            left_screen: None,
+            content: false,
+            zero_copy: false,
+        };
         let Some(flip) = self.in_flight.take() else {
-            return Ok((None, false));
+            return Ok(flipped);
         };
         if let Some(blob) = flip.damage_blob {
             let _ = card.destroy_property_blob(blob);
         }
-        let content = flip.target.is_some();
-        let released = match flip.target {
-            Some(shown) => self.shown.replace(shown),
-            None => None,
-        };
+        if let Some(content) = flip.content {
+            flipped.content = true;
+            flipped.zero_copy = matches!(content, Content::Client(_));
+            match self.shown.replace(content) {
+                Some(Content::Target(target, point)) => flipped.released = Some((target, point)),
+                Some(Content::Client(key)) if content != Content::Client(key) => {
+                    flipped.left_screen = Some(key);
+                }
+                _ => {}
+            }
+            self.destroy_retired(card);
+        }
         if self.cursor_dirty && self.cursor.is_some() {
             self.commit_cursor(card)?;
         }
-        Ok((released, content))
+        Ok(flipped)
     }
 
     pub(crate) fn request_vblank(&mut self, card: &Card) -> Result<(), Error> {
@@ -400,6 +438,7 @@ impl Head {
         if let Some(cursor) = self.cursor.take() {
             cursor.destroy(card);
         }
+        self.destroy_clients(card);
         let _ = card.destroy_property_blob(self.mode_blob);
     }
 }

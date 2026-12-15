@@ -3,6 +3,7 @@ mod damage;
 mod frame;
 mod look;
 mod outputs;
+mod scanout;
 
 use std::collections::HashMap;
 

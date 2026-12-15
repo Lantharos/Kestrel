@@ -185,6 +185,7 @@ impl State {
         });
         if !shown && self.orphaned_textures.remove(&texture) {
             self.renderer.textures.remove(texture);
+            self.forgotten_buffers.push(texture.raw());
         }
     }
 
@@ -225,6 +226,10 @@ impl State {
     }
 
     pub(crate) fn release(&mut self, attached: Attached, last_used: u64) {
+        if let Some(key) = self.on_screen(&attached) {
+            self.held.push((key, attached, last_used));
+            return;
+        }
         let completed = self.renderer.completed();
         match attached {
             Attached::Shm(buffer) => buffer.release(),

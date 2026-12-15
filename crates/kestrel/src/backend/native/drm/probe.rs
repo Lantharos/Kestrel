@@ -109,6 +109,13 @@ impl<'a> Probe<'a> {
         let physical_mm = connector
             .size()
             .map_or((0, 0), |(width, height)| (width as i32, height as i32));
+        let primary_info = &self
+            .planes
+            .iter()
+            .find(|(handle, _, _)| *handle == primary)
+            .expect("the primary plane came from this list")
+            .1;
+        let scanout_formats = plane_formats(self.card, &self.card.props(primary)?, primary_info);
         let vrr_capable =
             props.value("vrr_capable") == Some(1) && self.card.props(crtc)?.has("VRR_ENABLED");
         let preferred = display_mode(&mode);
@@ -139,7 +146,12 @@ impl<'a> Probe<'a> {
                 largest(self.resources.supported_fb_width()),
                 largest(self.resources.supported_fb_height()),
             ),
-            formats: plane_formats(self.card, &self.card.props(primary)?, XRGB8888),
+            formats: scanout_formats
+                .iter()
+                .copied()
+                .filter(|&(fourcc, _)| fourcc == XRGB8888)
+                .collect(),
+            scanout_formats,
         };
         Ok(Some(Assignment {
             connector: connector.handle(),

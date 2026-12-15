@@ -1,6 +1,7 @@
 pub(crate) mod compositor;
 mod content_type;
 mod dmabuf;
+mod feedback;
 mod fractional_scale;
 mod shm;
 mod subsurface;
@@ -18,7 +19,7 @@ use wayland_server::protocol::{
     wl_compositor::WlCompositor, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
 };
 
-pub(crate) use dmabuf::DmabufFeedback;
+pub(crate) use feedback::DmabufFeedback;
 
 use crate::state::State;
 

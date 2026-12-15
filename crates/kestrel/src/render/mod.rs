@@ -4,6 +4,7 @@ mod frame;
 mod glass;
 mod output;
 mod pipeline;
+mod present;
 mod readback;
 pub(crate) mod texture;
 
@@ -19,10 +20,8 @@ pub(crate) use texture::TextureId;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
-use crate::output::map_rect;
 use crate::rect::{Area, Rect};
-use blur::{BlurImages, Level};
-use draw::{Draw, TargetDraw, Turn};
+use draw::Draw;
 use frame::Frame;
 use output::{OutputFormat, View};
 use pipeline::Pipelines;
@@ -247,6 +246,12 @@ impl Renderer {
         Ok(())
     }
 
+    pub(crate) fn invalidate_view(&mut self, id: u32) {
+        if let Some(view) = self.views.get_mut(&id) {
+            view.resized = true;
+        }
+    }
+
     pub(crate) fn destroy_view(&mut self, id: u32) -> Result<(), Error> {
         self.gpu.wait_idle()?;
         if let Some(mut view) = self.views.remove(&id) {
@@ -332,133 +337,6 @@ impl Renderer {
         if !copies.is_empty() {
             Draw::new(self, (1, 1), None).record_copies(&copies);
         }
-    }
-
-    pub(crate) fn render(&mut self, id: u32, pass: &Pass) -> Result<bool, Error> {
-        self.flush_copies();
-        let readbacks = self.readbacks.targets(pass.readbacks, self.serial);
-        let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let result = self.render_view(id, &mut view, pass, readbacks);
-        self.views.insert(id, view);
-        result
-    }
-
-    fn render_view(
-        &mut self,
-        id: u32,
-        view: &mut View,
-        pass: &Pass,
-        readbacks: Vec<(vk::Buffer, u32)>,
-    ) -> Result<bool, Error> {
-        let Pass {
-            items,
-            damage,
-            clear,
-            wallpaper_changed,
-            ..
-        } = *pass;
-        let logical = view.logical();
-        let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
-        if view.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
-            view.blur = Some(BlurImages::new(&self.gpu, logical, view.format.vk)?);
-        }
-        if wallpaper_changed && let Some(blur) = &mut view.blur {
-            blur.wallpaper_ready = false;
-        }
-        let mut damage: Vec<Rect> = if view.resized {
-            vec![full]
-        } else {
-            damage
-                .iter()
-                .map(|rect| rect.intersect(full))
-                .filter(|rect| !rect.is_empty())
-                .collect()
-        };
-        if damage.is_empty() {
-            return Ok(false);
-        }
-        glass::spread_damage(items, &mut damage, wallpaper_changed, full);
-        let changed = damage
-            .iter()
-            .fold(Rect::default(), |all, rect| all.union(*rect));
-        let frame_number = view.history.record(changed);
-        let index =
-            view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
-        let missed = glass::spread_region(
-            items,
-            view.history.since(view.targets[index].rendered, full),
-            full,
-        );
-        let target = &view.targets[index];
-        let output = TargetDraw {
-            image: target.image,
-            view: target.view,
-            fresh: target.rendered.is_none(),
-            readbacks,
-        };
-        if view.transform == Transform::Normal {
-            Draw::new(self, logical, view.blur.as_mut()).record(items, output, missed, clear);
-        } else {
-            let fresh = view.canvas.is_none();
-            if fresh {
-                view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
-            }
-            let canvas = view.canvas.as_ref().expect("the canvas was just made");
-            let region = if fresh {
-                full
-            } else {
-                glass::spread_region(items, changed, full)
-            };
-            let turn = Turn {
-                transform: view.transform,
-                region: map_rect(view.transform, missed, (logical.0 as i32, logical.1 as i32)),
-                size: view.size,
-            };
-            let mut draw = Draw::new(self, logical, view.blur.as_mut());
-            draw.record_canvas(items, canvas, fresh, region, clear);
-            draw.turn(canvas, output, turn);
-            damage = damage
-                .iter()
-                .map(|rect| map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32)))
-                .collect();
-        }
-        view.targets[index].rendered = Some(frame_number);
-        view.resized = false;
-        self.drawn.push(Drawn {
-            view: id,
-            index,
-            damage,
-        });
-        Ok(true)
-    }
-
-    pub(crate) fn submit(&mut self) -> Result<(OwnedFd, Vec<Presentation>), Error> {
-        self.flush_copies();
-        let rendered = self.frames[self.current].submit(&self.gpu, self.serial)?;
-        self.current = (self.current + 1) % FRAMES_IN_FLIGHT;
-        self.begun = false;
-        let mut presentations = Vec::with_capacity(self.drawn.len());
-        for drawn in std::mem::take(&mut self.drawn) {
-            let Some(view) = self.views.get_mut(&drawn.view) else {
-                continue;
-            };
-            let target = &mut view.targets[drawn.index];
-            let acquire = target.point + 1;
-            let release = target.point + 2;
-            target.point = release;
-            self.gpu
-                .render_node
-                .signal_after(target.timeline, acquire, rendered.try_clone()?)?;
-            presentations.push(Presentation {
-                view: drawn.view,
-                target: target.id,
-                acquire,
-                release,
-                damage: drawn.damage,
-                fence: rendered.try_clone()?,
-            });
-        }
-        Ok((rendered, presentations))
     }
 
     pub(crate) fn recover(&mut self) -> Result<Vec<LostTexture>, Error> {

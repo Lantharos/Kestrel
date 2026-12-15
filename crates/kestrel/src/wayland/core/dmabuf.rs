@@ -1,73 +1,14 @@
-use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Mutex;
 
-use rustix::fs::{MemfdFlags, SealFlags};
 use wayland_protocols::wp::linux_dmabuf::zv1::server::{
-    zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1, zwp_linux_dmabuf_v1,
+    zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
 };
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::Error;
-use crate::render::Renderer;
-use crate::render::texture::{DmabufParams, DmabufPlane, ImportableModifier};
+use crate::render::texture::{DmabufParams, DmabufPlane};
 use crate::state::State;
 use crate::surface::{BufferData, DmabufBuffer};
-
-pub(crate) struct DmabufFeedback {
-    table: OwnedFd,
-    table_size: u32,
-    modifiers: Vec<ImportableModifier>,
-    device: u64,
-}
-
-impl DmabufFeedback {
-    pub(crate) fn new(renderer: &Renderer) -> Result<Self, Error> {
-        let modifiers = renderer.importable_modifiers().to_vec();
-        let mut bytes = Vec::with_capacity(modifiers.len() * 16);
-        for modifier in &modifiers {
-            bytes.extend_from_slice(&modifier.fourcc.to_ne_bytes());
-            bytes.extend_from_slice(&0u32.to_ne_bytes());
-            bytes.extend_from_slice(&modifier.modifier.to_ne_bytes());
-        }
-        let table = rustix::fs::memfd_create(
-            "kestrel-dmabuf-formats",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )?;
-        rustix::io::write(&table, &bytes)?;
-        rustix::fs::fcntl_add_seals(
-            &table,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
-        )?;
-        Ok(Self {
-            table,
-            table_size: bytes.len() as u32,
-            modifiers,
-            device: renderer.gpu().render_device,
-        })
-    }
-
-    fn send(&self, feedback: &zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1) {
-        let device = self.device.to_ne_bytes().to_vec();
-        feedback.format_table(self.table.as_fd(), self.table_size);
-        feedback.main_device(device.clone());
-        feedback.tranche_target_device(device);
-        feedback.tranche_flags(zwp_linux_dmabuf_feedback_v1::TrancheFlags::empty());
-        feedback.tranche_formats(
-            (0..self.modifiers.len() as u16)
-                .flat_map(u16::to_ne_bytes)
-                .collect(),
-        );
-        feedback.tranche_done();
-        feedback.done();
-    }
-
-    fn find(&self, fourcc: u32, modifier: u64) -> Option<&ImportableModifier> {
-        self.modifiers
-            .iter()
-            .find(|known| known.fourcc == fourcc && known.modifier == modifier)
-    }
-}
 
 impl GlobalDispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for State {
     fn bind(
@@ -108,10 +49,13 @@ impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for State {
                     Mutex::new(Some(Vec::<(u32, DmabufPlane, u64)>::new())),
                 );
             }
-            zwp_linux_dmabuf_v1::Request::GetDefaultFeedback { id }
-            | zwp_linux_dmabuf_v1::Request::GetSurfaceFeedback { id, .. } => {
+            zwp_linux_dmabuf_v1::Request::GetDefaultFeedback { id } => {
                 let feedback = data_init.init(id, ());
-                state.dmabuf_feedback.send(&feedback);
+                state.dmabuf_feedback.send(&feedback, None);
+            }
+            zwp_linux_dmabuf_v1::Request::GetSurfaceFeedback { id, surface } => {
+                let feedback = data_init.init(id, ());
+                state.follow_feedback(surface.id(), feedback);
             }
             _ => {}
         }
@@ -234,18 +178,5 @@ impl State {
             .import_dmabuf(&params)
             .map_err(|error| error.to_string())?;
         Ok((BufferData::Dmabuf(DmabufBuffer { params }), texture))
-    }
-}
-
-impl Dispatch<zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1, ()> for State {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1,
-        _: zwp_linux_dmabuf_feedback_v1::Request,
-        _: &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
     }
 }

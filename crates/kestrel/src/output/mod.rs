@@ -216,6 +216,7 @@ impl State {
             return Ok(());
         };
         let output = self.outputs.remove(index);
+        self.scanned_off(key);
         for feedback in output.presenting {
             feedback.discarded();
         }

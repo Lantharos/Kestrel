@@ -55,6 +55,7 @@ pub(crate) struct Shown {
     pub(crate) time: Duration,
     pub(crate) sequence: u64,
     pub(crate) hardware: bool,
+    pub(crate) zero_copy: bool,
 }
 
 impl State {
@@ -81,11 +82,14 @@ impl State {
             return;
         };
         let refresh = 1_000_000_000_000 / u64::from(output.info.refresh.max(1));
-        let flags = if shown.hardware {
+        let mut flags = if shown.hardware {
             Kind::Vsync | Kind::HwClock | Kind::HwCompletion
         } else {
             Kind::empty()
         };
+        if shown.zero_copy {
+            flags |= Kind::ZeroCopy;
+        }
         let seconds = shown.time.as_secs();
         for feedback in output.presenting.drain(..) {
             for resource in output

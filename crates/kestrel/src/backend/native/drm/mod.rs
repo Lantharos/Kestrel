@@ -4,6 +4,7 @@ mod edid;
 mod formats;
 mod head;
 mod probe;
+mod scanout;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use crate::backend::native::cursor::Picture;
 use crate::backend::{DisplayMode, Event};
 use crate::rect::Rect;
 use crate::render::NewTarget;
+use crate::render::texture::DmabufParams;
 use crate::surface::Shown;
 use device::Card;
 use head::{Head, Presented};
@@ -232,10 +234,30 @@ impl Drm {
                 output: key,
                 time: now(),
                 released: Some((target, release)),
+                left_screen: None,
                 shown: None,
             });
         }
         Ok(())
+    }
+
+    pub(crate) fn scan_out(
+        &mut self,
+        key: u32,
+        buffer: u64,
+        params: &DmabufParams,
+    ) -> Result<bool, Error> {
+        let card = &self.card;
+        match self.heads.iter_mut().find(|head| head.key() == key) {
+            Some(head) => head.scan_out(card, buffer, params),
+            None => Ok(false),
+        }
+    }
+
+    pub(crate) fn forget_client(&mut self, buffer: u64) {
+        for head in &mut self.heads {
+            head.forget_client(&self.card, buffer);
+        }
     }
 
     pub(crate) fn set_mode(
@@ -283,15 +305,17 @@ impl Drm {
                     else {
                         continue;
                     };
-                    let (released, content) = head.flipped(card)?;
+                    let flipped = head.flipped(card)?;
                     events.push(Event::Frame {
                         output: head.key(),
                         time: flip.duration,
-                        released,
-                        shown: content.then_some(Shown {
+                        released: flipped.released,
+                        left_screen: flipped.left_screen,
+                        shown: flipped.content.then_some(Shown {
                             time: flip.duration,
                             sequence: flip.frame.into(),
                             hardware: true,
+                            zero_copy: flipped.zero_copy,
                         }),
                     });
                 }

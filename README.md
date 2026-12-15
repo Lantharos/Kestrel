@@ -23,6 +23,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - A mode the display refuses falls back to the one it had
 - Displays plugged in or removed later appear and disappear while Kestrel runs
 - Only what changed is drawn, and each display shows its next frame on its own refresh
+- A fullscreen window whose buffer the display can show as it is goes straight to the screen without being drawn, and its dmabuf feedback offers the display's own formats while it can
 - The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`, or into the picture when a display has no cursor plane
 - Touchscreens touch the window under the finger, on the built-in display when there is one
 - When the GPU resets, Kestrel starts over on a new device and every window stays where it was
