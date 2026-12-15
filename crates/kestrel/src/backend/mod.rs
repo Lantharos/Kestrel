@@ -3,7 +3,7 @@ pub(crate) mod host;
 mod native;
 mod touch;
 
-pub(crate) use event::{DisplayMode, Event, OutputInfo};
+pub(crate) use event::{DisplayMode, DisplayRequest, Event, OutputInfo};
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
@@ -76,10 +76,22 @@ impl Backend {
         }
     }
 
-    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Result<Vec<Event>, Error> {
+    pub(crate) fn apply(&mut self, request: DisplayRequest) -> Result<Vec<Event>, Error> {
+        match (self, request) {
+            (Self::Host(_), _) => Ok(Vec::new()),
+            (Self::Native(native), DisplayRequest::Mode(output, mode)) => {
+                native.set_mode(output, mode)
+            }
+            (Self::Native(native), DisplayRequest::Power(output, enabled)) => {
+                native.set_enabled(output, enabled)
+            }
+        }
+    }
+
+    pub(crate) fn take_pending(&mut self) -> Vec<Event> {
         match self {
-            Self::Host(_) => Ok(Vec::new()),
-            Self::Native(native) => native.set_mode(output, mode),
+            Self::Host(_) => Vec::new(),
+            Self::Native(native) => native.take_pending(),
         }
     }
 

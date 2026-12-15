@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::backend::DisplayMode;
-use crate::output::Output;
+use wayland_server::protocol::wl_output::Transform;
+
+use crate::backend::{DisplayMode, OutputInfo};
+use crate::output::from_wire;
 use crate::settings::config_dir;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -10,6 +12,9 @@ pub(crate) struct Placement {
     pub(crate) origin: (i32, i32),
     pub(crate) scale_120: u32,
     pub(crate) mode: DisplayMode,
+    pub(crate) transform: Transform,
+    pub(crate) enabled: bool,
+    pub(crate) adaptive_sync: bool,
 }
 
 struct Saved {
@@ -64,8 +69,7 @@ impl Layouts {
     }
 }
 
-pub(crate) fn identity(output: &Output) -> String {
-    let info = &output.info;
+pub(crate) fn identity(info: &OutputInfo) -> String {
     let identity = if info.serial.is_empty() {
         format!("{} {} {}", info.make, info.model, info.name)
     } else {
@@ -74,8 +78,8 @@ pub(crate) fn identity(output: &Output) -> String {
     identity.replace(['\t', '\n'], " ")
 }
 
-pub(crate) fn monitor_set(outputs: &[Output]) -> String {
-    let mut identities: Vec<String> = outputs.iter().map(identity).collect();
+pub(crate) fn monitor_set<'a>(infos: impl Iterator<Item = &'a OutputInfo>) -> String {
+    let mut identities: Vec<String> = infos.map(identity).collect();
     identities.sort();
     identities.join(" + ")
 }
@@ -85,9 +89,12 @@ fn format(saved: &Saved) -> String {
         origin,
         scale_120,
         mode,
+        transform,
+        enabled,
+        adaptive_sync,
     } = saved.placement;
     format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
         saved.set,
         saved.identity,
         origin.0,
@@ -95,7 +102,10 @@ fn format(saved: &Saved) -> String {
         scale_120,
         mode.size.0,
         mode.size.1,
-        mode.refresh
+        mode.refresh,
+        u32::from(transform),
+        u8::from(enabled),
+        u8::from(adaptive_sync)
     )
 }
 
@@ -108,6 +118,9 @@ fn parse(line: &str) -> Option<Saved> {
     let scale_120 = number()? as u32;
     let size = (number()? as u32, number()? as u32);
     let refresh = number()? as u32;
+    let transform = from_wire(number()? as u32);
+    let enabled = number()? != 0;
+    let adaptive_sync = number()? != 0;
     Some(Saved {
         set,
         identity,
@@ -115,6 +128,9 @@ fn parse(line: &str) -> Option<Saved> {
             origin,
             scale_120,
             mode: DisplayMode { size, refresh },
+            transform,
+            enabled,
+            adaptive_sync,
         },
     })
 }

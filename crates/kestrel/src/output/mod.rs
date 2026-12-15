@@ -2,15 +2,17 @@ mod arrange;
 mod global;
 mod layout;
 mod scale;
+mod transform;
 
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
 use wayland_server::DisplayHandle;
 use wayland_server::backend::GlobalId;
-use wayland_server::protocol::wl_output::WlOutput;
+use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use global::VERSION;
 pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
 pub(crate) use scale::default_scale;
+pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
 
 use crate::Error;
 use crate::backend::OutputInfo;
@@ -30,6 +32,8 @@ pub(crate) struct Output {
     pub(crate) damage: Vec<Rect>,
     pub(crate) wallpaper_changed: bool,
     pub(crate) presenting: Vec<WpPresentationFeedback>,
+    pub(crate) transform: Transform,
+    pub(crate) adaptive_sync: bool,
     default_scale_120: u32,
 }
 
@@ -55,6 +59,8 @@ impl Output {
             damage: Vec::new(),
             wallpaper_changed: true,
             presenting: Vec::new(),
+            transform: Transform::Normal,
+            adaptive_sync: true,
             default_scale_120,
         };
         output.apply_scale();
@@ -75,11 +81,16 @@ impl Output {
         (self.info.mode.0 as i32, self.info.mode.1 as i32)
     }
 
+    pub(crate) fn upright(&self) -> (i32, i32) {
+        oriented(self.transform, self.physical())
+    }
+
     fn apply_scale(&mut self) {
         let scale_120 = self.info.scale_120.max(1);
         self.scale = f64::from(scale_120) / 120.0;
         let logical = |length: u32| ((length * 120 + scale_120 / 2) / scale_120).max(1) as i32;
-        self.size = (logical(self.info.mode.0), logical(self.info.mode.1));
+        let (width, height) = oriented(self.transform, self.info.mode);
+        self.size = (logical(width), logical(height));
     }
 
     pub(crate) fn rect(&self) -> Rect {
@@ -157,6 +168,8 @@ impl State {
     }
 
     pub(crate) fn add_output(&mut self, info: OutputInfo) -> Result<(), Error> {
+        self.disabled_outputs
+            .retain(|disabled| disabled.key != info.key);
         let origin = (self.layout_bounds().x1, 0);
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
         self.outputs.push(output);
@@ -173,9 +186,6 @@ impl State {
             return self.add_output(info);
         };
         let output = &mut self.outputs[index];
-        if output.info.mode != info.mode {
-            self.renderer.resize_view(output.view, info.mode)?;
-        }
         output.default_scale_120 = info.scale_120;
         output.info = info;
         output.apply_scale();
@@ -185,7 +195,23 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn disable_output(&mut self, key: u32) -> Result<(), Error> {
+        if let Some(output) = self.output(key) {
+            self.disabled_outputs.push(output.info.clone());
+        }
+        self.drop_output(key)
+    }
+
     pub(crate) fn remove_output(&mut self, key: u32) -> Result<(), Error> {
+        let before = self.disabled_outputs.len();
+        self.disabled_outputs.retain(|disabled| disabled.key != key);
+        if self.disabled_outputs.len() != before {
+            self.displays_changed();
+        }
+        self.drop_output(key)
+    }
+
+    fn drop_output(&mut self, key: u32) -> Result<(), Error> {
         let Some(index) = self.outputs.iter().position(|output| output.key() == key) else {
             return Ok(());
         };

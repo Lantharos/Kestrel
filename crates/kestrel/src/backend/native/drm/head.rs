@@ -10,6 +10,7 @@ use drm::control::{
 
 use crate::Error;
 use crate::backend::native::cursor::{CursorPlane, Picture};
+use crate::backend::native::drm::cvt::reduced_blanking;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::probe::display_mode;
 use crate::backend::{DisplayMode, OutputInfo};
@@ -36,6 +37,7 @@ pub(crate) struct Head {
     primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
     mode: Mode,
+    fallback: Option<Mode>,
     modes: Vec<Mode>,
     mode_blob: u64,
     connector_props: Props,
@@ -49,6 +51,11 @@ pub(crate) struct Head {
     cursor_dirty: bool,
     vrr: bool,
     pub(crate) wants_vrr: bool,
+}
+
+pub(crate) enum Presented {
+    Flipping,
+    Refused,
 }
 
 pub(crate) struct Assignment {
@@ -84,6 +91,7 @@ impl Head {
             primary: assignment.primary,
             cursor,
             mode: assignment.mode,
+            fallback: None,
             modes: assignment.modes,
             mode_blob,
             framebuffers: HashMap::new(),
@@ -110,25 +118,38 @@ impl Head {
     }
 
     pub(crate) fn set_mode(&mut self, card: &Card, wanted: DisplayMode) -> Result<bool, Error> {
-        let Some(mode) = self
+        if wanted.size.0 > self.info.largest.0 || wanted.size.1 > self.info.largest.1 {
+            return Ok(false);
+        }
+        let mode = self
             .modes
             .iter()
             .find(|mode| display_mode(mode) == wanted)
             .copied()
-        else {
-            return Ok(false);
-        };
-        if display_mode(&self.mode) == wanted {
+            .unwrap_or_else(|| reduced_blanking(wanted.size.0, wanted.size.1, wanted.refresh));
+        if display_mode(&self.mode) == display_mode(&mode) {
             return Ok(false);
         }
+        if !self.modes.contains(&mode) {
+            self.modes.push(mode);
+            self.info.modes.push(display_mode(&mode));
+        }
+        let previous = self.mode;
+        self.use_mode(card, mode)?;
+        self.fallback.get_or_insert(previous);
+        Ok(true)
+    }
+
+    fn use_mode(&mut self, card: &Card, mode: Mode) -> Result<(), Error> {
         let blob = card.create_property_blob(&mode)?.into();
         let _ = card.destroy_property_blob(std::mem::replace(&mut self.mode_blob, blob));
+        let shown = display_mode(&mode);
         self.mode = mode;
-        self.info.mode = wanted.size;
-        self.info.refresh = wanted.refresh;
+        self.info.mode = shown.size;
+        self.info.refresh = shown.refresh;
         self.modeset = true;
         self.cursor_dirty = true;
-        Ok(true)
+        Ok(())
     }
 
     pub(crate) fn busy(&self) -> bool {
@@ -178,7 +199,7 @@ impl Head {
         release: u64,
         fence: OwnedFd,
         damage: &[Rect],
-    ) -> Result<(), Error> {
+    ) -> Result<Presented, Error> {
         let framebuffer = self.framebuffers[&target].framebuffer;
         let mut request = AtomicModeReq::new();
         let mut flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
@@ -210,15 +231,26 @@ impl Head {
             if let Some(blob) = damage_blob {
                 let _ = card.destroy_property_blob(blob);
             }
+            if self.modeset
+                && let Some(previous) = self.fallback.take()
+            {
+                eprintln!(
+                    "kestrel: {} refused {}x{}, going back: {error}",
+                    self.info.name, self.info.mode.0, self.info.mode.1
+                );
+                self.use_mode(card, previous)?;
+                return Ok(Presented::Refused);
+            }
             return Err(format!("could not show a frame on {}: {error}", self.info.name).into());
         }
         self.vrr = self.wants_vrr && self.vrr_capable();
         self.modeset = false;
+        self.fallback = None;
         self.in_flight = Some(Flip {
             target: Some((target, release)),
             damage_blob,
         });
-        Ok(())
+        Ok(Presented::Flipping)
     }
 
     fn add_modeset(&self, request: &mut AtomicModeReq) -> Result<(), Error> {

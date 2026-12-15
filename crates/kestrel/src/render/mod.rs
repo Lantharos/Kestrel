@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 
 use ash::vk;
+use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use blur::Material;
 pub(crate) use output::NewTarget;
@@ -18,9 +19,10 @@ pub(crate) use texture::TextureId;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
+use crate::output::map_rect;
 use crate::rect::{Area, Rect};
-use blur::BlurImages;
-use draw::{Draw, TargetDraw};
+use blur::{BlurImages, Level};
+use draw::{Draw, TargetDraw, Turn};
 use frame::Frame;
 use output::{OutputFormat, View};
 use pipeline::Pipelines;
@@ -30,6 +32,11 @@ use texture::{
 
 const FRAMES_IN_FLIGHT: usize = 3;
 const OUTPUT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
+const CANVAS: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
+        | vk::ImageUsageFlags::SAMPLED.as_raw()
+        | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
+);
 
 pub(crate) use readback::Readback;
 
@@ -222,14 +229,21 @@ impl Renderer {
         Ok(id)
     }
 
-    pub(crate) fn resize_view(&mut self, id: u32, size: (u32, u32)) -> Result<(), Error> {
-        if self.views[&id].size == size {
+    pub(crate) fn reshape_view(
+        &mut self,
+        id: u32,
+        size: (u32, u32),
+        transform: Transform,
+    ) -> Result<(), Error> {
+        let view = &self.views[&id];
+        if view.size == size && view.transform == transform {
             return Ok(());
         }
         self.gpu.wait_idle()?;
         let view = self.views.get_mut(&id).expect("outputs keep their view");
         view.clear(&self.gpu, &mut self.retired);
         view.size = size;
+        view.transform = transform;
         Ok(())
     }
 
@@ -343,9 +357,10 @@ impl Renderer {
             wallpaper_changed,
             ..
         } = *pass;
-        let full = Rect::new(0, 0, view.size.0 as i32, view.size.1 as i32);
+        let logical = view.logical();
+        let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
         if view.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
-            view.blur = Some(BlurImages::new(&self.gpu, view.size, view.format.vk)?);
+            view.blur = Some(BlurImages::new(&self.gpu, logical, view.format.vk)?);
         }
         if wallpaper_changed && let Some(blur) = &mut view.blur {
             blur.wallpaper_ready = false;
@@ -363,14 +378,13 @@ impl Renderer {
             return Ok(false);
         }
         glass::spread_damage(items, &mut damage, wallpaper_changed, full);
-        let frame_number = view.history.record(
-            damage
-                .iter()
-                .fold(Rect::default(), |all, rect| all.union(*rect)),
-        );
+        let changed = damage
+            .iter()
+            .fold(Rect::default(), |all, rect| all.union(*rect));
+        let frame_number = view.history.record(changed);
         let index =
             view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
-        let region = glass::spread_region(
+        let missed = glass::spread_region(
             items,
             view.history.since(view.targets[index].rendered, full),
             full,
@@ -382,7 +396,32 @@ impl Renderer {
             fresh: target.rendered.is_none(),
             readbacks,
         };
-        Draw::new(self, view.size, view.blur.as_mut()).record(items, output, region, clear);
+        if view.transform == Transform::Normal {
+            Draw::new(self, logical, view.blur.as_mut()).record(items, output, missed, clear);
+        } else {
+            let fresh = view.canvas.is_none();
+            if fresh {
+                view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
+            }
+            let canvas = view.canvas.as_ref().expect("the canvas was just made");
+            let region = if fresh {
+                full
+            } else {
+                glass::spread_region(items, changed, full)
+            };
+            let turn = Turn {
+                transform: view.transform,
+                region: map_rect(view.transform, missed, (logical.0 as i32, logical.1 as i32)),
+                size: view.size,
+            };
+            let mut draw = Draw::new(self, logical, view.blur.as_mut());
+            draw.record_canvas(items, canvas, fresh, region, clear);
+            draw.turn(canvas, output, turn);
+            damage = damage
+                .iter()
+                .map(|rect| map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32)))
+                .collect();
+        }
         view.targets[index].rendered = Some(frame_number);
         view.resized = false;
         self.drawn.push(Drawn {

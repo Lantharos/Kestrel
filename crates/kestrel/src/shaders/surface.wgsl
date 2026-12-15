@@ -8,6 +8,7 @@ struct Draw {
     radius: f32,
     outline: f32,
     round: f32,
+    turn: u32,
 }
 
 const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
@@ -22,13 +23,26 @@ struct SurfaceOut {
     @location(0) uv: vec2<f32>,
 }
 
+fn turned(corner: vec2<f32>) -> vec2<f32> {
+    switch draw.turn {
+        case 1u: { return vec2<f32>(corner.y, 1.0 - corner.x); }
+        case 2u: { return 1.0 - corner; }
+        case 3u: { return vec2<f32>(1.0 - corner.y, corner.x); }
+        case 4u: { return vec2<f32>(1.0 - corner.x, corner.y); }
+        case 5u: { return 1.0 - corner.yx; }
+        case 6u: { return vec2<f32>(corner.x, 1.0 - corner.y); }
+        case 7u: { return corner.yx; }
+        default: { return corner; }
+    }
+}
+
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
     let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
     let point = draw.destination.xy + corner * draw.destination.zw;
     var out: SurfaceOut;
     out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
-    out.uv = draw.source.xy + corner * draw.source.zw;
+    out.uv = draw.source.xy + turned(corner) * draw.source.zw;
     return out;
 }
 

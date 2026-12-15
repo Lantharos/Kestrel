@@ -54,6 +54,8 @@ impl State {
             let key = self.outputs[index].key();
             let readbacks = self.output_readbacks(key)?;
             let output = &self.outputs[index];
+            self.renderer
+                .reshape_view(output.view, output.info.mode, output.transform)?;
             let items = self.items_for(output);
             let damage: Vec<Rect> = output
                 .damage

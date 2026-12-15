@@ -1,6 +1,9 @@
+use wayland_server::protocol::wl_output::Transform;
+
 use crate::Error;
 use crate::gpu::Gpu;
-use crate::render::blur::BlurImages;
+use crate::output::oriented;
+use crate::render::blur::{BlurImages, Level};
 use crate::render::output::{DamageHistory, NewTarget, OutputFormat, Target};
 
 const MAX_TARGETS: usize = 4;
@@ -12,6 +15,8 @@ pub(crate) struct View {
     pub(crate) size: (u32, u32),
     pub(crate) resized: bool,
     pub(crate) blur: Option<BlurImages>,
+    pub(crate) transform: Transform,
+    pub(crate) canvas: Option<Level>,
 }
 
 impl View {
@@ -23,7 +28,13 @@ impl View {
             size,
             resized: true,
             blur: None,
+            transform: Transform::Normal,
+            canvas: None,
         }
+    }
+
+    pub(crate) fn logical(&self) -> (u32, u32) {
+        oriented(self.transform, self.size)
     }
 
     pub(crate) fn free_target(
@@ -66,6 +77,9 @@ impl View {
         }
         if let Some(blur) = self.blur.take() {
             blur.destroy(gpu);
+        }
+        if let Some(canvas) = self.canvas.take() {
+            canvas.destroy(gpu);
         }
         self.history = DamageHistory::default();
         self.resized = true;

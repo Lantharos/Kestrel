@@ -10,6 +10,12 @@ pub(crate) struct DisplayMode {
     pub(crate) refresh: u32,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum DisplayRequest {
+    Mode(u32, DisplayMode),
+    Power(u32, bool),
+}
+
 #[derive(Clone)]
 pub(crate) struct OutputInfo {
     pub(crate) key: u32,
@@ -25,12 +31,15 @@ pub(crate) struct OutputInfo {
     pub(crate) scale_120: u32,
     pub(crate) fourcc: u32,
     pub(crate) formats: Vec<(u32, u64)>,
+    pub(crate) vrr_capable: bool,
+    pub(crate) largest: (u32, u32),
 }
 
 pub(crate) enum Event {
     OutputAdded(OutputInfo),
     OutputChanged(OutputInfo),
     OutputRemoved(u32),
+    OutputDisabled(u32),
     Frame {
         output: u32,
         time: Duration,

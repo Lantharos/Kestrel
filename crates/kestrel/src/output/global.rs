@@ -16,7 +16,7 @@ impl Output {
             wl_output::Subpixel::Unknown,
             self.info.make.clone(),
             self.info.model.clone(),
-            wl_output::Transform::Normal,
+            self.transform,
         );
         let (width, height) = self.physical();
         output.mode(

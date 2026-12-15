@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
+use wayland_server::protocol::wl_output::Transform;
 use xcursor::CursorTheme;
 use xcursor::parser::{Image, parse_xcursor};
+
+use crate::output::{map_point, oriented};
 
 const NAMES: [&str; 36] = [
     "default",
@@ -93,5 +96,40 @@ impl Theme {
         let name = NAMES.get(shape.checked_sub(1)? as usize)?;
         let path = self.theme.load_icon(name)?;
         parse_xcursor(&std::fs::read(path).ok()?)
+    }
+}
+
+impl Picture {
+    pub(crate) fn turned(self, transform: Transform) -> Self {
+        if transform == Transform::Normal {
+            return self;
+        }
+        let (width, height) = self.size;
+        let size = oriented(transform, self.size);
+        let bounds = (f64::from(width), f64::from(height));
+        let mut pixels = vec![0; self.pixels.len()];
+        for (index, pixel) in self.pixels.as_chunks::<4>().0.iter().enumerate() {
+            let source = (index as u32 % width, index as u32 / width);
+            let (x, y) = map_point(
+                transform,
+                (f64::from(source.0) + 0.5, f64::from(source.1) + 0.5),
+                bounds,
+            );
+            let at = (y as usize * size.0 as usize + x as usize) * 4;
+            pixels[at..at + 4].copy_from_slice(pixel);
+        }
+        let hotspot = map_point(
+            transform,
+            (
+                f64::from(self.hotspot.0) + 0.5,
+                f64::from(self.hotspot.1) + 0.5,
+            ),
+            bounds,
+        );
+        Self {
+            size,
+            hotspot: (hotspot.0 as u32, hotspot.1 as u32),
+            pixels,
+        }
     }
 }

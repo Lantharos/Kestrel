@@ -4,6 +4,7 @@ use wayland_server::protocol::wl_seat::Capability;
 use wayland_server::protocol::wl_touch::WlTouch;
 
 use crate::backend::TouchEvent;
+use crate::output::{inverse, map_point};
 use crate::state::State;
 
 const BUILT_IN_PANELS: [&str; 3] = ["eDP", "LVDS", "DSI"];
@@ -150,6 +151,7 @@ impl State {
             })
             .or(self.outputs.first())?;
         let rect = output.rect();
+        let (x, y) = map_point(inverse(output.transform), (x, y), (1.0, 1.0));
         Some((
             f64::from(rect.x0) + x * f64::from(rect.width()),
             f64::from(rect.y0) + y * f64::from(rect.height()),

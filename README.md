@@ -19,7 +19,8 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 ## On the console
 
 - Every connected display gets its own output, placed left to right, at its preferred mode and a default scale picked from its size and pixel density
-- Arrangements, modes and scales set through `wlr-output-management` are remembered for each set of connected displays and come back when that set does
+- Arrangements, modes, custom modes, scales, rotations, displays turned off and variable refresh set through `wlr-output-management` are remembered for each set of connected displays and come back when that set does
+- A mode the display refuses falls back to the one it had
 - Displays plugged in or removed later appear and disappear while Kestrel runs
 - Only what changed is drawn, and each display shows its next frame on its own refresh
 - The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`, or into the picture when a display has no cursor plane
@@ -27,7 +28,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - When the GPU resets, Kestrel starts over on a new device and every window stays where it was
 - Keys follow the first keyboard layout and the layout options picked in Settings, and change as soon as they do
 - Ctrl+Alt+F1 to F12 switch consoles, and Kestrel gives up and takes back its devices as the console changes
-- A display with variable refresh follows a fullscreen game: a window that says it shows a game through `wp_content_type_v1`, or one Kestrel knows as a game because Steam, Lutris or Heroic started it or its desktop entry lists it under games, unless it says it shows a photo or video. With variable refresh set to follow every fullscreen window in Settings, it does
+- A display with variable refresh follows a fullscreen game: a window that says it shows a game through `wp_content_type_v1`, or one Kestrel knows as a game because Steam, Lutris or Heroic started it or its desktop entry lists it under games, unless it says it shows a photo or video. With variable refresh set to follow every fullscreen window in Settings, it does. Turning variable refresh off for a display through `wlr-output-management` keeps it at a fixed rate
 
 ## What apps get
 
@@ -36,7 +37,7 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Pointer, keyboard, touch, touchpad swipes, pinches and holds, cursor shapes, the clipboard and the primary selection, and drag and drop between apps and onto the shell's surfaces, with copy, move and ask actions and an icon that follows the pointer
 - Locking the session through `ext-session-lock-v1`: while locked only the lock screen's surfaces are shown and get input, and if the lock screen stops, its outputs stay a solid colour until a new one takes over. Once the person is let in, `kestrel_lock_manager_v1` shows the session behind the lock surfaces so they can fade away before unlocking
 - The time each frame reached the screen through `wp_presentation`, commits held to the display's refresh through `wp_fifo_v1`, and commits held until a chosen time through `wp_commit_timing_v1`
-- Display arrangement, modes and scale through `wlr-output-management`
+- Display arrangement, modes, custom modes, scale, rotation, turning displays on and off, and variable refresh through `wlr-output-management`
 - Idle notifications through `ext_idle_notify_v1`, timed from the last key press, click, scroll or pointer movement, which a shown window or panel holds off with `zwp_idle_inhibitor_v1` unless the client asked to follow input alone
 - Windows with squircle corners, an outline and a soft shadow, which grow in when they open, fade out when they close and fly to their taskbar button when minimized. Maximized and fullscreen windows are square, and a focused fullscreen window covers the shell's panels
 - Title bars drawn by the shell: windows that ask for server-side decorations through `xdg-decoration` get a 40px bar above them, which the shell fills with a surface of its own through `kestrel_decoration_v1` and can open a window menu from, and can be resized from 8px past their edges. Windows with title bars of their own can have a hidden one, so the window menu they ask for with `show_window_menu` opens from the shell too

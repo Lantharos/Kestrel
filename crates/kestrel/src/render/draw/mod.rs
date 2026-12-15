@@ -2,6 +2,9 @@ mod glass;
 mod readback;
 mod shadow;
 mod snapshot;
+mod turn;
+
+pub(crate) use turn::Turn;
 
 use ash::vk;
 
@@ -46,6 +49,38 @@ pub(crate) struct TargetDraw {
     pub(crate) view: vk::ImageView,
     pub(crate) fresh: bool,
     pub(crate) readbacks: Vec<(vk::Buffer, u32)>,
+}
+
+impl TargetDraw {
+    fn acquire(&self, family: u32) -> (Access, Access) {
+        if self.fresh {
+            let fresh = access(
+                vk::ImageLayout::UNDEFINED,
+                SHARED.stage,
+                SHARED.access,
+                vk::QUEUE_FAMILY_IGNORED,
+            );
+            (fresh, attachment(vk::QUEUE_FAMILY_IGNORED))
+        } else {
+            (SHARED, attachment(family))
+        }
+    }
+}
+
+const SHARED: Access = access(
+    vk::ImageLayout::GENERAL,
+    vk::PipelineStageFlags2::NONE,
+    vk::AccessFlags2::NONE,
+    vk::QUEUE_FAMILY_FOREIGN_EXT,
+);
+
+fn attachment(family: u32) -> Access {
+    access(
+        ATTACHMENT.layout,
+        ATTACHMENT.stage,
+        ATTACHMENT.access,
+        family,
+    )
 }
 
 pub(crate) const SAMPLED: Access = access(
@@ -133,6 +168,23 @@ impl<'a> Draw<'a> {
         region: Rect,
         clear: [f32; 4],
     ) {
+        let family = self.renderer.gpu.family;
+        let (from, to) = target.acquire(family);
+        self.barrier(target.image, &from, &to);
+        self.paint(items, target.image, target.view, region, clear);
+        let size = self.size;
+        self.read_back(target.image, size, &attachment(family), &target.readbacks);
+        self.barrier(target.image, &attachment(family), &SHARED);
+    }
+
+    pub(super) fn paint(
+        &mut self,
+        items: &[DrawItem],
+        image: vk::Image,
+        view: vk::ImageView,
+        region: Rect,
+        clear: [f32; 4],
+    ) {
         let wallpaper = self.wants_wallpaper(items);
         let sampled: Vec<&DrawItem> = items
             .iter()
@@ -153,43 +205,11 @@ impl<'a> Draw<'a> {
         if wallpaper {
             self.prepare_wallpaper(items, clear);
         }
-
-        let family = self.renderer.gpu.family;
-        let attachment = |family| {
-            access(
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-                family,
-            )
-        };
-        let shared = access(
-            vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::NONE,
-            vk::AccessFlags2::NONE,
-            vk::QUEUE_FAMILY_FOREIGN_EXT,
-        );
-        let (image, view) = (target.image, target.view);
-        if !target.fresh {
-            self.barrier(image, &shared, &attachment(family));
-        } else {
-            let fresh = access(
-                vk::ImageLayout::UNDEFINED,
-                shared.stage,
-                shared.access,
-                vk::QUEUE_FAMILY_IGNORED,
-            );
-            self.barrier(image, &fresh, &attachment(vk::QUEUE_FAMILY_IGNORED));
-        }
-
         let visible: Vec<&DrawItem> = items
             .iter()
             .filter(|item| !item.bounds().intersect(region).is_empty())
             .collect();
         self.draw(image, view, &visible, region, clear);
-        let size = self.size;
-        self.read_back(image, size, &attachment(family), &target.readbacks);
-        self.barrier(image, &attachment(family), &shared);
         for &id in &imported {
             self.release(id);
         }
@@ -388,7 +408,7 @@ impl<'a> Draw<'a> {
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
             round: shape.is_some_and(|shape| shape.round).into(),
-            padding: 0.0,
+            turn: 0,
         }));
     }
 

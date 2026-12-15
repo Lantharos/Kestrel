@@ -130,7 +130,7 @@ impl State {
     pub(crate) fn capture_size(&self, source: &Source) -> Option<(u32, u32)> {
         match source {
             Source::Output(key) => {
-                let (width, height) = self.output(*key)?.physical();
+                let (width, height) = self.output(*key)?.upright();
                 Some((width as u32, height as u32))
             }
             Source::Window(id) => {

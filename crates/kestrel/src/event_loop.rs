@@ -53,8 +53,8 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     }
 
     while state.running {
-        for (key, mode) in std::mem::take(&mut state.mode_requests) {
-            let events = backend.set_mode(key, mode)?;
+        for request in std::mem::take(&mut state.display_requests) {
+            let events = backend.apply(request)?;
             handle_events(&mut state, events)?;
         }
         backend.update_cursor(&mut state)?;
@@ -68,6 +68,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
             }
             state.recover_gpu(&mut backend)?;
         }
+        handle_events(&mut state, backend.take_pending())?;
         state.announce_lock();
         for key in keys {
             if backend.ready(key) && state.wants_frame(key) {
@@ -136,6 +137,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::OutputAdded(info) => state.add_output(info)?,
             Event::OutputChanged(info) => state.change_output(info)?,
             Event::OutputRemoved(key) => state.remove_output(key)?,
+            Event::OutputDisabled(key) => state.disable_output(key)?,
             Event::Frame {
                 output,
                 time,

@@ -11,9 +11,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use libseat::SeatEvent;
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::{DisplayMode, Event};
+use crate::output::{map_point, oriented};
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::scene::CursorImage;
@@ -41,7 +43,7 @@ pub(crate) struct Native {
     hotplug: udev::MonitorSocket,
     theme: Theme,
     shape: Option<u32>,
-    drawn: HashMap<u32, (u32, u32)>,
+    drawn: HashMap<u32, (u32, u32, Transform)>,
     software: Option<Option<(u32, u32)>>,
     pending: Vec<Event>,
 }
@@ -182,6 +184,16 @@ impl Native {
         Ok(events)
     }
 
+    pub(crate) fn set_enabled(&mut self, output: u32, enabled: bool) -> Result<Vec<Event>, Error> {
+        let mut events = Vec::new();
+        self.drm.set_enabled(output, enabled, &mut events)?;
+        Ok(events)
+    }
+
+    pub(crate) fn take_pending(&mut self) -> Vec<Event> {
+        self.drm.take_pending()
+    }
+
     pub(crate) fn ready(&self, output: u32) -> bool {
         self.session.borrow().active() && self.drm.ready(output)
     }
@@ -244,13 +256,21 @@ impl Native {
                 continue;
             };
             let inside = output.rect().contains(x, y);
+            let canvas = oriented(output.transform, output.info.mode);
             let position = self.shape.filter(|_| inside).map(|_| {
-                (
-                    ((x - f64::from(output.origin.0)) * output.scale).floor() as i32,
-                    ((y - f64::from(output.origin.1)) * output.scale).floor() as i32,
-                )
+                let (x, y) = map_point(
+                    output.transform,
+                    (
+                        (x - f64::from(output.origin.0)) * output.scale,
+                        (y - f64::from(output.origin.1)) * output.scale,
+                    ),
+                    (f64::from(canvas.0), f64::from(canvas.1)),
+                );
+                (x.floor() as i32, y.floor() as i32)
             });
-            let wanted = self.shape.map(|shape| (shape, output.scale_120()));
+            let wanted = self
+                .shape
+                .map(|shape| (shape, output.scale_120(), output.transform));
             let picture = match wanted {
                 Some(wanted) if position.is_some() && self.drawn.get(&key) != Some(&wanted) => {
                     let fits = self
@@ -260,8 +280,15 @@ impl Native {
                         .find(|head| head.info.key == key)
                         .and_then(|head| head.cursor.as_ref())
                         .map(|cursor| cursor.size());
-                    let picture =
-                        fits.and_then(|fits| self.theme.picture(wanted.0, output.scale, fits));
+                    let picture = fits
+                        .and_then(|fits| {
+                            self.theme.picture(
+                                wanted.0,
+                                output.scale,
+                                oriented(output.transform, fits),
+                            )
+                        })
+                        .map(|picture| picture.turned(output.transform));
                     self.drawn.insert(key, wanted);
                     picture
                 }

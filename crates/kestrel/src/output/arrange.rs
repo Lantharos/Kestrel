@@ -1,4 +1,6 @@
-use crate::backend::DisplayMode;
+use wayland_server::protocol::wl_output::Transform;
+
+use crate::backend::{DisplayMode, DisplayRequest};
 use crate::output::{Placement, identity, monitor_set};
 use crate::state::State;
 
@@ -21,42 +23,79 @@ impl State {
     }
 
     pub(crate) fn remember_layout(&mut self, placements: Vec<(u32, Placement)>) {
-        let set = monitor_set(&self.outputs);
-        let placements = self
+        let set = self.monitor_set();
+        let current = self
             .outputs
             .iter()
-            .map(|output| {
+            .map(|output| (&output.info, Some(output.placement())))
+            .chain(self.disabled_outputs.iter().map(|info| (info, None)));
+        let remembered = current
+            .filter_map(|(info, placement)| {
                 let placement = placements
                     .iter()
-                    .find(|(key, _)| *key == output.key())
-                    .map_or_else(|| output.placement(), |(_, placement)| *placement);
-                (identity(output), placement)
+                    .find(|(key, _)| *key == info.key)
+                    .map(|(_, placement)| *placement)
+                    .or(placement)
+                    .or_else(|| self.layouts.placement(&set, &identity(info)))?;
+                Some((identity(info), placement))
             })
             .collect();
-        self.layouts.remember(&set, placements);
+        self.layouts.remember(&set, remembered);
         self.layout_changed();
     }
 
+    pub(crate) fn monitor_set(&self) -> String {
+        monitor_set(
+            self.outputs
+                .iter()
+                .map(|output| &output.info)
+                .chain(&self.disabled_outputs),
+        )
+    }
+
     fn place_outputs(&mut self) {
-        let set = monitor_set(&self.outputs);
+        let set = self.monitor_set();
+        for info in &self.disabled_outputs {
+            if self
+                .layouts
+                .placement(&set, &identity(info))
+                .is_none_or(|placement| placement.enabled)
+            {
+                self.display_requests
+                    .push(DisplayRequest::Power(info.key, true));
+            }
+        }
         let placements: Vec<Option<Placement>> = self
             .outputs
             .iter()
-            .map(|output| self.layouts.placement(&set, &identity(output)))
+            .map(|output| self.layouts.placement(&set, &identity(&output.info)))
             .collect();
+        let mut lit = self.outputs.len();
         for (output, placement) in self.outputs.iter_mut().zip(&placements) {
-            let (scale_120, mode) = match placement {
-                Some(placement) => (placement.scale_120, placement.mode),
-                None => (output.default_scale_120, output.info.preferred),
+            if lit > 1 && placement.is_some_and(|placement| !placement.enabled) {
+                lit -= 1;
+                self.display_requests
+                    .push(DisplayRequest::Power(output.key(), false));
+            }
+            let (scale_120, mode, transform) = match placement {
+                Some(placement) => (placement.scale_120, placement.mode, placement.transform),
+                None => (
+                    output.default_scale_120,
+                    output.info.preferred,
+                    Transform::Normal,
+                ),
             };
-            if output.info.scale_120 != scale_120 {
+            output.adaptive_sync = placement.is_none_or(|placement| placement.adaptive_sync);
+            if output.info.scale_120 != scale_120 || output.transform != transform {
                 output.info.scale_120 = scale_120;
+                output.transform = transform;
                 output.apply_scale();
                 output.damage_all();
                 output.describe_all();
             }
-            if mode != output.mode() && output.info.modes.contains(&mode) {
-                self.mode_requests.push((output.key(), mode));
+            if mode != output.mode() {
+                self.display_requests
+                    .push(DisplayRequest::Mode(output.key(), mode));
             }
         }
         let mut right = self
@@ -96,6 +135,9 @@ impl crate::output::Output {
             origin: self.origin,
             scale_120: self.info.scale_120,
             mode: self.mode(),
+            transform: self.transform,
+            enabled: true,
+            adaptive_sync: self.adaptive_sync,
         }
     }
 }

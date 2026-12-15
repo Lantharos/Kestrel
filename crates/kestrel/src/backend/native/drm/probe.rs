@@ -1,3 +1,5 @@
+use std::ops::{Bound, RangeBounds};
+
 use drm::control::{Device as _, Mode, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
 
 use crate::Error;
@@ -107,6 +109,8 @@ impl<'a> Probe<'a> {
         let physical_mm = connector
             .size()
             .map_or((0, 0), |(width, height)| (width as i32, height as i32));
+        let vrr_capable =
+            props.value("vrr_capable") == Some(1) && self.card.props(crtc)?.has("VRR_ENABLED");
         let preferred = display_mode(&mode);
         let DisplayMode { size, refresh } = preferred;
         let info = OutputInfo {
@@ -130,6 +134,11 @@ impl<'a> Probe<'a> {
             refresh,
             scale_120: default_scale(size, physical_mm),
             fourcc: XRGB8888,
+            vrr_capable,
+            largest: (
+                largest(self.resources.supported_fb_width()),
+                largest(self.resources.supported_fb_height()),
+            ),
             formats: plane_formats(self.card, &self.card.props(primary)?, XRGB8888),
         };
         Ok(Some(Assignment {
@@ -142,6 +151,14 @@ impl<'a> Probe<'a> {
             modes: connector.modes().to_vec(),
             info,
         }))
+    }
+}
+
+fn largest(range: impl RangeBounds<u32>) -> u32 {
+    match range.end_bound() {
+        Bound::Included(&end) => end,
+        Bound::Excluded(&end) => end.saturating_sub(1),
+        Bound::Unbounded => u32::MAX,
     }
 }
 

@@ -163,6 +163,8 @@ impl Host {
             scale_120: self.state.sizings[output as usize].scale,
             fourcc: DRM_FORMAT_ARGB8888,
             formats: self.preferred_formats.clone(),
+            vrr_capable: false,
+            largest: self.physical_size(output),
         }
     }
 

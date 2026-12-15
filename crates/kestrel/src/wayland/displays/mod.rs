@@ -6,10 +6,9 @@ use wayland_protocols_wlr::output_management::v1::server::{
     zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::protocol::wl_output::Transform;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::backend::DisplayMode;
+use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::Output;
 use crate::state::State;
 
@@ -45,9 +44,14 @@ impl State {
         let Some(client) = manager.resource.client() else {
             return;
         };
-        for output in &self.outputs {
+        let heads = self
+            .outputs
+            .iter()
+            .map(|output| (&output.info, Some(output)))
+            .chain(self.disabled_outputs.iter().map(|info| (info, None)));
+        for (info, output) in heads {
             if let Some((head, modes)) =
-                advertise(&self.display, &client, &manager.resource, output)
+                advertise(&self.display, &client, &manager.resource, info, output)
             {
                 manager.heads.push(head);
                 manager.modes.extend(modes);
@@ -61,26 +65,26 @@ fn advertise(
     display: &DisplayHandle,
     client: &Client,
     manager: &ZwlrOutputManagerV1,
-    output: &Output,
+    info: &OutputInfo,
+    output: Option<&Output>,
 ) -> Option<(ZwlrOutputHeadV1, Vec<ZwlrOutputModeV1>)> {
     let version = manager.version();
     let head = client
-        .create_resource::<ZwlrOutputHeadV1, u32, State>(display, version, output.key())
+        .create_resource::<ZwlrOutputHeadV1, u32, State>(display, version, info.key)
         .ok()?;
     manager.head(&head);
-    let info = &output.info;
     head.name(info.name.clone());
     head.description(format!("{} {} ({})", info.make, info.model, info.name));
     if info.physical_mm.0 > 0 && info.physical_mm.1 > 0 {
         head.physical_size(info.physical_mm.0, info.physical_mm.1);
     }
-    head.enabled(1);
+    head.enabled(output.is_some().into());
     let mut modes = Vec::with_capacity(info.modes.len());
     for &mode in &info.modes {
         let Ok(resource) = client.create_resource::<ZwlrOutputModeV1, (u32, DisplayMode), State>(
             display,
             version,
-            (output.key(), mode),
+            (info.key, mode),
         ) else {
             continue;
         };
@@ -90,14 +94,16 @@ fn advertise(
         if mode == info.preferred {
             resource.preferred();
         }
-        if mode == output.mode() {
+        if output.is_some_and(|output| output.mode() == mode) {
             head.current_mode(&resource);
         }
         modes.push(resource);
     }
-    head.position(output.origin.0, output.origin.1);
-    head.transform(Transform::Normal);
-    head.scale(output.scale);
+    if let Some(output) = output {
+        head.position(output.origin.0, output.origin.1);
+        head.transform(output.transform);
+        head.scale(output.scale);
+    }
     if version >= 2 {
         head.make(info.make.clone());
         head.model(info.model.clone());
@@ -105,8 +111,15 @@ fn advertise(
             head.serial_number(info.serial.clone());
         }
     }
-    if version >= 4 {
-        head.adaptive_sync(AdaptiveSyncState::Disabled);
+    if version >= 4
+        && info.vrr_capable
+        && let Some(output) = output
+    {
+        head.adaptive_sync(if output.adaptive_sync {
+            AdaptiveSyncState::Enabled
+        } else {
+            AdaptiveSyncState::Disabled
+        });
     }
     Some((head, modes))
 }

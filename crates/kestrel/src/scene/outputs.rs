@@ -135,22 +135,25 @@ impl State {
     }
 
     pub(crate) fn wants_variable_refresh(&self, output: u32) -> bool {
-        self.windows
-            .stack
-            .iter()
-            .rev()
-            .find(|window| window.visible() && self.shown_on(&window.surface, output))
-            .is_some_and(|window| {
-                window.fullscreen
-                    && match self
-                        .surfaces
-                        .get(&window.surface)
-                        .map(|surface| surface.shows)
-                    {
-                        Some(Shows::Game) => true,
-                        Some(Shows::Media) => false,
-                        _ => self.refresh_follows_fullscreen || window.game,
-                    }
-            })
+        self.output(output)
+            .is_some_and(|output| output.adaptive_sync)
+            && self
+                .windows
+                .stack
+                .iter()
+                .rev()
+                .find(|window| window.visible() && self.shown_on(&window.surface, output))
+                .is_some_and(|window| {
+                    window.fullscreen
+                        && match self
+                            .surfaces
+                            .get(&window.surface)
+                            .map(|surface| surface.shows)
+                        {
+                            Some(Shows::Game) => true,
+                            Some(Shows::Media) => false,
+                            _ => self.refresh_follows_fullscreen || window.game,
+                        }
+                })
     }
 }

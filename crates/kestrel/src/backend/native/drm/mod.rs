@@ -1,3 +1,4 @@
+mod cvt;
 pub(crate) mod device;
 mod edid;
 mod formats;
@@ -6,9 +7,10 @@ mod probe;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use drm::control::atomic::AtomicModeReq;
-use drm::control::{AtomicCommitFlags, Device as _, Event as DrmEvent};
+use drm::control::{AtomicCommitFlags, Device as _, Event as DrmEvent, connector};
 use drm::{Device as _, DriverCapability};
 
 use crate::Error;
@@ -18,7 +20,7 @@ use crate::rect::Rect;
 use crate::render::NewTarget;
 use crate::surface::Shown;
 use device::Card;
-use head::Head;
+use head::{Head, Presented};
 use probe::Probe;
 
 const DEFAULT_CURSOR_SIZE: u64 = 64;
@@ -27,6 +29,8 @@ pub(crate) struct Drm {
     card: Card,
     pub(crate) path: PathBuf,
     heads: Vec<Head>,
+    disabled: Vec<connector::Handle>,
+    pending: Vec<Event>,
     cursor_size: (u32, u32),
 }
 
@@ -45,6 +49,8 @@ impl Drm {
             card,
             path: path.to_owned(),
             heads: Vec::new(),
+            disabled: Vec::new(),
+            pending: Vec::new(),
             cursor_size,
         })
     }
@@ -88,11 +94,22 @@ impl Drm {
             }
         }
         self.heads = kept;
+        let unplugged: Vec<connector::Handle> = self
+            .disabled
+            .iter()
+            .copied()
+            .filter(|&handle| !connected.iter().any(|info| info.handle() == handle))
+            .collect();
+        for handle in unplugged {
+            self.disabled.retain(|&disabled| disabled != handle);
+            events.push(Event::OutputRemoved(u32::from(handle)));
+        }
         for info in &connected {
-            if self
-                .heads
-                .iter()
-                .any(|head| head.connector == info.handle())
+            if self.disabled.contains(&info.handle())
+                || self
+                    .heads
+                    .iter()
+                    .any(|head| head.connector == info.handle())
             {
                 continue;
             }
@@ -148,6 +165,33 @@ impl Drm {
         Ok(())
     }
 
+    pub(crate) fn set_enabled(
+        &mut self,
+        key: u32,
+        enabled: bool,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        if enabled {
+            if self.disabled.iter().any(|&handle| u32::from(handle) == key) {
+                self.disabled.retain(|&handle| u32::from(handle) != key);
+                self.probe(events)?;
+            }
+            return Ok(());
+        }
+        let Some(index) = self.heads.iter().position(|head| head.key() == key) else {
+            return Ok(());
+        };
+        let head = self.heads.remove(index);
+        self.disabled.push(head.connector);
+        head.destroy(&self.card);
+        events.push(Event::OutputDisabled(key));
+        self.disable_unused(&Probe::new(&self.card)?)
+    }
+
+    pub(crate) fn take_pending(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.pending)
+    }
+
     pub(crate) fn ready(&self, key: u32) -> bool {
         self.heads
             .iter()
@@ -179,10 +223,19 @@ impl Drm {
         damage: &[Rect],
     ) -> Result<(), Error> {
         let card = &self.card;
-        match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.present(card, target, release, fence, damage),
-            None => Ok(()),
+        let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) else {
+            return Ok(());
+        };
+        if let Presented::Refused = head.present(card, target, release, fence, damage)? {
+            self.pending.push(Event::OutputChanged(head.info.clone()));
+            self.pending.push(Event::Frame {
+                output: key,
+                time: now(),
+                released: Some((target, release)),
+                shown: None,
+            });
         }
+        Ok(())
     }
 
     pub(crate) fn set_mode(
@@ -277,6 +330,11 @@ impl Drm {
             head.wants_vrr = wanted;
         }
     }
+}
+
+fn now() -> Duration {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
 impl Drop for Drm {

@@ -22,7 +22,7 @@ pub(crate) struct Level {
 }
 
 impl Level {
-    fn new(
+    pub(crate) fn new(
         gpu: &Gpu,
         size: (u32, u32),
         format: vk::Format,
@@ -79,7 +79,7 @@ impl Level {
         })
     }
 
-    fn destroy(&self, gpu: &Gpu) {
+    pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
             gpu.device.destroy_image_view(self.view, None);
             gpu.device.destroy_image(self.image, None);

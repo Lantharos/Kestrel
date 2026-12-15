@@ -13,7 +13,7 @@ use wayland_server::DisplayHandle;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
-use crate::backend::DisplayMode;
+use crate::backend::{DisplayRequest, OutputInfo};
 use crate::lock::Lock;
 use crate::output::{Layouts, Output};
 use crate::poller::Poller;
@@ -64,7 +64,8 @@ pub(crate) struct State {
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) layouts: Layouts,
-    pub(crate) mode_requests: Vec<(u32, DisplayMode)>,
+    pub(crate) display_requests: Vec<DisplayRequest>,
+    pub(crate) disabled_outputs: Vec<OutputInfo>,
     pub(crate) display_managers: Vec<DisplayManager>,
     pub(crate) display_serial: u32,
     pub(crate) scene: Scene,
@@ -119,7 +120,8 @@ impl State {
             idle: Idle::new()?,
             outputs: Vec::new(),
             layouts: Layouts::load(),
-            mode_requests: Vec::new(),
+            display_requests: Vec::new(),
+            disabled_outputs: Vec::new(),
             display_managers: Vec::new(),
             display_serial: 0,
             scene: Scene::default(),
