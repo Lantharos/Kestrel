@@ -13,6 +13,7 @@ use crate::backend::cursor::Picture;
 use crate::backend::native::cursor::CursorPlane;
 use crate::backend::native::drm::cvt::reduced_blanking;
 use crate::backend::native::drm::device::{Card, Props};
+use crate::backend::native::drm::overlay::OverlayPlane;
 use crate::backend::native::drm::probe::display_mode;
 use crate::backend::native::drm::scanout::ClientFramebuffer;
 use crate::backend::{DisplayMode, OutputInfo};
@@ -35,11 +36,12 @@ pub(super) enum Content {
 pub(super) struct Flip {
     pub(super) content: Option<Content>,
     pub(super) damage_blob: Option<u64>,
+    pub(super) overlays: Option<Vec<Option<u64>>>,
 }
 
 pub(crate) struct Flipped {
     pub(crate) released: Option<(u32, u64)>,
-    pub(crate) left_screen: Option<u64>,
+    pub(crate) left_screen: Vec<u64>,
     pub(crate) content: bool,
     pub(crate) zero_copy: bool,
 }
@@ -51,6 +53,7 @@ pub(crate) struct Head {
     pub(crate) pipe: u32,
     pub(super) primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
+    pub(super) overlays: Vec<OverlayPlane>,
     mode: Mode,
     pub(super) fallback: Option<Mode>,
     modes: Vec<Mode>,
@@ -82,6 +85,7 @@ pub(crate) struct Assignment {
     pub(crate) pipe: u32,
     pub(crate) primary: plane::Handle,
     pub(crate) cursor: Option<plane::Handle>,
+    pub(crate) overlays: Vec<OverlayPlane>,
     pub(crate) mode: Mode,
     pub(crate) modes: Vec<Mode>,
     pub(crate) info: OutputInfo,
@@ -108,6 +112,7 @@ impl Head {
             pipe: assignment.pipe,
             primary: assignment.primary,
             cursor,
+            overlays: assignment.overlays,
             mode: assignment.mode,
             fallback: None,
             modes: assignment.modes,
@@ -136,6 +141,7 @@ impl Head {
                 .cursor
                 .as_ref()
                 .is_some_and(|cursor| cursor.plane == plane)
+            || self.overlays.iter().any(|overlay| overlay.plane == plane)
     }
 
     pub(crate) fn set_mode(&mut self, card: &Card, wanted: DisplayMode) -> Result<bool, Error> {
@@ -240,6 +246,7 @@ impl Head {
             fence.as_raw_fd() as u64,
         );
         let damage_blob = self.damage_blob(card, damage, &mut request)?;
+        self.add_overlays(&mut request)?;
         self.add_vrr(&mut request)?;
         self.add_cursor(&mut request)?;
         if let Err(error) = card.atomic_commit(flags, request) {
@@ -264,6 +271,7 @@ impl Head {
         self.in_flight = Some(Flip {
             content: Some(Content::Target(target, release)),
             damage_blob,
+            overlays: Some(self.planned_overlays()),
         });
         Ok(Presented::Flipping)
     }
@@ -374,6 +382,7 @@ impl Head {
         self.in_flight = Some(Flip {
             content: None,
             damage_blob: None,
+            overlays: None,
         });
         Ok(())
     }
@@ -381,7 +390,7 @@ impl Head {
     pub(crate) fn flipped(&mut self, card: &Card) -> Result<Flipped, Error> {
         let mut flipped = Flipped {
             released: None,
-            left_screen: None,
+            left_screen: Vec::new(),
             content: false,
             zero_copy: false,
         };
@@ -397,12 +406,17 @@ impl Head {
             match self.shown.replace(content) {
                 Some(Content::Target(target, point)) => flipped.released = Some((target, point)),
                 Some(Content::Client(key)) if content != Content::Client(key) => {
-                    flipped.left_screen = Some(key);
+                    flipped.left_screen.push(key);
                 }
                 _ => {}
             }
-            self.destroy_retired(card);
         }
+        if let Some(overlays) = flip.overlays {
+            flipped.content = true;
+            flipped.left_screen.extend(self.overlays_flipped(overlays));
+        }
+        flipped.left_screen.retain(|&key| !self.shows(key));
+        self.destroy_retired(card);
         if self.cursor_dirty && self.cursor.is_some() {
             self.commit_cursor(card)?;
         }
@@ -429,6 +443,7 @@ impl Head {
         self.modeset = true;
         self.cursor_dirty = true;
         self.vrr = false;
+        self.overlays_paused();
     }
 
     pub(crate) fn destroy(mut self, card: &Card) {

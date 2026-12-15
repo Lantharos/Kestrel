@@ -179,7 +179,7 @@ impl Dispatch<wl_callback::WlCallback, u32> for HostState {
                 output,
                 time: Duration::from_millis(callback_data.into()),
                 released: None,
-                left_screen: None,
+                left_screen: Vec::new(),
                 shown: Some(Shown {
                     time: Duration::from_millis(callback_data.into()),
                     sequence: 0,

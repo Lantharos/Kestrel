@@ -7,10 +7,12 @@ use crate::backend::native::drm::device::Card;
 use crate::backend::native::drm::edid;
 use crate::backend::native::drm::formats::plane_formats;
 use crate::backend::native::drm::head::{Assignment, Head};
+use crate::backend::native::drm::overlay::OverlayPlane;
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::default_scale;
 
 pub(crate) const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
+const OVERLAY: u64 = 0;
 const PRIMARY: u64 = 1;
 const CURSOR: u64 = 2;
 
@@ -118,6 +120,7 @@ impl<'a> Probe<'a> {
         let scanout_formats = plane_formats(self.card, &self.card.props(primary)?, primary_info);
         let vrr_capable =
             props.value("vrr_capable") == Some(1) && self.card.props(crtc)?.has("VRR_ENABLED");
+        let overlays = self.overlays(crtc, primary, heads)?;
         let preferred = display_mode(&mode);
         let DisplayMode { size, refresh } = preferred;
         let info = OutputInfo {
@@ -152,6 +155,7 @@ impl<'a> Probe<'a> {
                 .filter(|&(fourcc, _)| fourcc == XRGB8888)
                 .collect(),
             scanout_formats,
+            overlay_formats: overlays.iter().flat_map(OverlayPlane::formats).collect(),
         };
         Ok(Some(Assignment {
             connector: connector.handle(),
@@ -159,10 +163,49 @@ impl<'a> Probe<'a> {
             pipe,
             primary,
             cursor: plane_of(CURSOR),
+            overlays,
             mode,
             modes: connector.modes().to_vec(),
             info,
         }))
+    }
+}
+
+impl Probe<'_> {
+    fn overlays(
+        &self,
+        crtc: crtc::Handle,
+        primary: plane::Handle,
+        heads: &[Head],
+    ) -> Result<Vec<OverlayPlane>, Error> {
+        let zpos = |handle: plane::Handle| -> Result<Option<u64>, Error> {
+            Ok(self.card.props(handle)?.value("zpos"))
+        };
+        let floor = zpos(primary)?;
+        let mut overlays = Vec::new();
+        for (handle, info, kind) in &self.planes {
+            let usable = *kind == OVERLAY
+                && self
+                    .resources
+                    .filter_crtcs(info.possible_crtcs())
+                    .contains(&crtc)
+                && !heads.iter().any(|head| head.owns_plane(*handle));
+            if !usable {
+                continue;
+            }
+            let props = self.card.props(*handle)?;
+            let level = props.value("zpos");
+            if level
+                .zip(floor)
+                .is_some_and(|(level, floor)| level <= floor)
+            {
+                continue;
+            }
+            let formats = plane_formats(self.card, &props, info);
+            overlays.push((level, OverlayPlane::new(*handle, props, formats)));
+        }
+        overlays.sort_by_key(|(level, _)| *level);
+        Ok(overlays.into_iter().map(|(_, overlay)| overlay).collect())
     }
 }
 

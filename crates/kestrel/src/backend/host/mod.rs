@@ -179,6 +179,7 @@ impl Host {
             fourcc: DRM_FORMAT_ARGB8888,
             formats: self.preferred_formats.clone(),
             scanout_formats: Vec::new(),
+            overlay_formats: Vec::new(),
             vrr_capable: false,
             largest: self.physical_size(output),
         }

@@ -3,6 +3,7 @@ mod damage;
 mod frame;
 mod look;
 mod outputs;
+mod planes;
 mod scanout;
 
 use std::collections::HashMap;
@@ -11,6 +12,7 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
 pub(crate) use look::{Look, Motion};
+pub(crate) use planes::Lifted;
 
 use crate::rect::{Area, Rect};
 use crate::render::{GlassPiece, Material, TextureId};
@@ -160,6 +162,7 @@ impl State {
             hotspot,
             base_offset,
         } = &self.seat.cursor
+            && !self.cursor_on_plane
             && let Some(cursor) = self.surfaces.get(surface)
         {
             let origin = (

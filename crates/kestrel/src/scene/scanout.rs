@@ -63,6 +63,7 @@ impl State {
         self.renderer.invalidate_view(view);
         self.queue_presentation(index);
         self.outputs[index].damage.clear();
+        self.outputs[index].lifted.clear();
         Ok(true)
     }
 

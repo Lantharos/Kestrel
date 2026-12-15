@@ -24,7 +24,8 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Displays plugged in or removed later appear and disappear while Kestrel runs
 - Only what changed is drawn, and each display shows its next frame on its own refresh
 - A fullscreen window whose buffer the display can show as it is goes straight to the screen without being drawn, and its dmabuf feedback offers the display's own formats while it can
-- The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`, or into the picture when a display has no cursor plane
+- Other windows that nothing covers go on the display's overlay planes when a test commit accepts them, and are drawn as usual when it doesn't; their dmabuf feedback offers the overlay planes' formats while they qualify
+- The pointer is drawn on the display's cursor plane in the cursor theme from `XCURSOR_THEME` and `XCURSOR_SIZE`, or from the app's own cursor surface, and into the picture when a display has no cursor plane or the cursor doesn't fit
 - Touchscreens touch the window under the finger, on the built-in display when there is one
 - When the GPU resets, Kestrel starts over on a new device and every window stays where it was
 - Keys follow every keyboard layout, the model and the layout options picked in Settings, and change as soon as they do. A shell switches between the layouts through `kestrel_input_sources_v1`; layout toggles in the layout options and, when Settings asks for it, each window remembering its own layout work without one. Nested, Kestrel reads the keys itself so layouts switch there too

@@ -3,6 +3,7 @@ pub(crate) mod device;
 mod edid;
 mod formats;
 mod head;
+mod overlay;
 mod probe;
 mod scanout;
 
@@ -16,7 +17,7 @@ use drm::{Device as _, DriverCapability};
 
 use crate::Error;
 use crate::backend::cursor::Picture;
-use crate::backend::{DisplayMode, Event};
+use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::rect::Rect;
 use crate::render::NewTarget;
 use crate::render::texture::DmabufParams;
@@ -234,7 +235,7 @@ impl Drm {
                 output: key,
                 time: now(),
                 released: Some((target, release)),
-                left_screen: None,
+                left_screen: Vec::new(),
                 shown: None,
             });
         }
@@ -250,6 +251,22 @@ impl Drm {
         let card = &self.card;
         match self.heads.iter_mut().find(|head| head.key() == key) {
             Some(head) => head.scan_out(card, buffer, params),
+            None => Ok(false),
+        }
+    }
+
+    pub(crate) fn place(&mut self, key: u32, placements: &[Placement]) -> Result<Placed, Error> {
+        let card = &self.card;
+        match self.heads.iter_mut().find(|head| head.key() == key) {
+            Some(head) => head.place(card, placements),
+            None => Ok(Placed::none(placements.len())),
+        }
+    }
+
+    pub(crate) fn flip_planes(&mut self, key: u32) -> Result<bool, Error> {
+        let card = &self.card;
+        match self.heads.iter_mut().find(|head| head.key() == key) {
+            Some(head) => head.flip_planes(card),
             None => Ok(false),
         }
     }

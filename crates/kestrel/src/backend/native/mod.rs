@@ -5,24 +5,20 @@ mod master;
 mod session;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use libseat::SeatEvent;
-use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::Xkb;
-use crate::backend::cursor::CursorPainter;
-use crate::backend::{DisplayMode, Event};
-use crate::output::{map_point, oriented};
+use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
-use crate::seat::DEFAULT_SHAPE;
 use crate::state::{CursorRequest, State};
+use cursor::Pointer;
 use drm::Drm;
 use input::{Action, Input};
 use master::MasterWait;
@@ -40,9 +36,7 @@ pub(crate) struct Native {
     pub(crate) input: Input,
     master: MasterWait,
     hotplug: udev::MonitorSocket,
-    painter: CursorPainter,
-    shape: Option<u32>,
-    drawn: HashMap<u32, (u32, u32, Transform)>,
+    pointer: Pointer,
     pending: Vec<Event>,
 }
 
@@ -63,9 +57,7 @@ impl Native {
             input,
             master: MasterWait::new()?,
             hotplug,
-            painter: CursorPainter::new(),
-            shape: Some(DEFAULT_SHAPE),
-            drawn: HashMap::new(),
+            pointer: Pointer::new(),
             pending,
         };
         let mut queued = std::mem::take(&mut native.pending);
@@ -103,7 +95,7 @@ impl Native {
                     .any(|event| event.devnode().is_some_and(|node| node == self.drm.path));
                 if ours && self.session.borrow().active() && !self.master.waiting() {
                     self.drm.probe(&mut events)?;
-                    self.drawn.clear();
+                    self.pointer.forget();
                 }
             }
             MASTER => {
@@ -145,7 +137,7 @@ impl Native {
                     self.master.stop()?;
                     self.input.suspend();
                     self.drm.pause();
-                    self.drawn.clear();
+                    self.pointer.forget();
                     self.session.borrow_mut().acknowledge_disable()?;
                     events.push(Event::SessionActive(false));
                 }
@@ -191,6 +183,20 @@ impl Native {
             return Ok(false);
         }
         self.drm.scan_out(output, buffer, params)
+    }
+
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+        if !self.session.borrow().active() {
+            return Ok(Placed::none(placements.len()));
+        }
+        self.drm.place(output, placements)
+    }
+
+    pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
+        if !self.session.borrow().active() {
+            return Ok(false);
+        }
+        self.drm.flip_planes(output)
     }
 
     pub(crate) fn forget_client(&mut self, buffer: u64) {
@@ -240,82 +246,11 @@ impl Native {
         requests: Vec<CursorRequest>,
         moved: bool,
     ) -> Result<(), Error> {
-        for request in requests {
-            self.shape = match request {
-                CursorRequest::CursorShape(shape) => Some(shape),
-                CursorRequest::HideCursor => None,
-            };
-        }
+        self.pointer.take(requests);
         if !self.session.borrow().active() {
             return Ok(());
         }
-        if state.captures.paint_cursors()
-            || self.drm.heads().iter().any(|head| head.cursor.is_none())
-        {
-            return self.paint_cursor(state, moved);
-        }
-        if self.painter.stop(state)? {
-            self.drawn.clear();
-        }
-        let (x, y) = state.seat.position;
-        let keys: Vec<u32> = self.drm.heads().iter().map(|head| head.info.key).collect();
-        for key in keys {
-            let Some(output) = state.output(key) else {
-                continue;
-            };
-            let inside = output.rect().contains(x, y);
-            let canvas = oriented(output.transform, output.info.mode);
-            let position = self.shape.filter(|_| inside).map(|_| {
-                let (x, y) = map_point(
-                    output.transform,
-                    (
-                        (x - f64::from(output.origin.0)) * output.scale,
-                        (y - f64::from(output.origin.1)) * output.scale,
-                    ),
-                    (f64::from(canvas.0), f64::from(canvas.1)),
-                );
-                (x.floor() as i32, y.floor() as i32)
-            });
-            let wanted = self
-                .shape
-                .map(|shape| (shape, output.scale_120(), output.transform));
-            let picture = match wanted {
-                Some(wanted) if position.is_some() && self.drawn.get(&key) != Some(&wanted) => {
-                    let fits = self
-                        .drm
-                        .heads()
-                        .iter()
-                        .find(|head| head.info.key == key)
-                        .and_then(|head| head.cursor.as_ref())
-                        .map(|cursor| cursor.size());
-                    let picture = fits
-                        .and_then(|fits| {
-                            self.painter.theme().picture(
-                                wanted.0,
-                                output.scale,
-                                oriented(output.transform, fits),
-                            )
-                        })
-                        .map(|picture| picture.turned(output.transform));
-                    self.drawn.insert(key, wanted);
-                    picture
-                }
-                _ => None,
-            };
-            self.drm.set_cursor(key, picture.as_ref(), position)?;
-        }
-        Ok(())
-    }
-
-    fn paint_cursor(&mut self, state: &mut State, moved: bool) -> Result<(), Error> {
-        if !self.painter.painting() {
-            let keys: Vec<u32> = self.drm.heads().iter().map(|head| head.info.key).collect();
-            for key in keys {
-                self.drm.set_cursor(key, None, None)?;
-            }
-            self.drawn.clear();
-        }
-        self.painter.paint(state, self.shape, moved)
+        self.pointer.update(&mut self.drm, state, moved)
     }
 
     pub(crate) fn set_vrr(&mut self, output: u32, wanted: bool) {

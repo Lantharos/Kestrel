@@ -77,23 +77,21 @@ impl Head {
         if self.refused.contains(&key) || params.size != self.info.mode || self.busy() {
             return Ok(false);
         }
-        if !self.clients.contains_key(&key) {
-            let Ok(framebuffer) = ClientFramebuffer::new(card, params) else {
-                self.refused.insert(key);
-                return Ok(false);
-            };
-            let (request, flags) = self.client_request(framebuffer.framebuffer)?;
+        let known = self.clients.contains_key(&key);
+        let Some(framebuffer) = self.client_framebuffer(card, key, params) else {
+            return Ok(false);
+        };
+        if !known {
+            let (request, flags) = self.client_request(framebuffer)?;
             if card
                 .atomic_commit(flags | AtomicCommitFlags::TEST_ONLY, request)
                 .is_err()
             {
-                framebuffer.destroy(card);
                 self.refused.insert(key);
                 return Ok(false);
             }
-            self.clients.insert(key, framebuffer);
         }
-        let (mut request, flags) = self.client_request(self.clients[&key].framebuffer)?;
+        let (mut request, flags) = self.client_request(framebuffer)?;
         self.add_cursor(&mut request)?;
         if let Err(error) = card.atomic_commit(
             flags | AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
@@ -112,16 +110,19 @@ impl Head {
         self.in_flight = Some(Flip {
             content: Some(Content::Client(key)),
             damage_blob: None,
+            overlays: Some(self.planned_overlays()),
         });
         Ok(true)
     }
 
     fn client_request(
-        &self,
+        &mut self,
         framebuffer: framebuffer::Handle,
     ) -> Result<(AtomicModeReq, AtomicCommitFlags), Error> {
         let mut request = AtomicModeReq::new();
         let mut flags = AtomicCommitFlags::empty();
+        self.drop_overlays();
+        self.add_overlays(&mut request)?;
         if self.modeset {
             self.add_modeset(&mut request)?;
             flags |= AtomicCommitFlags::ALLOW_MODESET;
@@ -133,6 +134,27 @@ impl Head {
         );
         self.add_vrr(&mut request)?;
         Ok((request, flags))
+    }
+
+    pub(super) fn client_framebuffer(
+        &mut self,
+        card: &Card,
+        key: u64,
+        params: &DmabufParams,
+    ) -> Option<framebuffer::Handle> {
+        if self.refused.contains(&key) {
+            return None;
+        }
+        if let Some(known) = self.clients.get(&key) {
+            return Some(known.framebuffer);
+        }
+        let Ok(created) = ClientFramebuffer::new(card, params) else {
+            self.refused.insert(key);
+            return None;
+        };
+        let framebuffer = created.framebuffer;
+        self.clients.insert(key, created);
+        Some(framebuffer)
     }
 
     pub(crate) fn forget_client(&mut self, card: &Card, key: u64) {
@@ -147,12 +169,19 @@ impl Head {
         }
     }
 
-    fn uses(&self, key: u64) -> bool {
-        self.shown == Some(Content::Client(key))
-            || self
-                .in_flight
-                .as_ref()
-                .is_some_and(|flip| flip.content == Some(Content::Client(key)))
+    pub(super) fn shows(&self, key: u64) -> bool {
+        self.shown == Some(Content::Client(key)) || self.shows_on_overlay(key)
+    }
+
+    pub(super) fn uses(&self, key: u64) -> bool {
+        self.shows(key)
+            || self.in_flight.as_ref().is_some_and(|flip| {
+                flip.content == Some(Content::Client(key))
+                    || flip
+                        .overlays
+                        .as_ref()
+                        .is_some_and(|overlays| overlays.contains(&Some(key)))
+            })
     }
 
     pub(super) fn destroy_retired(&mut self, card: &Card) {

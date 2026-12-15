@@ -202,10 +202,7 @@ impl State {
     }
 
     pub(crate) fn seat_cursor_request(&self) -> CursorRequest {
-        match &self.seat.cursor {
-            Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
-            Cursor::Surface { .. } | Cursor::Hidden => CursorRequest::HideCursor,
-        }
+        cursor_request(&self.seat.cursor)
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
@@ -213,14 +210,17 @@ impl State {
             return;
         }
         let was_surface = matches!(self.seat.cursor, Cursor::Surface { .. });
-        self.cursor_requests.push(match &cursor {
-            Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
-            Cursor::Surface { .. } | Cursor::Hidden => CursorRequest::HideCursor,
-        });
+        self.cursor_requests.push(cursor_request(&cursor));
         if was_surface || matches!(cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
         self.seat.cursor = cursor;
+    }
+
+    pub(crate) fn cursor_committed(&mut self, id: &ObjectId) {
+        if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
+            self.cursor_requests.push(CursorRequest::Surface);
+        }
     }
 
     pub(crate) fn seat_forget(&mut self, id: &ObjectId) {
@@ -239,5 +239,13 @@ impl State {
         if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
         }
+    }
+}
+
+fn cursor_request(cursor: &Cursor) -> CursorRequest {
+    match cursor {
+        Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
+        Cursor::Surface { .. } => CursorRequest::Surface,
+        Cursor::Hidden => CursorRequest::HideCursor,
     }
 }

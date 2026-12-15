@@ -30,6 +30,7 @@ impl State {
             if !output.damage.is_empty()
                 && backend.ready(output.key())
                 && !self.scan_out(backend, index)?
+                && self.lift(backend, index)?
             {
                 ready.push(index);
             }
@@ -158,7 +159,10 @@ impl State {
         self.scene
             .elements
             .iter()
-            .filter(|element| !element.bounds().intersect(bounds).is_empty())
+            .filter(|element| {
+                !element.bounds().intersect(bounds).is_empty()
+                    && !self.lifted_on(output, &element.surface)
+            })
             .map(|element| {
                 let shape = element.look.and_then(|look| look.shape(element.motion));
                 DrawItem {

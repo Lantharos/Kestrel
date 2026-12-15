@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, SealFlags};
@@ -12,10 +13,16 @@ use crate::render::Renderer;
 use crate::render::texture::ImportableModifier;
 use crate::state::State;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Plane {
+    Primary(u32),
+    Overlay(u32),
+}
+
 struct SurfaceFeedback {
     surface: ObjectId,
     resource: ZwpLinuxDmabufFeedbackV1,
-    scanout: Option<u32>,
+    scanout: Option<Plane>,
 }
 
 pub(crate) struct DmabufFeedback {
@@ -98,7 +105,7 @@ impl State {
         surface: ObjectId,
         resource: ZwpLinuxDmabufFeedbackV1,
     ) {
-        let scanout = self.scanout_output(&surface);
+        let scanout = self.planes_by_surface().remove(&surface);
         self.send_surface_feedback(&resource, scanout);
         self.dmabuf_feedback.surfaces.push(SurfaceFeedback {
             surface,
@@ -108,9 +115,13 @@ impl State {
     }
 
     pub(crate) fn refresh_feedback(&mut self) {
+        if self.dmabuf_feedback.surfaces.is_empty() {
+            return;
+        }
+        let planes = self.planes_by_surface();
         for index in 0..self.dmabuf_feedback.surfaces.len() {
             let followed = &self.dmabuf_feedback.surfaces[index];
-            let scanout = self.scanout_output(&followed.surface);
+            let scanout = planes.get(&followed.surface).copied();
             if scanout != followed.scanout {
                 self.send_surface_feedback(&followed.resource, scanout);
                 self.dmabuf_feedback.surfaces[index].scanout = scanout;
@@ -118,17 +129,28 @@ impl State {
         }
     }
 
-    fn scanout_output(&self, surface: &ObjectId) -> Option<u32> {
-        self.outputs
-            .iter()
-            .find(|output| self.alone_on(output) == Some(surface))
-            .map(|output| output.key())
+    fn planes_by_surface(&self) -> HashMap<ObjectId, Plane> {
+        let mut planes = HashMap::new();
+        for output in &self.outputs {
+            for element in self.free_on(output) {
+                planes.insert(element.surface.clone(), Plane::Overlay(output.key()));
+            }
+            if let Some(surface) = self.alone_on(output) {
+                planes.insert(surface.clone(), Plane::Primary(output.key()));
+            }
+        }
+        planes
     }
 
-    fn send_surface_feedback(&self, resource: &ZwpLinuxDmabufFeedbackV1, scanout: Option<u32>) {
-        let formats = scanout
-            .and_then(|key| self.output(key))
-            .map(|output| output.info.scanout_formats.as_slice());
+    fn send_surface_feedback(&self, resource: &ZwpLinuxDmabufFeedbackV1, scanout: Option<Plane>) {
+        let formats = scanout.and_then(|plane| match plane {
+            Plane::Primary(key) => self
+                .output(key)
+                .map(|output| output.info.scanout_formats.as_slice()),
+            Plane::Overlay(key) => self
+                .output(key)
+                .map(|output| output.info.overlay_formats.as_slice()),
+        });
         self.dmabuf_feedback.send(resource, formats);
     }
 }

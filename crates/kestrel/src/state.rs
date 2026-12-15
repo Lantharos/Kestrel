@@ -31,6 +31,7 @@ use crate::xwayland::Xwayland;
 pub(crate) enum CursorRequest {
     CursorShape(u32),
     HideCursor,
+    Surface,
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +77,7 @@ pub(crate) struct State {
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
     pub(crate) cursor_moved: bool,
+    pub(crate) cursor_on_plane: bool,
     pub(crate) software_cursor: Option<SoftwareCursor>,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
@@ -137,6 +139,7 @@ impl State {
             scene: Scene::default(),
             cursor_requests: Vec::new(),
             cursor_moved: true,
+            cursor_on_plane: false,
             software_cursor: None,
             running: true,
             scheme: settings.scheme(),

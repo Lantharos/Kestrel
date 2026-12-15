@@ -282,7 +282,8 @@ impl State {
             Role::Lock => self.lock_surface_committed(id),
             Role::Xwayland => self.xwayland_committed(id),
             Role::Decoration | Role::Unmanaged => self.damaged = true,
-            Role::Cursor | Role::DragIcon | Role::Subsurface | Role::None => {}
+            Role::Cursor => self.cursor_committed(id),
+            Role::DragIcon | Role::Subsurface | Role::None => {}
         }
     }
 

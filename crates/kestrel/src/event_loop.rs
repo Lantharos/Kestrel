@@ -164,7 +164,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 if let Some((target, point)) = released {
                     state.renderer.release(target, point)?;
                 }
-                if let Some(buffer) = left_screen {
+                for buffer in left_screen {
                     state.left_screen(output, buffer);
                 }
                 if let Some(shown) = shown {

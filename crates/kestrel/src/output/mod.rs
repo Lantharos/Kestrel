@@ -21,6 +21,7 @@ use crate::Error;
 use crate::backend::OutputInfo;
 use crate::rect::Rect;
 use crate::render::Renderer;
+use crate::scene::Lifted;
 use crate::state::State;
 
 pub(crate) struct Output {
@@ -38,6 +39,7 @@ pub(crate) struct Output {
     pub(crate) presenting: Vec<WpPresentationFeedback>,
     pub(crate) transform: Transform,
     pub(crate) adaptive_sync: bool,
+    pub(crate) lifted: Vec<Lifted>,
     default_scale_120: u32,
 }
 
@@ -66,6 +68,7 @@ impl Output {
             presenting: Vec::new(),
             transform: Transform::Normal,
             adaptive_sync: true,
+            lifted: Vec::new(),
             default_scale_120,
         };
         output.apply_scale();

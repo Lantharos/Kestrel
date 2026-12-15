@@ -16,7 +16,7 @@ impl Host {
         for request in requests {
             self.shape = match request {
                 CursorRequest::CursorShape(shape) => Some(shape),
-                CursorRequest::HideCursor => None,
+                CursorRequest::HideCursor | CursorRequest::Surface => None,
             };
         }
         if state.captures.paint_cursors() {

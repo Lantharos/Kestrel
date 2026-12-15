@@ -3,10 +3,12 @@ mod event;
 pub(crate) mod host;
 mod keyboard;
 mod native;
+mod planes;
 mod touch;
 
 pub(crate) use event::{DisplayMode, DisplayRequest, Event, OutputInfo};
 pub(crate) use keyboard::Xkb;
+pub(crate) use planes::{Placed, Placement};
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
@@ -79,6 +81,20 @@ impl Backend {
         match self {
             Self::Host(_) => Ok(false),
             Self::Native(native) => native.scan_out(output, buffer, params),
+        }
+    }
+
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+        match self {
+            Self::Host(_) => Ok(Placed::none(placements.len())),
+            Self::Native(native) => native.place(output, placements),
+        }
+    }
+
+    pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
+        match self {
+            Self::Host(_) => Ok(false),
+            Self::Native(native) => native.flip_planes(output),
         }
     }
 

@@ -14,7 +14,7 @@ use std::os::fd::OwnedFd;
 use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
-pub(crate) use blur::Material;
+pub(crate) use blur::{LUCA_REACH, Material};
 pub(crate) use output::NewTarget;
 pub(crate) use texture::TextureId;
 

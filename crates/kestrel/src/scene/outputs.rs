@@ -4,6 +4,7 @@ use std::time::Duration;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
+use crate::seat::Cursor;
 use crate::state::State;
 use crate::surface::Shows;
 
@@ -97,6 +98,15 @@ impl State {
         })
     }
 
+    fn cursor_surface_on(&self, output: u32) -> Option<ObjectId> {
+        let Cursor::Surface { surface, .. } = &self.seat.cursor else {
+            return None;
+        };
+        let (x, y) = self.seat.position;
+        (self.cursor_on_plane && self.output(output)?.rect().contains(x, y))
+            .then(|| surface.clone())
+    }
+
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
         let time = time.as_millis() as u32;
         let shown: Vec<ObjectId> = self
@@ -105,6 +115,7 @@ impl State {
             .iter()
             .filter(|element| self.shown_on(&element.surface, output))
             .map(|element| element.surface.clone())
+            .chain(self.cursor_surface_on(output))
             .collect();
         for id in shown {
             if let Some(surface) = self.surfaces.get_mut(&id) {
@@ -117,6 +128,10 @@ impl State {
 
     pub(crate) fn wants_frame(&self, output: u32) -> bool {
         self.animating()
+            || self
+                .cursor_surface_on(output)
+                .and_then(|id| self.surfaces.get(&id))
+                .is_some_and(|surface| !surface.callbacks.is_empty())
             || self.scene.elements.iter().any(|element| {
                 self.shown_on(&element.surface, output)
                     && self
