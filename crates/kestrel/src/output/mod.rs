@@ -1,4 +1,6 @@
+mod arrange;
 mod global;
+mod layout;
 mod scale;
 
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
@@ -7,6 +9,7 @@ use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::WlOutput;
 
 pub(crate) use global::VERSION;
+pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
 pub(crate) use scale::default_scale;
 
 use crate::Error;
@@ -27,6 +30,7 @@ pub(crate) struct Output {
     pub(crate) damage: Vec<Rect>,
     pub(crate) wallpaper_changed: bool,
     pub(crate) presenting: Vec<WpPresentationFeedback>,
+    default_scale_120: u32,
 }
 
 impl Output {
@@ -37,6 +41,7 @@ impl Output {
         renderer: &mut Renderer,
     ) -> Result<Self, Error> {
         let view = renderer.create_view(info.fourcc, &info.formats, info.mode)?;
+        let default_scale_120 = info.scale_120;
         let global = display.create_global::<State, WlOutput, u32>(VERSION, info.key);
         let mut output = Self {
             info,
@@ -50,6 +55,7 @@ impl Output {
             damage: Vec::new(),
             wallpaper_changed: true,
             presenting: Vec::new(),
+            default_scale_120,
         };
         output.apply_scale();
         output.usable = output.rect();
@@ -170,6 +176,7 @@ impl State {
         if output.info.mode != info.mode {
             self.renderer.resize_view(output.view, info.mode)?;
         }
+        output.default_scale_120 = info.scale_120;
         output.info = info;
         output.apply_scale();
         output.damage_all();
@@ -194,28 +201,5 @@ impl State {
         self.close_layers_on(key);
         self.layout_changed();
         Ok(())
-    }
-
-    fn layout_changed(&mut self) {
-        let mut x = 0;
-        for output in &mut self.outputs {
-            if output.origin != (x, 0) {
-                output.origin = (x, 0);
-                output.damage_all();
-            }
-            x += output.size.0;
-        }
-        let bounds = self.layout_bounds();
-        if !bounds.is_empty() && !bounds.contains(self.seat.position.0, self.seat.position.1) {
-            self.seat.position = (
-                f64::from(bounds.x0 + bounds.width() / 2),
-                f64::from(bounds.y0 + bounds.height() / 2),
-            );
-        }
-        self.surface_scales_changed();
-        self.cursor_moved = true;
-        self.arrange();
-        self.fit_windows();
-        self.damaged = true;
     }
 }

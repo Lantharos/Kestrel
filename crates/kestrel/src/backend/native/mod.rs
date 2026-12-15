@@ -13,7 +13,7 @@ use std::rc::Rc;
 use libseat::SeatEvent;
 
 use crate::Error;
-use crate::backend::Event;
+use crate::backend::{DisplayMode, Event};
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::scene::CursorImage;
@@ -169,6 +169,12 @@ impl Native {
         self.drm.probe(events)?;
         events.push(Event::SessionActive(true));
         Ok(())
+    }
+
+    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Result<Vec<Event>, Error> {
+        let mut events = Vec::new();
+        self.drm.set_mode(output, mode, &mut events)?;
+        Ok(events)
     }
 
     pub(crate) fn ready(&self, output: u32) -> bool {

@@ -48,6 +48,10 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     }
 
     while state.running {
+        for (key, mode) in std::mem::take(&mut state.mode_requests) {
+            let events = backend.set_mode(key, mode)?;
+            handle_events(&mut state, events)?;
+        }
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
         for &key in &keys {

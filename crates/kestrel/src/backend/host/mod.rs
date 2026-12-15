@@ -21,7 +21,7 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::Error;
-use crate::backend::{Event, OutputInfo};
+use crate::backend::{DisplayMode, Event, OutputInfo};
 use crate::render::{NewTarget, Presentation};
 use buffers::{Buffers, Dmabuf};
 use state::{HostState, OUTPUT, SCALE_DENOMINATOR};
@@ -102,12 +102,22 @@ impl Host {
         Ok(host)
     }
 
+    fn display_mode(&self) -> DisplayMode {
+        DisplayMode {
+            size: self.physical_size(),
+            refresh: REFRESH_MILLIHERTZ,
+        }
+    }
+
     fn output_info(&self) -> OutputInfo {
         OutputInfo {
             key: OUTPUT,
             name: "KESTREL-1".into(),
             make: "Lantharos".into(),
             model: "Kestrel".into(),
+            serial: String::new(),
+            modes: vec![self.display_mode()],
+            preferred: self.display_mode(),
             physical_mm: (0, 0),
             mode: self.physical_size(),
             refresh: REFRESH_MILLIHERTZ,

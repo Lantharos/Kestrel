@@ -1,5 +1,6 @@
 mod activation;
 mod core;
+mod displays;
 pub(crate) mod glass;
 mod idle;
 mod lock;
@@ -12,6 +13,7 @@ use wayland_server::DisplayHandle;
 use wayland_server::backend::ClientData;
 
 pub(crate) use core::DmabufFeedback;
+pub(crate) use displays::DisplayManager;
 
 pub(crate) struct ClientState {
     pub(crate) inputs: u64,
@@ -29,4 +31,5 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     lock::create_globals(display);
     toplevels::create_globals(display);
     shortcuts::create_globals(display);
+    displays::create_global(display);
 }

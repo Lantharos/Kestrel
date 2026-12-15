@@ -1,11 +1,11 @@
-use drm::control::{Device as _, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
+use drm::control::{Device as _, Mode, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
 
 use crate::Error;
-use crate::backend::OutputInfo;
 use crate::backend::native::drm::device::Card;
 use crate::backend::native::drm::edid;
 use crate::backend::native::drm::formats::plane_formats;
 use crate::backend::native::drm::head::{Assignment, Head};
+use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::default_scale;
 
 pub(crate) const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
@@ -91,6 +91,13 @@ impl<'a> Probe<'a> {
             .iter()
             .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
             .unwrap_or(&connector.modes()[0]);
+        let mut modes: Vec<DisplayMode> = Vec::new();
+        for known in connector.modes() {
+            let display_mode = display_mode(known);
+            if !modes.contains(&display_mode) {
+                modes.push(display_mode);
+            }
+        }
         let props = self.card.props(connector.handle())?;
         let identity = props
             .value("EDID")
@@ -100,12 +107,8 @@ impl<'a> Probe<'a> {
         let physical_mm = connector
             .size()
             .map_or((0, 0), |(width, height)| (width as i32, height as i32));
-        let (width, height) = mode.size();
-        let (_, _, htotal) = mode.hsync();
-        let (_, _, vtotal) = mode.vsync();
-        let refresh = (u64::from(mode.clock()) * 1_000_000
-            / (u64::from(htotal) * u64::from(vtotal)).max(1)) as u32;
-        let size = (u32::from(width), u32::from(height));
+        let preferred = display_mode(&mode);
+        let DisplayMode { size, refresh } = preferred;
         let info = OutputInfo {
             key: u32::from(connector.handle()),
             name: format!(
@@ -116,7 +119,12 @@ impl<'a> Probe<'a> {
             make: identity
                 .as_ref()
                 .map_or_else(|| "Unknown".into(), |identity| identity.make.clone()),
-            model: identity.map_or_else(|| "Display".into(), |identity| identity.model),
+            model: identity
+                .as_ref()
+                .map_or_else(|| "Display".into(), |identity| identity.model.clone()),
+            serial: identity.map(|identity| identity.serial).unwrap_or_default(),
+            modes,
+            preferred,
             physical_mm,
             mode: size,
             refresh,
@@ -131,7 +139,19 @@ impl<'a> Probe<'a> {
             primary,
             cursor: plane_of(CURSOR),
             mode,
+            modes: connector.modes().to_vec(),
             info,
         }))
+    }
+}
+
+pub(crate) fn display_mode(mode: &Mode) -> DisplayMode {
+    let (width, height) = mode.size();
+    let (_, _, htotal) = mode.hsync();
+    let (_, _, vtotal) = mode.vsync();
+    DisplayMode {
+        size: (u32::from(width), u32::from(height)),
+        refresh: (u64::from(mode.clock()) * 1_000_000
+            / (u64::from(htotal) * u64::from(vtotal)).max(1)) as u32,
     }
 }

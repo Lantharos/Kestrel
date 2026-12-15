@@ -12,14 +12,16 @@ use wayland_server::DisplayHandle;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
+use crate::backend::DisplayMode;
 use crate::lock::Lock;
-use crate::output::Output;
+use crate::output::{Layouts, Output};
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor};
 use crate::seat::{Idle, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::Surface;
+use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::windows::Windows;
 
@@ -59,6 +61,10 @@ pub(crate) struct State {
     pub(crate) activation: Activation,
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
+    pub(crate) layouts: Layouts,
+    pub(crate) mode_requests: Vec<(u32, DisplayMode)>,
+    pub(crate) display_managers: Vec<DisplayManager>,
+    pub(crate) display_serial: u32,
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
     pub(crate) cursor_moved: bool,
@@ -107,6 +113,10 @@ impl State {
             activation: Activation::default(),
             idle: Idle::new()?,
             outputs: Vec::new(),
+            layouts: Layouts::load(),
+            mode_requests: Vec::new(),
+            display_managers: Vec::new(),
+            display_serial: 0,
             scene: Scene::default(),
             cursor_requests: Vec::new(),
             cursor_moved: true,

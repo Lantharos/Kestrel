@@ -4,12 +4,21 @@ use std::time::Duration;
 use crate::backend::{GestureEvent, TouchEvent};
 use crate::surface::Shown;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DisplayMode {
+    pub(crate) size: (u32, u32),
+    pub(crate) refresh: u32,
+}
+
 #[derive(Clone)]
 pub(crate) struct OutputInfo {
     pub(crate) key: u32,
     pub(crate) name: String,
     pub(crate) make: String,
     pub(crate) model: String,
+    pub(crate) serial: String,
+    pub(crate) modes: Vec<DisplayMode>,
+    pub(crate) preferred: DisplayMode,
     pub(crate) physical_mm: (i32, i32),
     pub(crate) mode: (u32, u32),
     pub(crate) refresh: u32,

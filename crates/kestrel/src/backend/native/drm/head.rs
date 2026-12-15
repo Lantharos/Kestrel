@@ -9,9 +9,10 @@ use drm::control::{
 };
 
 use crate::Error;
-use crate::backend::OutputInfo;
 use crate::backend::native::cursor::{CursorPlane, Picture};
 use crate::backend::native::drm::device::{Card, Props};
+use crate::backend::native::drm::probe::display_mode;
+use crate::backend::{DisplayMode, OutputInfo};
 use crate::rect::Rect;
 use crate::render::NewTarget;
 
@@ -35,6 +36,7 @@ pub(crate) struct Head {
     primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
     mode: Mode,
+    modes: Vec<Mode>,
     mode_blob: u64,
     connector_props: Props,
     crtc_props: Props,
@@ -56,6 +58,7 @@ pub(crate) struct Assignment {
     pub(crate) primary: plane::Handle,
     pub(crate) cursor: Option<plane::Handle>,
     pub(crate) mode: Mode,
+    pub(crate) modes: Vec<Mode>,
     pub(crate) info: OutputInfo,
 }
 
@@ -81,6 +84,7 @@ impl Head {
             primary: assignment.primary,
             cursor,
             mode: assignment.mode,
+            modes: assignment.modes,
             mode_blob,
             framebuffers: HashMap::new(),
             in_flight: None,
@@ -103,6 +107,28 @@ impl Head {
                 .cursor
                 .as_ref()
                 .is_some_and(|cursor| cursor.plane == plane)
+    }
+
+    pub(crate) fn set_mode(&mut self, card: &Card, wanted: DisplayMode) -> Result<bool, Error> {
+        let Some(mode) = self
+            .modes
+            .iter()
+            .find(|mode| display_mode(mode) == wanted)
+            .copied()
+        else {
+            return Ok(false);
+        };
+        if display_mode(&self.mode) == wanted {
+            return Ok(false);
+        }
+        let blob = card.create_property_blob(&mode)?.into();
+        let _ = card.destroy_property_blob(std::mem::replace(&mut self.mode_blob, blob));
+        self.mode = mode;
+        self.info.mode = wanted.size;
+        self.info.refresh = wanted.refresh;
+        self.modeset = true;
+        self.cursor_dirty = true;
+        Ok(true)
     }
 
     pub(crate) fn busy(&self) -> bool {

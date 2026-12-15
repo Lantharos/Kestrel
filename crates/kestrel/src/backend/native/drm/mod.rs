@@ -12,8 +12,8 @@ use drm::control::{AtomicCommitFlags, Device as _, Event as DrmEvent};
 use drm::{Device as _, DriverCapability};
 
 use crate::Error;
-use crate::backend::Event;
 use crate::backend::native::cursor::Picture;
+use crate::backend::{DisplayMode, Event};
 use crate::rect::Rect;
 use crate::render::NewTarget;
 use crate::surface::Shown;
@@ -76,8 +76,9 @@ impl Drm {
             let same = still
                 .and_then(|info| probe.assign(info, &[]).ok().flatten())
                 .is_some_and(|assignment| {
-                    assignment.info.mode == head.info.mode
+                    assignment.info.preferred == head.info.preferred
                         && assignment.info.model == head.info.model
+                        && assignment.info.serial == head.info.serial
                 });
             if same {
                 kept.push(head);
@@ -182,6 +183,21 @@ impl Drm {
             Some(head) => head.present(card, target, release, fence, damage),
             None => Ok(()),
         }
+    }
+
+    pub(crate) fn set_mode(
+        &mut self,
+        key: u32,
+        mode: DisplayMode,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        let card = &self.card;
+        if let Some(head) = self.heads.iter_mut().find(|head| head.key() == key)
+            && head.set_mode(card, mode)?
+        {
+            events.push(Event::OutputChanged(head.info.clone()));
+        }
+        Ok(())
     }
 
     pub(crate) fn request_vblank(&mut self, key: u32) -> Result<(), Error> {
