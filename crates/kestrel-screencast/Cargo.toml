@@ -8,7 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-pipewire.workspace = true
+gbm = { version = "0.18", default-features = false }
+kestrel-protocols = { workspace = true, features = ["client"] }
+pipewire = { workspace = true, features = ["v0_3_34"] }
 png.workspace = true
 rustix.workspace = true
 wayland-client.workspace = true

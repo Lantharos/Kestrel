@@ -52,20 +52,22 @@ Kestrel picks the window when `WAYLAND_DISPLAY` is set and the console otherwise
 - Apps such as virtual machines and remote desktops can take every shortcut with `zwp_keyboard_shortcuts_inhibit_manager_v1` once the shell, through `kestrel_shortcut_inhibit_prompter_v1`, says the person allowed it, until Super+Escape gives them back
 - X11 apps through Xwayland, which starts when one connects to the display Kestrel sets in `DISPLAY` and stops once no X11 app has been left for ten seconds. Their windows get the shell's title bars unless they draw their own, and share focus, stacking, maximizing, fullscreen, attention, the clipboard and the primary selection with Wayland windows, at any size; menus and tooltips show where the app puts them
 - X11 apps draw in the pixels of the highest display scale, so apps that scale themselves stay sharp on every display. Kestrel hands them the scale, the fonts, antialiasing, hinting and the cursor theme and size picked in Settings through XSETTINGS and `Xft.dpi` in `RESOURCE_MANAGER`, and updates them as soon as either changes. Apps that never learned to scale are enlarged by Kestrel instead of showing up tiny: those whose app id is in the `/com/lantharos/kestrel/x11-upscaled-apps` setting, which starts with `XCalc`, `XClock`, `XEyes` and `Xmessage`. The shell's window menu adds or removes an app with Enlarge, and `dconf write` adds one by hand, using the app id the window list shows: its desktop entry, or its WM_CLASS class without one. A window enlarged this way switches at once, and `kestrel_toplevel_control_v1` tells the shell which windows are X11 and enlarged
-- Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, with the pointer drawn in when asked, offered only to `/usr/libexec/kestrel-screencast` as the system image installed it, checked once per client through `luft-identity`. A development build also offers it to the `kestrel-screencast` in `KESTREL_BUILDDIR`
+- Screenshots and screencasts of a display or a window through `ext-image-copy-capture-v1`, into shared memory or straight into GPU buffers, with the pointer drawn in when asked or captured on its own as a cursor session, offered only to `/usr/libexec/kestrel-screencast` as the system image installed it, checked once per client through `luft-identity`. A development build also offers it to the `kestrel-screencast` in `KESTREL_BUILDDIR`
+- Remote control through `kestrel_remote_input_v1`: a capture client limits a session to the keyboard, pointer or touchscreen and hands Kestrel a socket, which Kestrel answers as an EIS server. Each shared display or window gets its own absolute pointer and touchscreen, mapped to the picture's coordinates, and everything held is released when the session ends
 - Glass: a client marks the parts of a surface to blur with `ext_background_effect_v1`, and picks its material and rounds its corners, as squircles or quarter circles, with `kestrel_glass_v1`, with the specs in [`protocols`](protocols)
 - Glass that follows the light or dark style picked in Settings
 
 ## Screenshots and screencasts
 
-`kestrel-screencast` captures the first display, the display named with `--output <connector>`, or with `--window <identifier>` the window with that `ext-foreign-toplevel-list-v1` identifier. `--cursor` draws the pointer into the picture:
+`kestrel-screencast` captures the display named with `--output <connector>`, the window with that `ext-foreign-toplevel-list-v1` identifier with `--window <identifier>`, or the window of an app with `--app-window <app id> <title>`. `--cursor` draws the pointer into the picture, and `--cursor-metadata` sends it beside the picture instead:
 
 ```sh
 kestrel-screencast screenshot shot.png
 kestrel-screencast --output DP-1 stream
+kestrel-screencast --output DP-1 remote
 ```
 
-`stream` prints the PipeWire node id and the picture's width and height once the stream is ready, and keeps sending a frame each time the picture changes, up to 60 a second, until it is stopped. luft-portal starts it for apps that ask the ScreenCast and Screenshot portals.
+A screenshot without a target puts every display at its place in the layout, at the largest scale among them, and prints each display's name, position and size. `stream` prints the PipeWire node id, its serial, the picture's width and height and the source's mapping id once the stream is ready, and keeps sending a frame each time the picture changes, up to 60 a second, until it is stopped. Frames go out as DMA-BUFs with the GPU's modifiers when the consumer takes them, and in shared memory otherwise. With `--cursor-metadata` each buffer carries the pointer's position, and its image only when it changes. `remote` prints `ready` once the remote input session exists, and then takes a device mask byte and a socket for each EIS connection on its standard input. luft-portal starts it for apps that ask the ScreenCast, RemoteDesktop and Screenshot portals.
 
 ## Layout
 

@@ -1,14 +1,13 @@
-mod capture;
+mod remote;
 mod screenshot;
-mod shm;
-mod source;
 mod stream;
+mod wayland;
 
 use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use source::Subject;
+use wayland::source::Subject;
 
 #[derive(Debug)]
 enum Error {
@@ -32,7 +31,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --window <identifier>] [--cursor] screenshot <file.png> | stream"
+                "usage: kestrel-screencast [--output <name> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png> | stream | remote"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
@@ -84,6 +83,7 @@ fn main() -> ExitCode {
             screenshot::save(&subject, &PathBuf::from(path))
         }
         Some((subject, [mode])) if mode == "stream" => stream::run(&subject),
+        Some((subject, [mode])) if mode == "remote" => remote::run(&subject),
         _ => Err(Error::Usage),
     };
     match result {
