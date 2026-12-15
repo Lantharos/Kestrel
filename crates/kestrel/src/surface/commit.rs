@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
@@ -13,7 +15,17 @@ pub(crate) struct Queued {
 
 impl Queued {
     fn ready(&self, barrier: bool) -> bool {
-        self.blocker.is_none() && !(self.pending.timing.wait && barrier)
+        self.blocker.is_none()
+            && self.pending.timing.target.is_none()
+            && !(self.pending.timing.wait && barrier)
+    }
+
+    pub(crate) fn target(&self) -> Option<Duration> {
+        self.pending.timing.target
+    }
+
+    pub(crate) fn reach_target(&mut self) {
+        self.pending.timing.target = None;
     }
 }
 
@@ -22,7 +34,10 @@ impl State {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
-        let pending = std::mem::take(&mut surface.pending);
+        let mut pending = std::mem::take(&mut surface.pending);
+        if self.outputs.is_empty() {
+            pending.timing.target = None;
+        }
         let blocker = self.blocker_for(id, &pending);
         let surface = self
             .surfaces

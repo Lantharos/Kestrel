@@ -119,9 +119,18 @@ impl State {
         self.animating()
             || self.scene.elements.iter().any(|element| {
                 self.shown_on(&element.surface, output)
-                    && self.surfaces.get(&element.surface).is_some_and(|surface| {
-                        !surface.callbacks.is_empty() || surface.timing.barrier
-                    })
+                    && self
+                        .surfaces
+                        .get(&element.surface)
+                        .is_some_and(|surface| !surface.callbacks.is_empty())
+            })
+            || self.surfaces.iter().any(|(id, surface)| {
+                (surface.timing.barrier
+                    || surface
+                        .queue
+                        .front()
+                        .is_some_and(|queued| queued.target().is_some()))
+                    && self.shown_on(id, output)
             })
     }
 

@@ -149,11 +149,13 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                     state.presented(output, shown);
                 }
                 state.release_barriers(output);
+                state.release_timed(output, time);
                 state.damaged |= state.animating();
                 state.send_frame_callbacks(output, time);
             }
             Event::Vblank { output, time } => {
                 state.release_barriers(output);
+                state.release_timed(output, time);
                 state.damaged |= state.animating();
                 state.send_frame_callbacks(output, time);
             }

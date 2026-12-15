@@ -13,6 +13,7 @@ pub(crate) struct PendingTiming {
     pub(crate) feedbacks: Vec<WpPresentationFeedback>,
     pub(crate) barrier: bool,
     pub(crate) wait: bool,
+    pub(crate) target: Option<Duration>,
 }
 
 impl PendingTiming {
@@ -20,6 +21,9 @@ impl PendingTiming {
         self.feedbacks.extend(newer.feedbacks);
         self.barrier |= newer.barrier;
         self.wait |= newer.wait;
+        if newer.target.is_some() {
+            self.target = newer.target;
+        }
     }
 }
 
@@ -28,6 +32,7 @@ pub(crate) struct Timing {
     feedbacks: Vec<WpPresentationFeedback>,
     pub(crate) barrier: bool,
     pub(crate) fifo: bool,
+    pub(crate) timer: bool,
 }
 
 impl Timing {
@@ -99,6 +104,43 @@ impl State {
                 shown.sequence as u32,
                 flags,
             );
+        }
+    }
+
+    pub(crate) fn release_timed(&mut self, output: u32, time: Duration) {
+        let Some(refresh) = self
+            .outputs
+            .iter()
+            .find(|known| known.key() == output)
+            .map(|known| {
+                Duration::from_nanos(1_000_000_000_000 / u64::from(known.info.refresh.max(1)))
+            })
+        else {
+            return;
+        };
+        let latest = time + refresh;
+        let due: Vec<ObjectId> = self
+            .surfaces
+            .iter()
+            .filter(|(id, surface)| {
+                surface
+                    .queue
+                    .front()
+                    .and_then(|queued| queued.target())
+                    .is_some_and(|target| target <= latest)
+                    && self.shown_on(id, output)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            if let Some(queued) = self
+                .surfaces
+                .get_mut(&id)
+                .and_then(|surface| surface.queue.front_mut())
+            {
+                queued.reach_target();
+            }
+            self.drain(&id);
         }
     }
 
