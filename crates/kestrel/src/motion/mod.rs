@@ -1,4 +1,4 @@
-mod curve;
+pub(crate) mod curve;
 mod ghost;
 
 use std::collections::HashMap;
@@ -125,7 +125,12 @@ impl State {
     }
 
     pub(crate) fn animating(&self) -> bool {
-        !self.motions.windows.is_empty() || !self.motions.ghosts.is_empty()
+        !self.motions.windows.is_empty()
+            || !self.motions.ghosts.is_empty()
+            || self
+                .motions
+                .now
+                .is_some_and(|now| self.tile_preview.moving(now))
     }
 
     pub(crate) fn window_motion(&self, window: &ObjectId, frame: Rect) -> Motion {
@@ -145,6 +150,7 @@ impl State {
     pub(crate) fn advance_motions(&mut self) {
         let now = Instant::now();
         self.motions.now = Some(now);
+        self.tile_preview.advance(now);
         self.motions
             .windows
             .retain(|_, animation| !animation.finished(now));

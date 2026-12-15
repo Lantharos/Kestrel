@@ -1,7 +1,13 @@
+mod edges;
+mod snap;
+
 use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
+
+pub(crate) use edges::Edge;
+pub(crate) use snap::Snapped;
 
 pub(crate) const EDGE_TOP: u32 = 1;
 pub(crate) const EDGE_BOTTOM: u32 = 2;
@@ -13,6 +19,8 @@ pub(crate) enum Grab {
         window: ObjectId,
         pointer: (f64, f64),
         start: (i32, i32),
+        size: (i32, i32),
+        zone: Option<Rect>,
     },
     Resize {
         window: ObjectId,
@@ -50,15 +58,18 @@ impl State {
         if window.fullscreen {
             return;
         }
-        let start = window.position;
-        if window.maximized {
-            self.set_maximized(id, false);
-        }
+        self.loosen_for_move(id);
         self.let_go_of_lift(id);
+        let Some(window) = self.windows.window(id) else {
+            return;
+        };
+        let start = window.position;
         self.windows.grab = Some(Grab::Move {
             window: id.clone(),
             pointer: self.seat.position,
             start,
+            size: window.size,
+            zone: None,
         });
     }
 
@@ -70,6 +81,7 @@ impl State {
         if window.maximized || window.fullscreen || edges == 0 {
             return;
         }
+        window.snapped = None;
         let size = window
             .geometry
             .map(|geometry| (geometry.width(), geometry.height()))
@@ -94,17 +106,26 @@ impl State {
                 window,
                 pointer,
                 start,
+                zone,
+                ..
             } => {
                 let position = (
                     start.0 + (x - pointer.0).round() as i32,
                     start.1 + (y - pointer.1).round() as i32,
                 );
-                let id = window.clone();
+                let (id, shown) = (window.clone(), *zone);
                 if let Some(window) = self.windows.window_mut(&id)
                     && window.position != position
                 {
                     window.position = position;
                     self.damaged = true;
+                }
+                let wanted = self.snap_zone();
+                if wanted != shown {
+                    if let Some(Grab::Move { zone, .. }) = &mut self.windows.grab {
+                        *zone = wanted;
+                    }
+                    self.preview_tile(&id, wanted);
                 }
             }
             Grab::Resize {
@@ -157,11 +178,23 @@ impl State {
         let Some(grab) = self.windows.grab.take() else {
             return false;
         };
-        if let Grab::Resize { window, .. } = grab
-            && let Some(state) = self.windows.window_mut(&window)
-        {
-            state.resizing = false;
-            self.configure_window(&window);
+        match grab {
+            Grab::Move {
+                window,
+                size,
+                zone: Some(zone),
+                ..
+            } => {
+                self.preview_tile(&window, None);
+                self.snap(&window, zone, size);
+            }
+            Grab::Resize { window, .. } => {
+                if let Some(state) = self.windows.window_mut(&window) {
+                    state.resizing = false;
+                    self.configure_window(&window);
+                }
+            }
+            Grab::Move { .. } => {}
         }
         true
     }

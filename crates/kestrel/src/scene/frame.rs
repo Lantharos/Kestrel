@@ -116,6 +116,7 @@ impl State {
             self.renderer.begin()?;
             self.take_snapshots()?;
         }
+        self.prepare_tile_preview()?;
         let elements = self.build_scene();
         let (mut damage, wallpaper_changed) = self.scene_damage(&elements);
         if self.scene.scheme != self.scheme {
@@ -183,6 +184,7 @@ impl State {
                             })
                             .collect(),
                         shade,
+                        opacity: element.motion.opacity,
                     }),
                     shape: shape.map(|shape| placed_shape(shape, origin, scale)),
                     shadow: element

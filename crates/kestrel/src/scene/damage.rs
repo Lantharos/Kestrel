@@ -3,26 +3,30 @@ use std::collections::HashMap;
 use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
+use crate::render::TextureId;
 use crate::scene::Element;
 use crate::state::State;
 
+fn key(element: &Element) -> (&ObjectId, TextureId) {
+    (&element.surface, element.texture)
+}
+
 impl State {
     pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
-        let previous: HashMap<&ObjectId, &Element> = self
+        let previous: HashMap<(&ObjectId, TextureId), &Element> = self
             .scene
             .elements
             .iter()
-            .map(|element| (&element.surface, element))
+            .map(|element| (key(element), element))
             .collect();
         let mut damage = Vec::new();
         let mut wallpaper_changed = false;
         for element in elements {
             let before = damage.len();
-            match previous.get(&element.surface) {
+            match previous.get(&key(element)) {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
-                        || old.texture != element.texture
                         || old.background != element.background
                         || old.look != element.look
                         || old.shadow != element.shadow
@@ -49,30 +53,30 @@ impl State {
             }
             wallpaper_changed |= element.background && damage.len() > before;
         }
-        let current: HashMap<&ObjectId, usize> = elements
+        let current: HashMap<(&ObjectId, TextureId), usize> = elements
             .iter()
             .enumerate()
-            .map(|(index, element)| (&element.surface, index))
+            .map(|(index, element)| (key(element), index))
             .collect();
         for element in &self.scene.elements {
-            if !current.contains_key(&element.surface) {
+            if !current.contains_key(&key(element)) {
                 damage.push(element.bounds());
                 wallpaper_changed |= element.background;
             }
         }
-        let kept_before: Vec<&ObjectId> = self
+        let kept_before: Vec<(&ObjectId, TextureId)> = self
             .scene
             .elements
             .iter()
-            .map(|element| &element.surface)
-            .filter(|surface| current.contains_key(surface))
+            .map(key)
+            .filter(|key| current.contains_key(key))
             .collect();
         let kept_now: Vec<&Element> = elements
             .iter()
-            .filter(|element| previous.contains_key(&element.surface))
+            .filter(|element| previous.contains_key(&key(element)))
             .collect();
         for (before, now) in kept_before.iter().zip(&kept_now) {
-            if **before != now.surface {
+            if *before != key(now) {
                 damage.push(now.bounds());
                 wallpaper_changed |= now.background;
             }

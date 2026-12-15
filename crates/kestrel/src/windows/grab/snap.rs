@@ -1,0 +1,138 @@
+use wayland_server::backend::ObjectId;
+
+use crate::rect::Rect;
+use crate::state::State;
+use crate::windows::grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+
+const CORNER_REACH: i32 = 96;
+const EDGE_REACH: i32 = 4;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Snapped {
+    pub(crate) tile: Rect,
+    pub(crate) edges: u32,
+    restore: (i32, i32),
+}
+
+fn zone_at((x, y): (i32, i32), output: Rect, usable: Rect) -> Option<Rect> {
+    let at_left = x <= output.x0 + EDGE_REACH;
+    let at_right = x >= output.x1 - 1 - EDGE_REACH;
+    let at_top = y <= output.y0 + EDGE_REACH;
+    let near_top = y < usable.y0 + CORNER_REACH;
+    let near_bottom = y > usable.y1 - CORNER_REACH;
+    let near_left = x < usable.x0 + CORNER_REACH;
+    let near_right = x > usable.x1 - CORNER_REACH;
+    let (column, row) = if (at_left && near_top) || (at_top && near_left) {
+        (0, Some(0))
+    } else if (at_right && near_top) || (at_top && near_right) {
+        (1, Some(0))
+    } else if at_left && near_bottom {
+        (0, Some(1))
+    } else if at_right && near_bottom {
+        (1, Some(1))
+    } else if at_left {
+        (0, None)
+    } else if at_right {
+        (1, None)
+    } else if at_top {
+        return Some(usable);
+    } else {
+        return None;
+    };
+    let half = |length: i32, second: bool| {
+        if second {
+            (length / 2, length - length / 2)
+        } else {
+            (0, length / 2)
+        }
+    };
+    let (x, width) = half(usable.width(), column == 1);
+    let (y, height) = match row {
+        Some(row) => half(usable.height(), row == 1),
+        None => (0, usable.height()),
+    };
+    Some(Rect::new(usable.x0 + x, usable.y0 + y, width, height))
+}
+
+fn edges_against(tile: Rect, usable: Rect) -> u32 {
+    [
+        (tile.x0 == usable.x0, EDGE_LEFT),
+        (tile.y0 == usable.y0, EDGE_TOP),
+        (tile.x1 == usable.x1, EDGE_RIGHT),
+        (tile.y1 == usable.y1, EDGE_BOTTOM),
+    ]
+    .into_iter()
+    .filter(|(against, _)| *against)
+    .fold(0, |edges, (_, edge)| edges | edge)
+}
+
+impl State {
+    pub(super) fn snap_zone(&self) -> Option<Rect> {
+        if !self.edge_tiling {
+            return None;
+        }
+        let (x, y) = self.seat.position;
+        let output = self.output_at((x, y))?;
+        zone_at(
+            (x.floor() as i32, y.floor() as i32),
+            output.rect(),
+            output.usable,
+        )
+    }
+
+    pub(super) fn snap(&mut self, id: &ObjectId, tile: Rect, restore: (i32, i32)) {
+        let usable = self.output_rects_for(tile).1;
+        if tile == usable {
+            self.set_maximized(id, true);
+            return;
+        }
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let bar = window.bar_height();
+        window.snapped = Some(Snapped {
+            tile,
+            edges: edges_against(tile, usable),
+            restore,
+        });
+        window.position = (tile.x0, tile.y0 + bar);
+        window.size = (tile.width(), tile.height() - bar);
+        self.damaged = true;
+        self.configure_window(id);
+    }
+
+    pub(super) fn loosen_for_move(&mut self, id: &ObjectId) {
+        let pointer = self.seat.position.0;
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let bar = window.bar_height();
+        let frame = Rect::new(
+            window.position.0,
+            window.position.1 - bar,
+            window.size.0,
+            window.size.1 + bar,
+        );
+        let snapped = window.snapped.take();
+        if window.maximized {
+            self.set_maximized(id, false);
+        } else if let Some(snapped) = snapped.filter(|snapped| snapped.tile == frame) {
+            window.size = snapped.restore;
+            self.configure_window(id);
+        } else {
+            if snapped.is_some() {
+                self.configure_window(id);
+            }
+            return;
+        }
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let grabbed = (pointer - f64::from(frame.x0)) / f64::from(frame.width());
+        window.position = (
+            (pointer - grabbed * f64::from(window.size.0)).round() as i32,
+            frame.y0 + bar,
+        );
+        self.damaged = true;
+    }
+}

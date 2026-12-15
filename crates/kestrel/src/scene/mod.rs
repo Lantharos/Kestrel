@@ -4,6 +4,7 @@ mod frame;
 mod look;
 mod outputs;
 mod planes;
+mod preview;
 mod scanout;
 
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ use wayland_server::backend::ObjectId;
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
 pub(crate) use look::{Look, Motion};
 pub(crate) use planes::Lifted;
+pub(crate) use preview::TilePreview;
 
 use crate::rect::{Area, Rect};
 use crate::render::{GlassPiece, Material, TextureId};
@@ -208,13 +210,13 @@ impl State {
             else {
                 continue;
             };
-            let look = Look {
+            let look = Look::window(
                 frame,
-                rounded: !window.fullscreen && !window.maximized,
-                shadow: !window.fullscreen && !window.maximized,
-                focused: window.activated,
-            };
+                window.fullscreen || window.maximized,
+                window.activated,
+            );
             let motion = self.window_motion(&window.surface, frame);
+            elements.extend(self.tile_preview_below(&window.surface));
             let start = elements.len();
             if let Some(bar) = &window.bar
                 && window.bar_height() > 0

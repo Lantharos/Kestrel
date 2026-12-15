@@ -9,7 +9,8 @@ const SHADOW: (f32, f32, f32) = (14.0, 4.0, 0.35);
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Look {
     pub(crate) frame: Rect,
-    pub(crate) rounded: bool,
+    pub(crate) radius: f32,
+    pub(crate) outline: bool,
     pub(crate) shadow: bool,
     pub(crate) focused: bool,
 }
@@ -45,11 +46,21 @@ impl Motion {
 }
 
 impl Look {
+    pub(crate) fn window(frame: Rect, plain: bool, focused: bool) -> Self {
+        Self {
+            frame,
+            radius: if plain { 0.0 } else { RADIUS },
+            outline: true,
+            shadow: !plain,
+            focused,
+        }
+    }
+
     pub(crate) fn shape(self, motion: Motion) -> Option<Shape> {
-        self.rounded.then(|| Shape {
+        (self.radius > 0.0).then(|| Shape {
             area: motion.apply(Area::of(self.frame)),
-            radius: RADIUS * motion.scale,
-            outline: OUTLINE,
+            radius: self.radius * motion.scale,
+            outline: if self.outline { OUTLINE } else { 0.0 },
             round: false,
         })
     }
@@ -58,11 +69,7 @@ impl Look {
         let (blur, offset, alpha) = if self.focused { FOCUSED_SHADOW } else { SHADOW };
         self.shadow.then(|| ShadowDraw {
             frame: motion.apply(Area::of(self.frame)),
-            radius: if self.rounded {
-                RADIUS * motion.scale
-            } else {
-                0.0
-            },
+            radius: self.radius * motion.scale,
             blur: blur * motion.scale,
             offset: offset * motion.scale,
             alpha: alpha * motion.opacity,

@@ -18,7 +18,7 @@ use crate::lock::Lock;
 use crate::output::{Layouts, Output};
 use crate::poller::Poller;
 use crate::render::{Renderer, TextureId};
-use crate::scene::{Scene, SoftwareCursor};
+use crate::scene::{Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
@@ -84,6 +84,8 @@ pub(crate) struct State {
     pub(crate) scheme: Scheme,
     pub(crate) refresh_follows_fullscreen: bool,
     pub(crate) input_sources: InputSources,
+    pub(crate) edge_tiling: bool,
+    pub(crate) tile_preview: TilePreview,
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
     serial: u32,
@@ -145,6 +147,8 @@ impl State {
             scheme: settings.scheme(),
             refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
             input_sources,
+            edge_tiling: settings.edge_tiling(),
+            tile_preview: TilePreview::default(),
             settings,
             xwayland: Xwayland::default(),
             captures: Captures::default(),
@@ -157,6 +161,7 @@ impl State {
         self.settings.drain();
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
+        self.edge_tiling = self.settings.edge_tiling();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;

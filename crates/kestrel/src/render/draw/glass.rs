@@ -211,7 +211,12 @@ impl Draw<'_> {
                         size,
                         texel(level_size, 0.5),
                         rect,
-                        glass.shade,
+                        [
+                            glass.shade[0],
+                            glass.shade[1],
+                            glass.shade[2],
+                            glass.opacity,
+                        ],
                         shape,
                     )));
                 }

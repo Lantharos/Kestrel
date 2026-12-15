@@ -6,7 +6,7 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::{Shell, Window};
+use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 const CASCADE: i32 = 32;
 
@@ -149,8 +149,8 @@ impl State {
             return;
         };
         let (x, y) = window.position;
-        let left = edges & crate::windows::grab::EDGE_LEFT != 0;
-        let top = edges & crate::windows::grab::EDGE_TOP != 0;
+        let left = edges & EDGE_LEFT != 0;
+        let top = edges & EDGE_TOP != 0;
         let position = (
             if left { anchor.x1 - size.0 } else { x },
             if top { anchor.y1 - size.1 } else { y },
@@ -178,11 +178,33 @@ impl State {
             return;
         };
         let mut states = Vec::new();
+        let tiled = window
+            .snapped
+            .filter(|_| !window.maximized && !window.fullscreen)
+            .map_or(0, |snapped| snapped.edges);
+        let tiled_states =
+            matches!(&window.shell, Shell::Xdg { toplevel, .. } if toplevel.version() >= 2);
         for (enabled, state) in [
             (window.maximized, ToplevelState::Maximized),
             (window.fullscreen, ToplevelState::Fullscreen),
             (window.resizing, ToplevelState::Resizing),
             (window.activated, ToplevelState::Activated),
+            (
+                tiled_states && tiled & EDGE_LEFT != 0,
+                ToplevelState::TiledLeft,
+            ),
+            (
+                tiled_states && tiled & EDGE_RIGHT != 0,
+                ToplevelState::TiledRight,
+            ),
+            (
+                tiled_states && tiled & EDGE_TOP != 0,
+                ToplevelState::TiledTop,
+            ),
+            (
+                tiled_states && tiled & EDGE_BOTTOM != 0,
+                ToplevelState::TiledBottom,
+            ),
         ] {
             if enabled {
                 states.extend_from_slice(&u32::from(state).to_ne_bytes());

@@ -122,7 +122,8 @@ pub(crate) struct GlassPiece {
 pub(crate) struct GlassDraw {
     pub(crate) material: Material,
     pub(crate) pieces: Vec<GlassPiece>,
-    pub(crate) shade: [f32; 4],
+    pub(crate) shade: [f32; 3],
+    pub(crate) opacity: f32,
 }
 
 pub(crate) struct Presentation {

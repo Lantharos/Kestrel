@@ -1,5 +1,4 @@
 mod decoration;
-mod edges;
 mod focus;
 mod grab;
 mod identity;
@@ -15,8 +14,7 @@ use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrL
 use wayland_server::backend::ObjectId;
 
 pub(crate) use decoration::Bar;
-pub(crate) use edges::Edge;
-pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Grab};
+pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Snapped};
 pub(crate) use identity::{Class, DesktopEntries, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
@@ -50,6 +48,7 @@ pub(crate) struct Window {
     pub(crate) resizing: bool,
     pub(crate) size: (i32, i32),
     pub(crate) restore: Option<Rect>,
+    pub(crate) snapped: Option<Snapped>,
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) minimized: bool,
@@ -82,6 +81,7 @@ impl Window {
             resizing: false,
             size: (0, 0),
             restore: None,
+            snapped: None,
             min_size: (0, 0),
             max_size: (0, 0),
             minimized: false,

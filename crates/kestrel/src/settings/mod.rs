@@ -22,6 +22,7 @@ const XKB_MODEL: &str = "/org/gnome/desktop/input-sources/xkb-model";
 const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
 const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
+const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -31,10 +32,10 @@ pub(crate) enum Scheme {
 }
 
 impl Scheme {
-    pub(crate) fn glass_shade(self) -> [f32; 4] {
+    pub(crate) fn glass_shade(self) -> [f32; 3] {
         match self {
-            Self::Light => [0.0, 0.7, 1.9, 0.0],
-            Self::Dark => [0.55, 0.0, 1.0, 0.0],
+            Self::Light => [0.0, 0.7, 1.9],
+            Self::Dark => [0.55, 0.0, 1.0],
         }
     }
 }
@@ -96,6 +97,13 @@ impl Settings {
             .ok()
             .and_then(|file| file.hash_table().ok()?.get::<String>(VARIABLE_REFRESH).ok())
             .is_some_and(|choice| choice == "fullscreen")
+    }
+
+    pub(crate) fn edge_tiling(&self) -> bool {
+        File::from_file(&self.database)
+            .ok()
+            .and_then(|file| file.hash_table().ok()?.get::<bool>(EDGE_TILING).ok())
+            .unwrap_or(true)
     }
 
     pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {

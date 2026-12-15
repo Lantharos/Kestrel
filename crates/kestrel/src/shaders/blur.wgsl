@@ -74,7 +74,8 @@ fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
     let lifted = mix(dimmed, vec3<f32>(color.a), lift * (1.0 - smoothstep(0.1, 0.9, luma)));
     let grey = vec3<f32>(dot(lifted, LUMA));
     let shaded = clamp(mix(grey, lifted, saturation), vec3<f32>(0.0), vec3<f32>(color.a));
-    return vec4<f32>(shaded, color.a) * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
+    let opacity = pass_.color.w;
+    return vec4<f32>(shaded, color.a) * opacity * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }
 
 @fragment
