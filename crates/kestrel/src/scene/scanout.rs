@@ -4,6 +4,7 @@ use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::Backend;
+use crate::capture::Source;
 use crate::output::Output;
 use crate::rect::Area;
 use crate::state::State;
@@ -34,6 +35,9 @@ impl State {
 
     pub(super) fn scan_out(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
         let output = &self.outputs[index];
+        if self.captures.watch(&Source::Output(output.key())) {
+            return Ok(false);
+        }
         let Some(surface) = self.alone_on(output).and_then(|id| self.surfaces.get(id)) else {
             return Ok(false);
         };

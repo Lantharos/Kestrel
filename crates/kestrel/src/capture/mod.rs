@@ -51,6 +51,12 @@ pub(crate) struct Captures {
 }
 
 impl Captures {
+    pub(crate) fn watch(&self, source: &Source) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| session.source == *source && !session.stopped)
+    }
+
     pub(crate) fn session_mut(
         &mut self,
         resource: &ExtImageCopyCaptureSessionV1,
