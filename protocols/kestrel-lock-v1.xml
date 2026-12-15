@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_lock_manager_v1" version="1">
+  <interface name="kestrel_lock_manager_v1" version="2">
     <description summary="animate a session lock away">
       A lock screen made with ext_session_lock_v1 can only cover the session
       until it unlocks, so it can't fade itself away to reveal it. Once it
@@ -47,5 +47,15 @@
         yet, is ignored.
       </description>
     </request>
+
+    <event name="abandoned" since="2">
+      <description summary="the session is locked without a lock screen">
+        The session is locked, but no lock screen holds the lock, such as
+        after the lock screen or the compositor stopped. The session stays
+        covered until a client takes the lock over with
+        ext_session_lock_manager_v1. Sent once the manager is bound while
+        the session is in this state, and each time it gets into it.
+      </description>
+    </event>
   </interface>
 </protocol>

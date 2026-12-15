@@ -1,7 +1,7 @@
 use std::process::{Child, Command};
 use std::sync::Arc;
 
-use wayland_server::{Display, ListeningSocket};
+use wayland_server::Display;
 
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
@@ -10,21 +10,19 @@ use crate::poller::{
     BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller, SESSION_INHIBITORS,
     SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
+use crate::recovery::Recovery;
 use crate::remote::Injected;
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::trust::{Permitted, Trust};
-use crate::wayland::{self, ClientState};
+use crate::wayland::{self, ClientState, Listener};
 use crate::xwayland::Xwayland;
 
 pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
-    let listener = ListeningSocket::bind_auto("wayland", 1..33)?;
-    let socket = listener
-        .socket_name()
-        .ok_or("the socket has no name")?
-        .to_owned();
+    let listener = Listener::open()?;
+    let socket = listener.name()?.to_owned();
     let settings = Settings::new()?;
     let input_sources = InputSources::new(settings.sources(), Ibus::start(&socket)?);
     let (xkb, group) = input_sources.initial();
@@ -35,7 +33,8 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     let permitted = Permitted::follow();
     wayland::create_globals(&handle, &permitted);
 
-    let poller = Poller::new()?;
+    let mut poller = Poller::new()?;
+    let recovery = Recovery::open(&socket, &mut poller)?;
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
@@ -46,7 +45,11 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         settings,
         input_sources,
         permitted,
+        recovery,
     )?;
+    if state.recovery.locked_before {
+        state.start_locked();
+    }
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
@@ -66,7 +69,9 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
     let mut children: Vec<Child> = Vec::new();
-    if let Some((program, arguments)) = command.split_first() {
+    if let Some((program, arguments)) = command.split_first()
+        && !state.recovery.restarted
+    {
         let mut child = Command::new(program);
         child
             .args(arguments)
@@ -106,6 +111,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         }
         handle_events(&mut state, backend.take_pending())?;
         state.announce_lock();
+        state.schedule_note();
         for key in keys {
             if backend.ready(key) && state.wants_frame(key) {
                 backend.request_frame(key)?;
@@ -152,6 +158,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                     } else if !state.unblock(token)
                         && !state.x11_transfer(token)
                         && !state.security_context_ready(token)
+                        && !state.note_due(token)
                     {
                         state.frame_finished(token);
                     }

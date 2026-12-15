@@ -3,13 +3,15 @@ use kestrel_protocols::activation::server::{
     kestrel_activation_v1::{self, KestrelActivationV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
 use crate::wayland::unconfined;
 
+const REOPEN: u32 = 3;
+
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelActivationV1, ()>(2, ());
+    display.create_global::<State, KestrelActivationV1, ()>(3, ());
 }
 
 impl GlobalDispatch<KestrelActivationV1, ()> for State {
@@ -22,6 +24,11 @@ impl GlobalDispatch<KestrelActivationV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let listener = data_init.init(resource, ());
+        if listener.version() >= REOPEN {
+            for app_id in std::mem::take(&mut state.recovery.lost) {
+                listener.reopen(app_id);
+            }
+        }
         state.activation.launches.listen(listener);
     }
 

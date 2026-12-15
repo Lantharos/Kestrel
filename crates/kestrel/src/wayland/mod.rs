@@ -8,6 +8,7 @@ mod lock;
 pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
+mod socket;
 pub(crate) mod text;
 pub(crate) mod toplevels;
 pub(crate) mod xwayland;
@@ -17,6 +18,7 @@ use wayland_server::{Client, DisplayHandle};
 
 pub(crate) use core::DmabufFeedback;
 pub(crate) use displays::DisplayManager;
+pub(crate) use socket::Listener;
 
 pub(crate) struct ClientState {
     pub(crate) inputs: u64,

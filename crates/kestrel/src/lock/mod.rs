@@ -1,10 +1,13 @@
 mod surface;
 
+use kestrel_protocols::lock::server::kestrel_lock_manager_v1::KestrelLockManagerV1;
 use wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
 use wayland_server::Resource;
 use wayland_server::backend::{ClientId, ObjectId};
 
 pub(crate) use surface::LockSurface;
+
+const ABANDONED: u32 = 2;
 
 use crate::backend::TouchEvent;
 use crate::state::State;
@@ -16,6 +19,7 @@ pub(crate) struct Lock {
     pub(crate) announced: bool,
     pub(crate) revealed: bool,
     pub(crate) surfaces: Vec<LockSurface>,
+    pub(crate) managers: Vec<KestrelLockManagerV1>,
 }
 
 impl Lock {
@@ -51,7 +55,9 @@ impl State {
             announced: false,
             revealed: false,
             surfaces: Vec::new(),
+            managers: std::mem::take(&mut self.lock.managers),
         };
+        self.recovery.note_locked(true);
         if taking_over {
             self.announce_lock();
         }
@@ -64,8 +70,18 @@ impl State {
         self.lock_changed();
     }
 
+    pub(crate) fn start_locked(&mut self) {
+        self.lock.locked = true;
+        self.input_sources.lock();
+        self.lock_changed();
+    }
+
     pub(crate) fn unlock_session(&mut self) {
-        self.lock = Lock::default();
+        self.lock = Lock {
+            managers: std::mem::take(&mut self.lock.managers),
+            ..Lock::default()
+        };
+        self.recovery.note_locked(false);
         self.input_sources.unlock();
         self.lock_changed();
     }
@@ -76,7 +92,24 @@ impl State {
             self.lock.revealed = false;
             self.lock.surfaces.clear();
             self.lock_changed();
+            for manager in &self.lock.managers {
+                manager.abandoned();
+            }
         }
+    }
+
+    pub(crate) fn watch_lock(&mut self, manager: KestrelLockManagerV1) {
+        if manager.version() < ABANDONED {
+            return;
+        }
+        if self.lock.locked && self.lock.owner.is_none() {
+            manager.abandoned();
+        }
+        self.lock.managers.push(manager);
+    }
+
+    pub(crate) fn unwatch_lock(&mut self, manager: &KestrelLockManagerV1) {
+        self.lock.managers.retain(|watching| watching != manager);
     }
 
     pub(crate) fn reveal_session(&mut self, client: &ClientId) {

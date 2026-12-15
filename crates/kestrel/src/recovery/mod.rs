@@ -1,0 +1,135 @@
+mod note;
+mod returning;
+
+use std::cell::Cell;
+use std::env;
+use std::ffi::OsStr;
+use std::fs::{self, DirBuilder, File};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use rustix::time::{
+    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+    timerfd_settime,
+};
+
+use crate::Error;
+use crate::poller::Poller;
+use crate::state::State;
+use note::Writer;
+use returning::Returning;
+
+const RESTARTED: &str = "KESTREL_RESTARTED";
+const LOCKED: &str = "locked";
+const NOTE_AFTER: Duration = Duration::from_millis(500);
+
+pub(crate) struct Recovery {
+    folder: PathBuf,
+    writer: Writer,
+    changed: Cell<bool>,
+    timer: OwnedFd,
+    token: u64,
+    armed: bool,
+    returning: Returning,
+    pub(crate) lost: Vec<String>,
+    pub(crate) locked_before: bool,
+    pub(crate) restarted: bool,
+}
+
+impl Recovery {
+    pub(crate) fn open(socket: &OsStr, poller: &mut Poller) -> Result<Self, Error> {
+        let folder =
+            PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?)
+                .join("kestrel")
+                .join(socket);
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)?;
+        let restarted = env::var_os(RESTARTED).is_some();
+        unsafe { env::remove_var(RESTARTED) };
+        let locked = folder.join(LOCKED);
+        let (returning, lost, locked_before) = if restarted {
+            let (returning, lost) = Returning::after_crash(note::read(&folder));
+            (returning, lost, locked.exists())
+        } else {
+            let _ = fs::remove_file(&locked);
+            (Returning::none(), Vec::new(), false)
+        };
+        let timer = timerfd_create(
+            TimerfdClockId::Monotonic,
+            TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
+        )?;
+        let token = poller.reserve();
+        poller.watch(&timer, token)?;
+        Ok(Self {
+            writer: Writer::start(folder.clone()),
+            folder,
+            changed: Cell::new(false),
+            timer,
+            token,
+            armed: false,
+            returning,
+            lost,
+            locked_before,
+            restarted,
+        })
+    }
+
+    pub(crate) fn windows_changed(&self) {
+        self.changed.set(true);
+    }
+
+    pub(crate) fn note_locked(&self, locked: bool) {
+        let marker = self.folder.join(LOCKED);
+        let noted = if locked {
+            File::create(marker).map(drop)
+        } else {
+            fs::remove_file(marker)
+        };
+        if let Err(error) = noted {
+            eprintln!("kestrel: whether the session is locked couldn't be noted: {error}");
+        }
+    }
+
+    fn arm(&mut self, after: Duration) {
+        let spec = Itimerspec {
+            it_interval: Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: Timespec::try_from(after.max(Duration::from_millis(1)))
+                .expect("note waits fit a timespec"),
+        };
+        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
+            .expect("the note timer can always be armed");
+        self.armed = true;
+    }
+}
+
+impl State {
+    pub(crate) fn schedule_note(&mut self) {
+        if self.recovery.changed.get() && !self.recovery.armed {
+            self.recovery.arm(NOTE_AFTER);
+        }
+    }
+
+    pub(crate) fn note_due(&mut self, token: u64) -> bool {
+        if token != self.recovery.token {
+            return false;
+        }
+        let mut expirations = [0; 8];
+        let _ = rustix::io::read(&self.recovery.timer, &mut expirations);
+        self.recovery.armed = false;
+        if let Some(left) = self.recovery.returning.awaiting_for() {
+            self.recovery.arm(left);
+            return true;
+        }
+        self.recovery.changed.set(false);
+        let page = serde_json::to_string(&self.open_windows()).expect("windows always serialize");
+        self.recovery.writer.write(page);
+        true
+    }
+}

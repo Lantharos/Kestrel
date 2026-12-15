@@ -11,7 +11,7 @@ const EDGE_REACH: i32 = 4;
 pub(crate) struct Snapped {
     pub(crate) tile: Rect,
     pub(crate) edges: u32,
-    restore: (i32, i32),
+    pub(crate) restore: (i32, i32),
 }
 
 fn zone_at((x, y): (i32, i32), output: Rect, usable: Rect) -> Option<Rect> {

@@ -17,6 +17,7 @@ use crate::backend::{DisplayRequest, OutputInfo};
 use crate::lock::Lock;
 use crate::output::{Layouts, Orientation, Output};
 use crate::poller::Poller;
+use crate::recovery::Recovery;
 use crate::render::{Renderer, TextureId};
 use crate::scene::{Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat};
@@ -95,6 +96,7 @@ pub(crate) struct State {
     pub(crate) remote: crate::remote::Remote,
     pub(crate) permitted: Permitted,
     pub(crate) security_contexts: SecurityContexts,
+    pub(crate) recovery: Recovery,
     serial: u32,
     started: Instant,
 }
@@ -107,6 +109,7 @@ impl State {
         settings: Settings,
         input_sources: InputSources,
         permitted: Permitted,
+        recovery: Recovery,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
@@ -165,6 +168,7 @@ impl State {
             remote: crate::remote::Remote::default(),
             permitted,
             security_contexts: SecurityContexts::default(),
+            recovery,
             serial: 0,
             started: Instant::now(),
         })

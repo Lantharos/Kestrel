@@ -7,6 +7,7 @@ mod lock;
 mod motion;
 mod output;
 mod poller;
+mod recovery;
 mod rect;
 mod remote;
 mod render;

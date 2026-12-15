@@ -28,6 +28,7 @@ impl State {
                 );
                 return;
             }
+            self.place_returning(id);
             self.configure_window(id);
             return;
         }
@@ -101,6 +102,8 @@ impl State {
             self.open_behind_focus(id);
         }
         self.damaged = true;
+        self.recovery.windows_changed();
+        self.window_returned(id);
     }
 
     pub(crate) fn unmap_window(&mut self, id: &ObjectId) {
@@ -124,6 +127,7 @@ impl State {
             self.leave_ghost(id, depth);
         }
         self.unlist_window(id);
+        self.recovery.windows_changed();
         let children: Vec<ObjectId> = self
             .windows
             .popups
@@ -298,6 +302,7 @@ impl State {
                 window.position = (restore.x0, restore.y0);
             }
             self.damaged = true;
+            self.recovery.windows_changed();
         }
         if self
             .windows

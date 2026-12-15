@@ -178,6 +178,7 @@ impl State {
         let Some(grab) = self.windows.grab.take() else {
             return false;
         };
+        self.recovery.windows_changed();
         match grab {
             Grab::Move {
                 window,

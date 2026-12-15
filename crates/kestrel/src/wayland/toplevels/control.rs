@@ -76,6 +76,7 @@ impl State {
     }
 
     pub(crate) fn window_state_changed(&self, surface: &ObjectId) {
+        self.recovery.windows_changed();
         if let Some(window) = self.windows.window(surface) {
             window.listing.controls.send(self.control_state(surface));
         }

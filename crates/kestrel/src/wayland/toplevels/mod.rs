@@ -140,6 +140,7 @@ impl State {
         for handle in &window.listing.handles {
             window.listing.describe(handle);
         }
+        self.recovery.windows_changed();
         if window.mapped {
             let app_id = window.listing.app_id.clone();
             self.launch_shown(&app_id);

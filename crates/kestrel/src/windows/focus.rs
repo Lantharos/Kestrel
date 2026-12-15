@@ -8,7 +8,7 @@ use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
 const ICON_FALLBACK: i32 = 48;
 
 impl Windows {
-    fn restack(&mut self) {
+    pub(crate) fn restack(&mut self) {
         self.stack.sort_by_key(|window| window.always_on_top);
     }
 }
