@@ -170,6 +170,9 @@ impl State {
         if let Some(input) = pending.input {
             surface.input = input;
         }
+        if let Some(opaque) = pending.opaque {
+            surface.opaque = opaque;
+        }
         if let Some(blur) = pending.blur {
             surface.blur = blur;
         }

@@ -5,6 +5,7 @@ mod look;
 mod outputs;
 mod planes;
 mod scanout;
+mod seen;
 mod tile_preview;
 mod window_preview;
 

@@ -28,6 +28,17 @@ impl Region {
             .collect();
     }
 
+    pub(crate) fn covers(&self, rect: Rect) -> bool {
+        self.rects
+            .iter()
+            .fold(vec![rect], |left, cut| {
+                left.into_iter()
+                    .flat_map(|piece| piece.subtract(*cut))
+                    .collect()
+            })
+            .is_empty()
+    }
+
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
         self.rects.iter().any(|rect| rect.contains(x, y))
     }
