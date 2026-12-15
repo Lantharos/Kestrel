@@ -8,6 +8,7 @@ mod motion;
 mod output;
 mod poller;
 mod rect;
+mod remote;
 mod render;
 mod scene;
 mod seat;

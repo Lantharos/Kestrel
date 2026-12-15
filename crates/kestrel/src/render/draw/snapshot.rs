@@ -2,10 +2,10 @@ use ash::vk;
 
 use crate::rect::Rect;
 use crate::render::DrawItem;
-use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
+use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, SHARED, access, attachment};
 use crate::render::texture::{Layout, Source, TextureId};
 
-const FRESH: super::Access = access(
+const FRESH: Access = access(
     vk::ImageLayout::UNDEFINED,
     vk::PipelineStageFlags2::NONE,
     vk::AccessFlags2::NONE,
@@ -14,6 +14,34 @@ const FRESH: super::Access = access(
 
 impl Draw<'_> {
     pub(crate) fn snapshot(&mut self, items: &[DrawItem], into: TextureId) {
+        let target = self.renderer.textures.get(into);
+        let (image, view, size) = (target.image, target.view, target.size);
+        self.draw_items(items, image, view, size, &ATTACHMENT, &SAMPLED);
+        let snapshot = self.renderer.textures.get_mut(into);
+        snapshot.layout = Layout::Sampled;
+        snapshot.last_used = self.renderer.serial;
+    }
+
+    pub(crate) fn snapshot_into(
+        &mut self,
+        items: &[DrawItem],
+        image: vk::Image,
+        view: vk::ImageView,
+        size: (u32, u32),
+    ) {
+        let drawn = attachment(self.renderer.gpu.family);
+        self.draw_items(items, image, view, size, &drawn, &SHARED);
+    }
+
+    fn draw_items(
+        &mut self,
+        items: &[DrawItem],
+        image: vk::Image,
+        view: vk::ImageView,
+        size: (u32, u32),
+        drawn: &Access,
+        after: &Access,
+    ) {
         let mut imported: Vec<TextureId> = items
             .iter()
             .map(|item| item.texture)
@@ -24,8 +52,6 @@ impl Draw<'_> {
         for &id in &imported {
             self.acquire(id);
         }
-        let target = self.renderer.textures.get(into);
-        let (image, view, size) = (target.image, target.view, target.size);
         self.barrier(image, &FRESH, &ATTACHMENT);
         self.begin(
             view,
@@ -46,7 +72,7 @@ impl Draw<'_> {
             );
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
-        self.barrier(image, &ATTACHMENT, &SAMPLED);
+        self.barrier(image, drawn, after);
         for &id in &imported {
             self.release(id);
         }
@@ -54,8 +80,5 @@ impl Draw<'_> {
         for item in items {
             self.renderer.textures.get_mut(item.texture).last_used = serial;
         }
-        let snapshot = self.renderer.textures.get_mut(into);
-        snapshot.layout = Layout::Sampled;
-        snapshot.last_used = serial;
     }
 }

@@ -88,6 +88,7 @@ pub(crate) struct State {
     pub(crate) tile_preview: TilePreview,
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
+    pub(crate) remote: crate::remote::Remote,
     serial: u32,
     started: Instant,
 }
@@ -152,6 +153,7 @@ impl State {
             settings,
             xwayland: Xwayland::default(),
             captures: Captures::default(),
+            remote: crate::remote::Remote::default(),
             serial: 0,
             started: Instant::now(),
         })

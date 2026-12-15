@@ -12,6 +12,7 @@ use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
 use crate::render::pipeline::SurfaceDraw;
+use crate::render::readback::Target;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
 
@@ -48,7 +49,7 @@ pub(crate) struct TargetDraw {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
     pub(crate) fresh: bool,
-    pub(crate) readbacks: Vec<(vk::Buffer, u32)>,
+    pub(crate) readbacks: Vec<Target>,
 }
 
 impl TargetDraw {
@@ -67,14 +68,14 @@ impl TargetDraw {
     }
 }
 
-const SHARED: Access = access(
+pub(super) const SHARED: Access = access(
     vk::ImageLayout::GENERAL,
     vk::PipelineStageFlags2::NONE,
     vk::AccessFlags2::NONE,
     vk::QUEUE_FAMILY_FOREIGN_EXT,
 );
 
-fn attachment(family: u32) -> Access {
+pub(super) fn attachment(family: u32) -> Access {
     access(
         ATTACHMENT.layout,
         ATTACHMENT.stage,

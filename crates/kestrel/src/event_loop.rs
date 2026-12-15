@@ -9,6 +9,7 @@ use crate::gpu::is_device_lost;
 use crate::poller::{
     BACKEND, DISPLAY, IDLE, LAUNCHES, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
+use crate::remote::Injected;
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
@@ -120,13 +121,17 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 }
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
+                    let released = state.take_remote_releases();
+                    deliver_remote(&mut state, &mut backend, released)?;
                 }
                 SETTINGS => state.settings_changed(),
                 IDLE => state.idle_timer_fired(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
                 token => {
-                    if !state.unblock(token) && !state.x11_transfer(token) {
+                    if let Some(injected) = state.remote_ready(token) {
+                        deliver_remote(&mut state, &mut backend, injected)?;
+                    } else if !state.unblock(token) && !state.x11_transfer(token) {
                         state.frame_finished(token);
                     }
                 }
@@ -136,6 +141,21 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     for mut child in children {
         let _ = child.kill();
         let _ = child.wait();
+    }
+    Ok(())
+}
+
+fn deliver_remote(
+    state: &mut State,
+    backend: &mut Backend,
+    injected: Vec<Injected>,
+) -> Result<(), Error> {
+    for input in injected {
+        let events = match input {
+            Injected::Event(event) => vec![*event],
+            Injected::Key { time, key, pressed } => backend.remote_key(time, key, pressed),
+        };
+        handle_events(state, events)?;
     }
     Ok(())
 }
@@ -198,6 +218,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             }
             Event::PointerRelative { time, motion } => state.pointer_relative(time, motion),
             Event::PointerAbsolute { time, x, y } => state.pointer_absolute(time, (x, y)),
+            Event::PointerAt { time, x, y } => state.pointer_at(time, (x, y)),
             Event::PointerButton {
                 time,
                 button,
@@ -216,6 +237,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             }
             Event::PointerFrame => state.pointer_frame(),
             Event::Touch(event) => state.touch(event),
+            Event::TouchAt(event) => state.touch_at(event),
             Event::Touchscreen(available) => state.touchscreen_changed(available),
             Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
@@ -237,10 +259,11 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
 
 fn touch_mode(event: &Event) -> Option<bool> {
     match event {
-        Event::Touch(_) => Some(true),
+        Event::Touch(_) | Event::TouchAt(_) => Some(true),
         Event::PointerMotion { .. }
         | Event::PointerRelative { .. }
         | Event::PointerAbsolute { .. }
+        | Event::PointerAt { .. }
         | Event::PointerButton { .. }
         | Event::Axis { .. }
         | Event::Gesture(_) => Some(false),
@@ -254,10 +277,12 @@ fn is_input(event: &Event) -> bool {
         Event::PointerMotion { .. }
             | Event::PointerRelative { .. }
             | Event::PointerAbsolute { .. }
+            | Event::PointerAt { .. }
             | Event::PointerButton { .. }
             | Event::Axis { .. }
             | Event::Key { .. }
             | Event::Touch(_)
+            | Event::TouchAt(_)
             | Event::Gesture(_)
     )
 }

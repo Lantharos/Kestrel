@@ -83,6 +83,7 @@ impl State {
         self.announce_lock_keys();
         self.text.borrowed_keymap = None;
         self.grab_keymap();
+        self.remote_keymap_changed();
     }
 
     pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {

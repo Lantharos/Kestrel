@@ -6,7 +6,7 @@ use ash::vk::TaggedStructure;
 use crate::Error;
 use crate::gpu::Gpu;
 use crate::render::texture::{
-    ClientFormat, Layout, Source, Texture, TextureId, Textures, create_view,
+    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures, create_view,
 };
 
 pub(crate) struct DmabufPlane {
@@ -28,7 +28,7 @@ impl Textures {
         gpu: &Gpu,
         params: &DmabufParams,
     ) -> Result<TextureId, Error> {
-        Ok(self.insert(import(gpu, params)?))
+        Ok(self.insert(import(gpu, params, vk::ImageUsageFlags::SAMPLED)?))
     }
 
     pub(crate) fn restore_dmabuf(
@@ -37,12 +37,16 @@ impl Textures {
         id: TextureId,
         params: &DmabufParams,
     ) -> Result<(), Error> {
-        self.place(id, import(gpu, params)?);
+        self.place(id, import(gpu, params, vk::ImageUsageFlags::SAMPLED)?);
         Ok(())
     }
 }
 
-fn import(gpu: &Gpu, params: &DmabufParams) -> Result<Texture, Error> {
+pub(crate) fn import_capture_target(gpu: &Gpu, params: &DmabufParams) -> Result<Texture, Error> {
+    import(gpu, params, CAPTURE_USAGE)
+}
+
+fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Result<Texture, Error> {
     let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
     if !shares_one_buffer(&params.planes)? {
         return Err("dmabuf planes from separate buffers are not supported".into());
@@ -76,7 +80,7 @@ fn import(gpu: &Gpu, params: &DmabufParams) -> Result<Texture, Error> {
                 .array_layers(1)
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-                .usage(vk::ImageUsageFlags::SAMPLED)
+                .usage(usage)
                 .sharing_mode(vk::SharingMode::EXCLUSIVE)
                 .initial_layout(vk::ImageLayout::UNDEFINED)
                 .push(&mut external)

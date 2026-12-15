@@ -22,6 +22,8 @@ impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
         if self.damaged {
             self.update_scene()?;
+            self.track_pointers();
+            self.update_remote_devices();
         }
         self.forget_scanouts(backend);
         let mut ready = Vec::new();
@@ -83,7 +85,7 @@ impl State {
             output.damage.clear();
             output.wallpaper_changed = false;
         }
-        self.capture_windows()?;
+        self.capture_drawn()?;
         let (fence, presentations) = self.renderer.submit()?;
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {

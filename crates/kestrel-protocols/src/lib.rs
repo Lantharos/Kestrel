@@ -288,3 +288,35 @@ pub mod window_preview {
         wayland_scanner::generate_server_code!("../../protocols/kestrel-window-preview-v1.xml");
     }
 }
+
+pub mod remote_input {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+        use wayland_protocols::ext::image_capture_source::v1::client::*;
+
+        pub mod __interfaces {
+            use wayland_protocols::ext::image_capture_source::v1::client::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-remote-input-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-remote-input-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        use wayland_protocols::ext::image_capture_source::v1::server::*;
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+
+        pub mod __interfaces {
+            use wayland_protocols::ext::image_capture_source::v1::server::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-remote-input-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-remote-input-v1.xml");
+    }
+}

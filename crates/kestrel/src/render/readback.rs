@@ -5,7 +5,7 @@ use ash::vk;
 use crate::Error;
 use crate::gpu::{Gpu, HostBuffer};
 use crate::render::draw::{Draw, SAMPLED};
-use crate::render::texture::TextureId;
+use crate::render::texture::{DmabufParams, Texture, TextureId, import_capture_target};
 use crate::render::{DrawItem, Renderer};
 
 pub(crate) struct Readback {
@@ -13,75 +13,112 @@ pub(crate) struct Readback {
     pub(crate) row_length: u32,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Target {
+    Memory(vk::Buffer, u32),
+    Image(vk::Image),
+}
+
 #[derive(Default)]
 pub(crate) struct Readbacks {
-    buffers: HashMap<u32, Kept>,
+    kept: HashMap<u32, Kept>,
     retired: Vec<Kept>,
     next: u32,
 }
 
 struct Kept {
-    buffer: HostBuffer,
+    into: Into,
     last_used: u64,
     canvas: Option<(TextureId, (u32, u32))>,
+}
+
+enum Into {
+    Memory(HostBuffer),
+    Image(Texture),
+}
+
+impl Kept {
+    fn destroy(&mut self, gpu: &Gpu) {
+        match &mut self.into {
+            Into::Memory(buffer) => buffer.destroy(gpu),
+            Into::Image(texture) => texture.destroy(gpu),
+        }
+    }
+
+    fn target(&self, row_length: u32) -> Target {
+        match &self.into {
+            Into::Memory(buffer) => Target::Memory(buffer.buffer, row_length),
+            Into::Image(texture) => Target::Image(texture.image),
+        }
+    }
 }
 
 impl Readbacks {
     pub(super) fn destroy(&mut self, gpu: &Gpu) {
         for mut kept in self
-            .buffers
+            .kept
             .drain()
             .map(|(_, kept)| kept)
             .chain(self.retired.drain(..))
         {
-            kept.buffer.destroy(gpu);
+            kept.destroy(gpu);
         }
     }
 
-    pub(super) fn targets(
-        &mut self,
-        readbacks: &[Readback],
-        serial: u64,
-    ) -> Vec<(vk::Buffer, u32)> {
+    pub(super) fn targets(&mut self, readbacks: &[Readback], serial: u64) -> Vec<Target> {
         readbacks
             .iter()
             .filter_map(|readback| {
-                let kept = self.buffers.get_mut(&readback.id)?;
+                let kept = self.kept.get_mut(&readback.id)?;
                 kept.last_used = serial;
-                Some((kept.buffer.buffer, readback.row_length))
+                Some(kept.target(readback.row_length))
             })
             .collect()
+    }
+
+    fn insert(&mut self, into: Into) -> u32 {
+        self.next += 1;
+        self.kept.insert(
+            self.next,
+            Kept {
+                into,
+                last_used: 0,
+                canvas: None,
+            },
+        );
+        self.next
     }
 }
 
 impl Renderer {
     pub(crate) fn create_readback(&mut self, len: u64) -> Result<u32, Error> {
         let buffer = HostBuffer::new(&self.gpu, len, vk::BufferUsageFlags::TRANSFER_DST)?;
-        let readbacks = &mut self.readbacks;
-        readbacks.next += 1;
-        readbacks.buffers.insert(
-            readbacks.next,
-            Kept {
-                buffer,
-                last_used: 0,
-                canvas: None,
-            },
-        );
-        Ok(readbacks.next)
+        Ok(self.readbacks.insert(Into::Memory(buffer)))
+    }
+
+    pub(crate) fn import_readback(&mut self, params: &DmabufParams) -> Result<u32, Error> {
+        let texture = import_capture_target(&self.gpu, params)?;
+        Ok(self.readbacks.insert(Into::Image(texture)))
+    }
+
+    pub(crate) fn capture_modifiers(&self) -> &[u64] {
+        &self.capture_modifiers
     }
 
     pub(crate) fn has_readback(&self, id: u32) -> bool {
-        self.readbacks.buffers.contains_key(&id)
+        self.readbacks.kept.contains_key(&id)
     }
 
     pub(crate) fn read(&mut self, id: u32, len: u64) -> Option<&[u8]> {
-        let kept = self.readbacks.buffers.get_mut(&id)?;
-        let len = len.min(kept.buffer.capacity());
-        Some(kept.buffer.slice_mut(0, len))
+        let Into::Memory(buffer) = &mut self.readbacks.kept.get_mut(&id)?.into else {
+            return None;
+        };
+        let len = len.min(buffer.capacity());
+        Some(buffer.slice_mut(0, len))
     }
 
     pub(crate) fn drop_readback(&mut self, id: u32) {
-        if let Some(mut kept) = self.readbacks.buffers.remove(&id) {
+        if let Some(mut kept) = self.readbacks.kept.remove(&id) {
             if let Some((canvas, _)) = kept.canvas.take() {
                 self.textures.remove(canvas);
             }
@@ -95,7 +132,7 @@ impl Renderer {
             if kept.last_used > completed {
                 return true;
             }
-            kept.buffer.destroy(gpu);
+            kept.destroy(gpu);
             false
         });
     }
@@ -106,11 +143,18 @@ impl Renderer {
         size: (u32, u32),
         readback: &Readback,
     ) -> Result<(), Error> {
-        let texture = self.canvas(readback.id, size)?;
         self.flush_copies();
         let targets = self
             .readbacks
             .targets(std::slice::from_ref(readback), self.serial);
+        if let Some(Into::Image(texture)) =
+            self.readbacks.kept.get(&readback.id).map(|kept| &kept.into)
+        {
+            let (image, view) = (texture.image, texture.view);
+            Draw::new(self, size, None).snapshot_into(items, image, view, size);
+            return Ok(());
+        }
+        let texture = self.canvas(readback.id, size)?;
         let mut draw = Draw::new(self, size, None);
         draw.snapshot(items, texture);
         let image = draw.image_of(texture);
@@ -122,7 +166,7 @@ impl Renderer {
     fn canvas(&mut self, id: u32, size: (u32, u32)) -> Result<TextureId, Error> {
         let kept = self
             .readbacks
-            .buffers
+            .kept
             .get_mut(&id)
             .expect("captures read back into kept buffers");
         if let Some((canvas, known)) = kept.canvas
@@ -134,7 +178,7 @@ impl Renderer {
             self.textures.remove(canvas);
         }
         let canvas = self.textures.create_snapshot(&self.gpu, size)?;
-        if let Some(kept) = self.readbacks.buffers.get_mut(&id) {
+        if let Some(kept) = self.readbacks.kept.get_mut(&id) {
             kept.canvas = Some((canvas, size));
         }
         Ok(canvas)

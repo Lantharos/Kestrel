@@ -160,6 +160,7 @@ pub(crate) struct Renderer {
     new_targets: Vec<NewTarget>,
     retired: Vec<u32>,
     readbacks: readback::Readbacks,
+    capture_modifiers: Vec<u64>,
 }
 
 impl Renderer {
@@ -169,6 +170,7 @@ impl Renderer {
         let frames = new_frames(&gpu)?;
         Ok(Self {
             importable: texture::importable_modifiers(&gpu),
+            capture_modifiers: texture::capture_modifiers(&gpu),
             gpu,
             pipelines,
             textures: Textures::default(),
@@ -356,6 +358,7 @@ impl Renderer {
         self.frames = frames;
         self.staging = (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect();
         self.importable = texture::importable_modifiers(&self.gpu);
+        self.capture_modifiers = texture::capture_modifiers(&self.gpu);
         self.current = 0;
         self.begun = false;
         self.copies.clear();

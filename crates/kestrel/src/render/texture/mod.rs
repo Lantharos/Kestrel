@@ -6,8 +6,11 @@ use std::collections::HashSet;
 
 use ash::vk;
 
-pub(crate) use dmabuf::{DmabufParams, DmabufPlane};
-pub(crate) use format::{ClientFormat, ImportableModifier, importable_modifiers};
+pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import_capture_target};
+use format::CAPTURE_USAGE;
+pub(crate) use format::{
+    ClientFormat, ImportableModifier, capture_modifiers, importable_modifiers,
+};
 pub(crate) use shm::{PendingCopy, ShmUpload};
 
 use crate::gpu::{Gpu, color_range};
@@ -47,7 +50,7 @@ pub(crate) struct Texture {
 }
 
 impl Texture {
-    fn destroy(&self, gpu: &Gpu) {
+    pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
             gpu.device.destroy_image_view(self.view, None);
             gpu.device.destroy_image(self.image, None);

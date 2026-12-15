@@ -77,6 +77,11 @@ pub(crate) enum Event {
         x: f64,
         y: f64,
     },
+    PointerAt {
+        time: u32,
+        x: f64,
+        y: f64,
+    },
     PointerButton {
         time: u32,
         button: u32,
@@ -102,6 +107,7 @@ pub(crate) enum Event {
     },
     PointerFrame,
     Touch(TouchEvent),
+    TouchAt(TouchEvent),
     Touchscreen(bool),
     Gesture(GestureEvent),
     Keymap {

@@ -18,6 +18,7 @@ input.workspace = true
 libc.workspace = true
 libseat.workspace = true
 luft-identity.workspace = true
+reis.workspace = true
 rustix.workspace = true
 udev.workspace = true
 wayland-backend.workspace = true

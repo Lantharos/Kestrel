@@ -58,12 +58,29 @@ impl State {
     }
 
     pub(crate) fn touch(&mut self, event: TouchEvent) {
+        let placed = match event {
+            TouchEvent::Down { time, slot, x, y } => {
+                let Some((x, y)) = self.touch_position((x, y)) else {
+                    return;
+                };
+                TouchEvent::Down { time, slot, x, y }
+            }
+            TouchEvent::Motion { time, slot, x, y } => {
+                let Some((x, y)) = self.touch_position((x, y)) else {
+                    return;
+                };
+                TouchEvent::Motion { time, slot, x, y }
+            }
+            event => event,
+        };
+        self.touch_at(placed);
+    }
+
+    pub(crate) fn touch_at(&mut self, event: TouchEvent) {
         match event {
             TouchEvent::Down { time, slot, x, y } => self.touch_down(time, slot, (x, y)),
             TouchEvent::Motion { time, slot, x, y } => {
-                let Some(position) = self.touch_position((x, y)) else {
-                    return;
-                };
+                let position = (x, y);
                 let Some(point) = self
                     .seat
                     .touch
@@ -114,10 +131,7 @@ impl State {
         }
     }
 
-    fn touch_down(&mut self, time: u32, slot: i32, normalized: (f64, f64)) {
-        let Some(position) = self.touch_position(normalized) else {
-            return;
-        };
+    fn touch_down(&mut self, time: u32, slot: i32, position: (f64, f64)) {
         let Some(surface) = self.scene.hit(&self.surfaces, position) else {
             return;
         };

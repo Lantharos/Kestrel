@@ -233,6 +233,7 @@ impl State {
             self.damaged = true;
         }
         self.seat.cursor = cursor;
+        self.cursor_image_changed();
     }
 
     pub(crate) fn cursor_committed(&mut self, id: &ObjectId) {

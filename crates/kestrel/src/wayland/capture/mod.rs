@@ -1,6 +1,8 @@
+mod remote;
 mod session;
 mod source;
 
+use kestrel_protocols::remote_input::server::kestrel_remote_input_manager_v1::KestrelRemoteInputManagerV1;
 use wayland_protocols::ext::image_capture_source::v1::server::{
     ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
     ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
@@ -15,6 +17,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtImageCopyCaptureManagerV1, ()>(1, ());
     display.create_global::<State, ExtOutputImageCaptureSourceManagerV1, ()>(1, ());
     display.create_global::<State, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelRemoteInputManagerV1, ()>(1, ());
 }
 
 fn may_capture(client: &Client) -> bool {

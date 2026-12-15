@@ -9,7 +9,7 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
 };
 
-use crate::capture::{Frame, Phase, Source};
+use crate::capture::{Frame, Kind, Phase, Source};
 use crate::state::State;
 use crate::wayland::capture::may_capture;
 
@@ -49,15 +49,21 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
                 let session = data_init.init(session, ());
                 let paints_cursor = matches!(options, WEnum::Value(options) if options.contains(Options::PaintCursors));
                 match source.data::<Option<Source>>().cloned().flatten() {
-                    Some(source) => state.start_capture(session, source, paints_cursor),
+                    Some(source) => {
+                        state.start_capture(session, source, Kind::Picture, paints_cursor)
+                    }
                     None => session.stopped(),
                 }
             }
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession {
                 session,
+                source,
                 ..
             } => {
-                data_init.init(session, ());
+                let session = data_init.init(session, ());
+                if let Some(source) = source.data::<Option<Source>>().cloned().flatten() {
+                    state.start_pointer(session, source);
+                }
             }
             _ => {}
         }
@@ -94,6 +100,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
             buffer: None,
             phase: Phase::Attaching,
             damage: Vec::new(),
+            readback: None,
         });
     }
 
@@ -164,9 +171,9 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
 
 impl Dispatch<ExtImageCopyCaptureCursorSessionV1, ()> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &ExtImageCopyCaptureCursorSessionV1,
+        resource: &ExtImageCopyCaptureCursorSessionV1,
         request: ext_image_copy_capture_cursor_session_v1::Request,
         _: &(),
         _: &DisplayHandle,
@@ -175,7 +182,17 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, ()> for State {
         if let ext_image_copy_capture_cursor_session_v1::Request::GetCaptureSession { session } =
             request
         {
-            data_init.init(session, ()).stopped();
+            let session = data_init.init(session, ());
+            state.pointer_image(resource, session);
         }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: ClientId,
+        resource: &ExtImageCopyCaptureCursorSessionV1,
+        _: &(),
+    ) {
+        state.end_pointer(resource);
     }
 }

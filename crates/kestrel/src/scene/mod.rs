@@ -302,7 +302,7 @@ impl State {
         (!rects.is_empty()).then(|| (self.glass_material(surface.glass.as_ref()), rects))
     }
 
-    fn push_tree(
+    pub(crate) fn push_tree(
         &self,
         id: &ObjectId,
         origin: (i32, i32),

@@ -6,6 +6,14 @@ use crate::gpu::Gpu;
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 pub(crate) const SHM_ARGB8888: u32 = 0;
 pub(crate) const SHM_XRGB8888: u32 = 1;
+pub(crate) const CAPTURE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
+);
+const CAPTURE_FEATURES: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw(
+    vk::FormatFeatureFlags::COLOR_ATTACHMENT.as_raw()
+        | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND.as_raw()
+        | vk::FormatFeatureFlags::TRANSFER_DST.as_raw(),
+);
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClientFormat {
@@ -75,19 +83,40 @@ pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
     CLIENT_FORMATS
         .iter()
         .flat_map(|format| {
-            sampleable_modifiers(gpu, format.vk)
-                .into_iter()
-                .filter(|&(modifier, _)| importable(gpu, format.vk, modifier))
-                .map(|(modifier, planes)| ImportableModifier {
-                    fourcc: format.fourcc,
-                    modifier,
-                    planes,
-                })
+            modifiers_with(
+                gpu,
+                format.vk,
+                vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
+            )
+            .into_iter()
+            .filter(|&(modifier, _)| {
+                importable(gpu, format.vk, modifier, vk::ImageUsageFlags::SAMPLED)
+            })
+            .map(|(modifier, planes)| ImportableModifier {
+                fourcc: format.fourcc,
+                modifier,
+                planes,
+            })
         })
         .collect()
 }
 
-fn sampleable_modifiers(gpu: &Gpu, format: vk::Format) -> Vec<(u64, u32)> {
+pub(crate) fn capture_modifiers(gpu: &Gpu) -> Vec<u64> {
+    let format = vk::Format::B8G8R8A8_UNORM;
+    modifiers_with(gpu, format, CAPTURE_FEATURES)
+        .into_iter()
+        .filter(|&(modifier, planes)| {
+            planes == 1 && importable(gpu, format, modifier, CAPTURE_USAGE)
+        })
+        .map(|(modifier, _)| modifier)
+        .collect()
+}
+
+fn modifiers_with(
+    gpu: &Gpu,
+    format: vk::Format,
+    features: vk::FormatFeatureFlags,
+) -> Vec<(u64, u32)> {
     let mut list = vk::DrmFormatModifierPropertiesListEXT::default();
     unsafe {
         gpu.instance.get_physical_device_format_properties2(
@@ -115,7 +144,7 @@ fn sampleable_modifiers(gpu: &Gpu, format: vk::Format) -> Vec<(u64, u32)> {
             properties.drm_format_modifier != DRM_FORMAT_MOD_INVALID
                 && properties
                     .drm_format_modifier_tiling_features
-                    .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR)
+                    .contains(features)
         })
         .map(|properties| {
             (
@@ -126,7 +155,7 @@ fn sampleable_modifiers(gpu: &Gpu, format: vk::Format) -> Vec<(u64, u32)> {
         .collect()
 }
 
-fn importable(gpu: &Gpu, format: vk::Format, modifier: u64) -> bool {
+fn importable(gpu: &Gpu, format: vk::Format, modifier: u64, usage: vk::ImageUsageFlags) -> bool {
     let mut external_info = vk::PhysicalDeviceExternalImageFormatInfo::default()
         .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
     let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
@@ -136,7 +165,7 @@ fn importable(gpu: &Gpu, format: vk::Format, modifier: u64) -> bool {
         .format(format)
         .ty(vk::ImageType::TYPE_2D)
         .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-        .usage(vk::ImageUsageFlags::SAMPLED)
+        .usage(usage)
         .push(&mut external_info)
         .push(&mut modifier_info);
     let mut external = vk::ExternalImageFormatProperties::default();

@@ -1,5 +1,7 @@
+mod buffers;
 mod frames;
 mod permission;
+mod pointer;
 
 use wayland_protocols::ext::image_copy_capture::v1::server::{
     ext_image_copy_capture_frame_v1::{ExtImageCopyCaptureFrameV1, FailureReason},
@@ -10,6 +12,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_shm::Format;
 
 pub(crate) use permission::allowed;
+pub(crate) use pointer::Pointer;
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -20,14 +23,22 @@ pub(crate) enum Source {
     Window(ObjectId),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    Picture,
+    Pointer,
+}
+
 pub(crate) struct Session {
     pub(crate) resource: ExtImageCopyCaptureSessionV1,
     pub(crate) source: Source,
+    pub(crate) kind: Kind,
     pub(crate) size: (u32, u32),
     pub(crate) damage: Vec<Rect>,
     pub(crate) dirty: bool,
     pub(crate) frame: Option<Frame>,
     pub(crate) readback: Option<(u32, u64)>,
+    pub(crate) imports: Vec<(WlBuffer, u32)>,
     pub(crate) stopped: bool,
     pub(crate) paints_cursor: bool,
     pub(crate) cursor_inside: bool,
@@ -38,6 +49,7 @@ pub(crate) struct Frame {
     pub(crate) buffer: Option<WlBuffer>,
     pub(crate) phase: Phase,
     pub(crate) damage: Vec<Rect>,
+    pub(crate) readback: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +62,8 @@ pub(crate) enum Phase {
 #[derive(Default)]
 pub(crate) struct Captures {
     pub(crate) sessions: Vec<Session>,
+    pub(crate) pointers: Vec<Pointer>,
+    pub(crate) theme: Option<crate::backend::cursor::Theme>,
 }
 
 impl Captures {
@@ -75,11 +89,11 @@ impl Captures {
     }
 }
 
-impl Source {
+impl Session {
     fn format(&self) -> Format {
-        match self {
-            Self::Output(_) => Format::Xrgb8888,
-            Self::Window(_) => Format::Argb8888,
+        match (&self.source, self.kind) {
+            (Source::Output(_), Kind::Picture) => Format::Xrgb8888,
+            _ => Format::Argb8888,
         }
     }
 }
@@ -89,26 +103,30 @@ impl State {
         &mut self,
         resource: ExtImageCopyCaptureSessionV1,
         source: Source,
+        kind: Kind,
         paints_cursor: bool,
     ) {
-        let Some(size) = self.capture_size(&source) else {
-            resource.stopped();
-            return;
-        };
-        announce(&resource, &source, size);
-        let damage = vec![Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4)];
-        self.captures.sessions.push(Session {
+        let mut session = Session {
             resource,
             source,
-            size,
-            damage,
+            kind,
+            size: (0, 0),
+            damage: vec![Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4)],
             dirty: true,
             frame: None,
             readback: None,
+            imports: Vec::new(),
             stopped: false,
             paints_cursor,
             cursor_inside: false,
-        });
+        };
+        let Some(size) = self.capture_size(&session) else {
+            session.resource.stopped();
+            return;
+        };
+        session.size = size;
+        self.announce_constraints(&session);
+        self.captures.sessions.push(session);
         self.cursor_moved |= paints_cursor;
     }
 
@@ -123,7 +141,13 @@ impl State {
         };
         let session = self.captures.sessions.remove(index);
         self.cursor_moved |= session.paints_cursor;
-        if let Some((id, _)) = session.readback {
+        let imported = session.imports.iter().map(|&(_, id)| id);
+        for id in session
+            .readback
+            .map(|(id, _)| id)
+            .into_iter()
+            .chain(imported)
+        {
             self.renderer.drop_readback(id);
         }
     }
@@ -140,6 +164,7 @@ impl State {
                 frame.resource.failed(FailureReason::Stopped);
             }
         }
+        self.stop_pointers(source);
     }
 
     pub(crate) fn cursor_over_captures(&mut self) {
@@ -156,6 +181,7 @@ impl State {
             session.dirty |= inside || session.cursor_inside;
             session.cursor_inside = inside;
         }
+        self.track_pointers();
     }
 
     pub(crate) fn pointer_over(&self, root: &ObjectId) -> bool {
@@ -166,23 +192,33 @@ impl State {
     }
 
     pub(crate) fn capture_committed(&mut self, surface: &ObjectId) {
-        let root = self.windows.root_of(&self.root_surface(surface));
+        let root_surface = self.root_surface(surface);
+        if self.is_cursor_surface(&root_surface) {
+            self.cursor_image_changed();
+        }
+        let root = self.windows.root_of(&root_surface);
         for session in &mut self.captures.sessions {
-            if session.source == Source::Window(root.clone()) {
+            if session.kind == Kind::Picture && session.source == Source::Window(root.clone()) {
                 session.dirty = true;
             }
         }
     }
 
-    pub(crate) fn capture_size(&self, source: &Source) -> Option<(u32, u32)> {
+    pub(crate) fn capture_size(&self, session: &Session) -> Option<(u32, u32)> {
+        match session.kind {
+            Kind::Picture => self.source_size(&session.source),
+            Kind::Pointer => Some(self.cursor_capture_size(&session.source)),
+        }
+    }
+
+    pub(crate) fn source_size(&self, source: &Source) -> Option<(u32, u32)> {
         match source {
             Source::Output(key) => {
                 let (width, height) = self.output(*key)?.upright();
                 Some((width as u32, height as u32))
             }
             Source::Window(id) => {
-                let window = self.windows.window(id).filter(|window| window.mapped)?;
-                let frame = window.outer(self.windows.frame(window, &self.surfaces)?);
+                let frame = self.window_frame(id)?;
                 let scale = self.largest_scale();
                 Some((
                     (f64::from(frame.width()) * scale).ceil() as u32,
@@ -191,10 +227,38 @@ impl State {
             }
         }
     }
-}
 
-fn announce(resource: &ExtImageCopyCaptureSessionV1, source: &Source, size: (u32, u32)) {
-    resource.buffer_size(size.0, size.1);
-    resource.shm_format(source.format());
-    resource.done();
+    pub(crate) fn source_place(&self, source: &Source) -> Option<(Rect, f64)> {
+        match source {
+            Source::Output(key) => self
+                .output(*key)
+                .map(|output| (output.rect(), output.scale)),
+            Source::Window(id) => self
+                .window_frame(id)
+                .map(|frame| (frame, self.largest_scale())),
+        }
+    }
+
+    pub(crate) fn window_frame(&self, id: &ObjectId) -> Option<Rect> {
+        let window = self.windows.window(id).filter(|window| window.mapped)?;
+        Some(window.outer(self.windows.frame(window, &self.surfaces)?))
+    }
+
+    pub(super) fn announce_constraints(&self, session: &Session) {
+        let resource = &session.resource;
+        resource.buffer_size(session.size.0, session.size.1);
+        resource.shm_format(session.format());
+        let modifiers = self.renderer.capture_modifiers();
+        if !modifiers.is_empty() {
+            resource.dmabuf_device(self.renderer.gpu().render_device.to_ne_bytes().to_vec());
+            resource.dmabuf_format(
+                buffers::fourcc(session.format()),
+                modifiers
+                    .iter()
+                    .flat_map(|modifier| modifier.to_ne_bytes())
+                    .collect(),
+            );
+        }
+        resource.done();
+    }
 }

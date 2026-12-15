@@ -1,4 +1,4 @@
-mod cursor;
+pub(crate) mod cursor;
 mod event;
 pub(crate) mod host;
 mod keyboard;
@@ -122,6 +122,12 @@ impl Backend {
         let mut events = Vec::new();
         self.keyboard().set_keymap(xkb, group, &mut events)?;
         Ok(events)
+    }
+
+    pub(crate) fn remote_key(&mut self, time: u32, key: u32, pressed: bool) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().key(time, key, pressed, &mut events);
+        events
     }
 
     pub(crate) fn lock_group(&mut self, group: u32) -> Vec<Event> {

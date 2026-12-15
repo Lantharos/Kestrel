@@ -1,6 +1,5 @@
 use std::os::fd::OwnedFd;
 
-use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
@@ -9,6 +8,7 @@ use crate::rect::Rect;
 use crate::render::blur::{BlurImages, Level};
 use crate::render::draw::{Draw, TargetDraw, Turn};
 use crate::render::output::View;
+use crate::render::readback::Target;
 use crate::render::{CANVAS, Drawn, FRAMES_IN_FLIGHT, Pass, Presentation, Renderer, glass};
 
 impl Renderer {
@@ -26,7 +26,7 @@ impl Renderer {
         id: u32,
         view: &mut View,
         pass: &Pass,
-        readbacks: Vec<(vk::Buffer, u32)>,
+        readbacks: Vec<Target>,
     ) -> Result<bool, Error> {
         let Pass {
             items,

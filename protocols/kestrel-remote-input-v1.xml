@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_remote_input_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="kestrel_remote_input_manager_v1" version="1">
+    <description summary="input from people sharing the screen">
+      Remote desktop programs send keys, pointer motion, clicks, scrolling
+      and touches to the desktop on behalf of someone who sees it through a
+      screen capture. Kestrel only offers this to the programs it trusts with
+      capturing the screen, which ask the person first.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Sessions created through the manager keep working.
+      </description>
+    </request>
+
+    <request name="create_session">
+      <description summary="start a remote input session"/>
+      <arg name="id" type="new_id" interface="kestrel_remote_input_session_v1"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_remote_input_session_v1" version="1">
+    <description summary="where remote input goes and who sends it">
+      Input arrives through EIS connections, the protocol libei speaks.
+      Every connection gets a seat with the devices it was allowed: a
+      keyboard with the keymap in use, a relative pointer and an absolute
+      pointer for each capture source added to the session, and a
+      touchscreen for each of those sources. Their single region covers the
+      source's captured image in buffer pixels, with a scale of 1 and the
+      mapping id given with the source, so a position in a frame of that
+      source lands on the same spot on screen even after the window moved.
+
+      Destroying the session disconnects all of its connections.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="end the session"/>
+    </request>
+
+    <request name="add_source">
+      <description summary="aim absolute input at a capture source">
+        Sources added after a connection bound its seat get their devices
+        as they are added.
+      </description>
+      <arg name="source" type="object" interface="ext_image_capture_source_v1"/>
+      <arg name="mapping_id" type="string"/>
+    </request>
+
+    <enum name="devices" bitfield="true">
+      <entry name="keyboard" value="1"/>
+      <entry name="pointer" value="2"/>
+      <entry name="touchscreen" value="4"/>
+    </enum>
+
+    <request name="connect">
+      <description summary="serve EIS on a socket">
+        Kestrel speaks EIS on the socket until either side closes it or the
+        session ends. Only sender contexts are accepted, and the seat only
+        has the devices allowed here.
+      </description>
+      <arg name="socket" type="fd"/>
+      <arg name="devices" type="uint" enum="devices"/>
+    </request>
+  </interface>
+</protocol>

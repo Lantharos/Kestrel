@@ -68,6 +68,22 @@ impl State {
         self.absolute_motion(time, position);
     }
 
+    pub(crate) fn pointer_at(&mut self, time: u32, position: (f64, f64)) {
+        if !self.pointer_constrained() {
+            return self.pointer_moved(time, position);
+        }
+        let (x, y) = self.seat.position;
+        let delta = (position.0 - x, position.1 - y);
+        self.pointer_relative(
+            time,
+            Motion {
+                delta,
+                raw: delta,
+                micros: u64::from(time) * 1000,
+            },
+        );
+    }
+
     fn absolute_motion(&mut self, time: u32, position: (f64, f64)) {
         let last = self.seat.host_position.replace(position);
         if !self.pointer_constrained() {
