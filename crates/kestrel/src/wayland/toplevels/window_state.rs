@@ -1,0 +1,117 @@
+use kestrel_protocols::window::server::{
+    kestrel_window_manager_v1::{self, KestrelWindowManagerV1},
+    kestrel_window_state_v1::{self, KestrelWindowStateV1},
+};
+use wayland_server::backend::{ClientId, ObjectId};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+use crate::state::State;
+use crate::wayland::unconfined;
+use crate::windows::Placement;
+
+impl State {
+    fn place_window(&mut self, id: &ObjectId, change: impl FnOnce(&mut Placement)) {
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let before = window.placement.unwrap_or_default();
+        let mut after = before;
+        change(&mut after);
+        window.placement = window.placement.map(|_| after);
+        let mapped = window.mapped;
+        if before.skip_window_list != after.skip_window_list && mapped {
+            if after.skip_window_list {
+                self.unlist_window(id);
+            } else {
+                self.list_window(id);
+            }
+        }
+        if before.keep_above != after.keep_above {
+            self.set_always_on_top(id, after.keep_above);
+        }
+    }
+}
+
+impl GlobalDispatch<KestrelWindowManagerV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<KestrelWindowManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
+    }
+}
+
+impl Dispatch<KestrelWindowManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        manager: &KestrelWindowManagerV1,
+        request: kestrel_window_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let kestrel_window_manager_v1::Request::GetWindowState { id, toplevel } = request else {
+            return;
+        };
+        let surface = toplevel
+            .data::<ObjectId>()
+            .cloned()
+            .expect("every toplevel knows its surface");
+        data_init.init(id, surface.clone());
+        let Some(window) = state.windows.window_mut(&surface) else {
+            return;
+        };
+        if window.placement.is_some() {
+            manager.post_error(
+                kestrel_window_manager_v1::Error::AlreadyRequested,
+                "the toplevel already has a window state object",
+            );
+            return;
+        }
+        window.placement = Some(Placement::default());
+    }
+}
+
+impl Dispatch<KestrelWindowStateV1, ObjectId> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &KestrelWindowStateV1,
+        request: kestrel_window_state_v1::Request,
+        surface: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            kestrel_window_state_v1::Request::SetSkipWindowList => {
+                state.place_window(surface, |placement| placement.skip_window_list = true)
+            }
+            kestrel_window_state_v1::Request::UnsetSkipWindowList => {
+                state.place_window(surface, |placement| placement.skip_window_list = false)
+            }
+            kestrel_window_state_v1::Request::SetKeepAbove => {
+                state.place_window(surface, |placement| placement.keep_above = true)
+            }
+            kestrel_window_state_v1::Request::UnsetKeepAbove => {
+                state.place_window(surface, |placement| placement.keep_above = false)
+            }
+            _ => {}
+        }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, _: &KestrelWindowStateV1, surface: &ObjectId) {
+        state.place_window(surface, |placement| *placement = Placement::default());
+        if let Some(window) = state.windows.window_mut(surface) {
+            window.placement = None;
+        }
+    }
+}

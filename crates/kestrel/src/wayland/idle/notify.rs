@@ -8,6 +8,9 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
+
+const SANDBOXED_MINIMUM: Duration = Duration::from_secs(10);
 
 impl GlobalDispatch<ExtIdleNotifierV1, ()> for State {
     fn bind(
@@ -25,7 +28,7 @@ impl GlobalDispatch<ExtIdleNotifierV1, ()> for State {
 impl Dispatch<ExtIdleNotifierV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtIdleNotifierV1,
         request: ext_idle_notifier_v1::Request,
         _: &(),
@@ -42,11 +45,11 @@ impl Dispatch<ExtIdleNotifierV1, ()> for State {
             _ => return,
         };
         let notification = data_init.init(id, ());
-        state.idle.add(
-            notification,
-            Duration::from_millis(timeout.into()),
-            obeys_inhibitors,
-        );
+        let mut timeout = Duration::from_millis(timeout.into());
+        if !unconfined(client) {
+            timeout = timeout.max(SANDBOXED_MINIMUM);
+        }
+        state.idle.add(notification, timeout, obeys_inhibitors);
     }
 }
 

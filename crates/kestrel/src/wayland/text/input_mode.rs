@@ -5,6 +5,7 @@ use kestrel_protocols::input_mode::server::{
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 const POSTURE_SINCE: u32 = 2;
 
@@ -41,6 +42,10 @@ impl GlobalDispatch<KestrelInputModeManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

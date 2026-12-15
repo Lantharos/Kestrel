@@ -1,6 +1,5 @@
 mod buffers;
 mod frames;
-mod permission;
 mod pointer;
 
 use wayland_protocols::ext::image_copy_capture::v1::server::{
@@ -11,7 +10,6 @@ use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_shm::Format;
 
-pub(crate) use permission::{Granted, granted};
 pub(crate) use pointer::Pointer;
 
 use crate::rect::Rect;

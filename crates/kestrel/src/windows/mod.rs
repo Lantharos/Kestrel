@@ -63,6 +63,13 @@ pub(crate) struct Window {
     pub(crate) pid: Option<i32>,
     pub(crate) class: Option<Class>,
     pub(crate) game: bool,
+    pub(crate) placement: Option<Placement>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Placement {
+    pub(crate) skip_window_list: bool,
+    pub(crate) keep_above: bool,
 }
 
 impl Window {
@@ -99,11 +106,18 @@ impl Window {
             pid: None,
             class: None,
             game: false,
+            placement: None,
         }
     }
 
     pub(crate) fn visible(&self) -> bool {
         self.mapped && !self.minimized
+    }
+
+    pub(crate) fn listed(&self) -> bool {
+        !self
+            .placement
+            .is_some_and(|placement| placement.skip_window_list)
     }
 }
 

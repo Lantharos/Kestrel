@@ -2,9 +2,10 @@ mod entries;
 mod games;
 
 use std::fs;
-use std::io::ErrorKind;
 
 pub(crate) use entries::DesktopEntries;
+
+use crate::trust::Sandbox;
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Class {
@@ -28,13 +29,12 @@ pub(crate) struct Identity {
     pub(crate) game: bool,
 }
 
-pub(crate) enum Sandbox {
-    None,
-    App(String),
-    Unknown,
-}
-
-pub(crate) fn identify(entries: &mut DesktopEntries, class: &Class, pid: Option<i32>) -> Identity {
+pub(crate) fn identify(
+    entries: &mut DesktopEntries,
+    class: &Class,
+    pid: Option<i32>,
+    sandbox: &Sandbox,
+) -> Identity {
     entries.refresh();
     let environment = pid
         .and_then(|pid| fs::read(format!("/proc/{pid}/environ")).ok())
@@ -43,13 +43,14 @@ pub(crate) fn identify(entries: &mut DesktopEntries, class: &Class, pid: Option<
         .split(|&byte| byte == 0)
         .filter_map(|variable| std::str::from_utf8(variable).ok())
         .collect();
-    let sandbox = pid.map_or(Sandbox::None, sandbox_of);
-    let app_id = games::steam_by_class(class, &sandbox)
-        .or_else(|| by_class(entries, class, &sandbox))
-        .or_else(|| games::steam_by_environment(&variables, &sandbox))
-        .or_else(|| match &sandbox {
-            Sandbox::App(app) => entries.exists(app).then(|| app.clone()),
-            _ => None,
+    let app_id = games::steam_by_class(class, sandbox)
+        .or_else(|| by_class(entries, class, sandbox))
+        .or_else(|| games::steam_by_environment(&variables, sandbox))
+        .or_else(|| {
+            sandbox
+                .app_id()
+                .filter(|app| entries.exists(app))
+                .map(str::to_owned)
         })
         .or_else(|| {
             class
@@ -63,9 +64,9 @@ pub(crate) fn identify(entries: &mut DesktopEntries, class: &Class, pid: Option<
 }
 
 fn by_class(entries: &DesktopEntries, class: &Class, sandbox: &Sandbox) -> Option<String> {
-    let allowed = |id: &String| match sandbox {
-        Sandbox::App(app) => id.starts_with(&format!("{app}.")) || id == app,
-        _ => true,
+    let allowed = |id: &String| match sandbox.app_id() {
+        Some(app) => id.starts_with(&format!("{app}.")) || id == app,
+        None => true,
     };
     [&class.instance, &class.class]
         .into_iter()
@@ -76,18 +77,4 @@ fn by_class(entries: &DesktopEntries, class: &Class, sandbox: &Sandbox) -> Optio
                 .filter_map(|name| entries.by_class(name)),
         )
         .find(allowed)
-}
-
-fn sandbox_of(pid: i32) -> Sandbox {
-    match fs::read_to_string(format!("/proc/{pid}/root/.flatpak-info")) {
-        Ok(info) => info
-            .lines()
-            .skip_while(|line| *line != "[Application]")
-            .skip(1)
-            .take_while(|line| !line.starts_with('['))
-            .find_map(|line| line.strip_prefix("name="))
-            .map_or(Sandbox::Unknown, |name| Sandbox::App(name.to_owned())),
-        Err(error) if error.kind() == ErrorKind::NotFound => Sandbox::None,
-        Err(_) => Sandbox::Unknown,
-    }
 }

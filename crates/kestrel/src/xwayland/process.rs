@@ -11,6 +11,7 @@ use rustix::process::{Pid, PidfdFlags};
 use wayland_server::DisplayHandle;
 
 use crate::Error;
+use crate::trust::Trust;
 use crate::wayland::ClientState;
 use crate::xwayland::sockets::Sockets;
 
@@ -63,7 +64,7 @@ impl Process {
             Arc::new(ClientState {
                 inputs,
                 xwayland: true,
-                granted: Default::default(),
+                trust: Trust::outside(),
             }),
         )?;
         let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;

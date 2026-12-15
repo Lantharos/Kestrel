@@ -2,6 +2,7 @@ mod control;
 mod decoration;
 mod icon;
 mod preview;
+mod window_state;
 
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
     ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
@@ -14,13 +15,17 @@ use wayland_protocols::xdg::toplevel_icon::v1::server::xdg_toplevel_icon_manager
 
 use kestrel_protocols::decoration::server::kestrel_decoration_manager_v1::KestrelDecorationManagerV1;
 use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_manager_v1::KestrelToplevelControlManagerV1;
+use kestrel_protocols::window::server::kestrel_window_manager_v1::KestrelWindowManagerV1;
 use kestrel_protocols::window_preview::server::kestrel_window_preview_manager_v1::KestrelWindowPreviewManagerV1;
 
 pub(crate) use control::Controls;
 pub(crate) use icon::Icon;
 
 use crate::state::State;
-use crate::windows::{Class, identify};
+use crate::trust::Sandbox;
+use crate::wayland::ClientState;
+use crate::wayland::unconfined;
+use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
@@ -28,6 +33,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelWindowManagerV1, ()>(2, ());
 }
 
 #[derive(Default)]
@@ -50,9 +56,11 @@ impl Listing {
 
 impl State {
     pub(crate) fn list_window(&mut self, surface: &ObjectId) {
-        let lists = self.toplevel_lists.clone();
-        for list in lists {
-            self.announce_to(&list, surface);
+        if self.windows.window(surface).is_some_and(Window::listed) {
+            let lists = self.toplevel_lists.clone();
+            for list in lists {
+                self.announce_to(&list, surface);
+            }
         }
         if let Some(app_id) = self
             .windows
@@ -109,7 +117,16 @@ impl State {
             window.listing.title = title;
         }
         if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
-            let identity = identify(&mut self.windows.entries, &class, window.pid);
+            let sandbox = match &window.shell {
+                Shell::Xdg { toplevel, .. } => toplevel
+                    .client()
+                    .and_then(|client| {
+                        Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
+                    })
+                    .unwrap_or_else(Sandbox::unknown),
+                Shell::X11(_) => Sandbox::of_pid(window.pid),
+            };
+            let identity = identify(&mut self.windows.entries, &class, window.pid, &sandbox);
             window.listing.app_id = identity.app_id;
             window.game = identity.game;
             window.class = Some(class);
@@ -138,13 +155,17 @@ impl GlobalDispatch<ExtForeignToplevelListV1, ()> for State {
             .windows
             .stack
             .iter()
-            .filter(|window| window.mapped)
+            .filter(|window| window.mapped && window.listed())
             .map(|window| window.surface.clone())
             .collect();
         for surface in mapped {
             state.announce_to(&list, &surface);
         }
         state.toplevel_lists.push(list);
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

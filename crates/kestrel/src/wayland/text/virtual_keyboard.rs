@@ -10,6 +10,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 
 use crate::seat::Keymap;
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(crate) struct VirtualKeyboard {
     id: ObjectId,
@@ -26,6 +27,10 @@ impl GlobalDispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

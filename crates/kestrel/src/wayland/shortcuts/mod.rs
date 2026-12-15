@@ -10,6 +10,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 
 use crate::shortcuts::{Accelerator, Bound};
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, KestrelShortcutManagerV1, ()>(2, ());
@@ -28,6 +29,10 @@ impl GlobalDispatch<KestrelShortcutManagerV1, ()> for State {
     ) {
         let manager = data_init.init(resource, ());
         state.introduce_shortcut_manager(manager);
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

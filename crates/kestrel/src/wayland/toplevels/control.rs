@@ -9,6 +9,7 @@ use kestrel_protocols::toplevel_control::server::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::wayland::toplevels::Icon;
+use crate::wayland::unconfined;
 use crate::windows::Shell;
 
 const URGENT_SINCE: u32 = 3;
@@ -87,6 +88,10 @@ impl GlobalDispatch<KestrelToplevelControlManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

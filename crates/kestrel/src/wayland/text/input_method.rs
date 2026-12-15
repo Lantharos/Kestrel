@@ -8,6 +8,7 @@ use wayland_protocols_misc::zwp_input_method_v2::server::{
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 #[derive(Default)]
 struct Pending {
@@ -32,6 +33,10 @@ impl GlobalDispatch<ZwpInputMethodManagerV2, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

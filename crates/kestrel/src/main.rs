@@ -16,6 +16,7 @@ mod settings;
 mod shortcuts;
 mod state;
 mod surface;
+mod trust;
 mod wayland;
 mod windows;
 mod xwayland;

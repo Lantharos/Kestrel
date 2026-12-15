@@ -5,6 +5,7 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(super) fn create_global(display: &DisplayHandle) {
     display.create_global::<State, KestrelInputSourcesV1, ()>(1, ());
@@ -22,6 +23,10 @@ impl GlobalDispatch<KestrelInputSourcesV1, ()> for State {
         let listener = data_init.init(resource, ());
         state.input_sources.announce(&listener);
         state.input_sources.listeners.push(listener);
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

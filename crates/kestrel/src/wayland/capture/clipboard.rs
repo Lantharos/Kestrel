@@ -11,30 +11,27 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 
 use crate::seat::{Board, Selection};
 use crate::state::State;
+use crate::trust::Permitted;
 use crate::wayland::ClientState;
 
 const BOARDS: [Board; 2] = [Board::Clipboard, Board::Primary];
 
-fn may_share_clipboard(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_some_and(|data| data.granted.clipboard)
-}
-
-impl GlobalDispatch<ExtDataControlManagerV1, ()> for State {
+impl GlobalDispatch<ExtDataControlManagerV1, Permitted> for State {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<ExtDataControlManagerV1>,
-        _: &(),
+        _: &Permitted,
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
     }
 
-    fn can_view(client: Client, _: &()) -> bool {
-        may_share_clipboard(&client)
+    fn can_view(client: Client, permitted: &Permitted) -> bool {
+        client
+            .get_data::<ClientState>()
+            .is_some_and(|data| data.trust.may_share_clipboard(permitted))
     }
 }
 

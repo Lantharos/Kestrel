@@ -9,6 +9,7 @@ use kestrel_protocols::window_preview::server::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::{PreviewChange, Role, WindowPreview};
+use crate::wayland::unconfined;
 
 impl GlobalDispatch<KestrelWindowPreviewManagerV1, ()> for State {
     fn bind(
@@ -20,6 +21,10 @@ impl GlobalDispatch<KestrelWindowPreviewManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

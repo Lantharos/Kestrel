@@ -8,6 +8,7 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::shell::raw;
+use crate::wayland::unconfined;
 use crate::windows::{LayerState, LayerSurface};
 
 impl GlobalDispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
@@ -20,6 +21,10 @@ impl GlobalDispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

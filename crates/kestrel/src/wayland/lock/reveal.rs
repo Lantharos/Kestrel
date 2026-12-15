@@ -2,6 +2,7 @@ use kestrel_protocols::lock::server::kestrel_lock_manager_v1::{self, KestrelLock
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(super) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, KestrelLockManagerV1, ()>(1, ());
@@ -17,6 +18,10 @@ impl GlobalDispatch<KestrelLockManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

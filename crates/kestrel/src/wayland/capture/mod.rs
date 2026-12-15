@@ -13,18 +13,19 @@ use wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_captu
 use wayland_server::{Client, DisplayHandle};
 
 use crate::state::State;
+use crate::trust::Permitted;
 use crate::wayland::ClientState;
 
-pub(crate) fn create_globals(display: &DisplayHandle) {
+pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, ExtImageCopyCaptureManagerV1, ()>(1, ());
     display.create_global::<State, ExtOutputImageCaptureSourceManagerV1, ()>(1, ());
     display.create_global::<State, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(1, ());
     display.create_global::<State, KestrelRemoteInputManagerV1, ()>(1, ());
-    display.create_global::<State, ExtDataControlManagerV1, ()>(1, ());
+    display.create_global::<State, ExtDataControlManagerV1, _>(1, permitted.clone());
 }
 
 fn may_capture(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
-        .is_some_and(|data| data.granted.capture)
+        .is_some_and(|data| data.trust.capture)
 }

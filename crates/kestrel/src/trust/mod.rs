@@ -1,0 +1,62 @@
+mod context;
+mod permitted;
+mod program;
+mod sandbox;
+
+use std::os::fd::AsFd;
+
+use luft_identity::permissions::{BACKGROUND_CLIPBOARD, FULL_ACCESS};
+
+pub(crate) use context::{SecurityContexts, create_global};
+pub(crate) use permitted::Permitted;
+pub(crate) use sandbox::{Sandbox, Sandboxed};
+
+pub(crate) struct Trust {
+    pub(crate) sandbox: Sandbox,
+    pub(crate) confined: bool,
+    pub(crate) capture: bool,
+}
+
+impl Trust {
+    pub(crate) fn outside() -> Self {
+        Self {
+            sandbox: Sandbox::Outside,
+            confined: false,
+            capture: false,
+        }
+    }
+
+    pub(crate) fn of_peer(stream: impl AsFd, permitted: &Permitted) -> Self {
+        let Some(pidfd) = program::peer_pidfd(stream) else {
+            return Self::of_sandbox(Sandbox::unknown(), permitted);
+        };
+        let trust = Self::of_sandbox(Sandbox::of_process(pidfd.as_fd()), permitted);
+        Self {
+            capture: trust.sandbox == Sandbox::Outside && program::may_capture(pidfd.as_fd()),
+            ..trust
+        }
+    }
+
+    pub(crate) fn of_context(sandboxed: Sandboxed, permitted: &Permitted) -> Self {
+        Self::of_sandbox(Sandbox::Inside(sandboxed), permitted)
+    }
+
+    fn of_sandbox(sandbox: Sandbox, permitted: &Permitted) -> Self {
+        let full_access = sandbox
+            .app_id()
+            .is_some_and(|app| permitted.allows(&FULL_ACCESS, app));
+        Self {
+            confined: sandbox != Sandbox::Outside && !full_access,
+            sandbox,
+            capture: false,
+        }
+    }
+
+    pub(crate) fn may_share_clipboard(&self, permitted: &Permitted) -> bool {
+        !self.confined
+            || self
+                .sandbox
+                .app_id()
+                .is_some_and(|app| permitted.allows(&BACKGROUND_CLIPBOARD, app))
+    }
+}

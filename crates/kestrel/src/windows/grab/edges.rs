@@ -3,8 +3,8 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::LAYER_TOP;
 use crate::windows::grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+use crate::windows::{LAYER_TOP, Shell, Window};
 
 const MARGIN: i32 = 8;
 const CORNER_REACH: i32 = 20;
@@ -59,7 +59,9 @@ impl State {
             if frame.contains(x, y) {
                 return None;
             }
-            let resizable = window.decorated && !window.maximized && !window.fullscreen;
+            let resizable = (window.decorated || self.draws_only_inside(window))
+                && !window.maximized
+                && !window.fullscreen;
             if resizable && frame.grow(MARGIN).contains(x, y) {
                 return Some(Edge {
                     window: window.surface.clone(),
@@ -71,6 +73,21 @@ impl State {
             }
         }
         None
+    }
+
+    fn draws_only_inside(&self, window: &Window) -> bool {
+        let Shell::Xdg { .. } = window.shell else {
+            return false;
+        };
+        let size = self
+            .surfaces
+            .get(&window.surface)
+            .and_then(|surface| surface.size());
+        window.geometry.is_none_or(|geometry| {
+            geometry.x0 == 0
+                && geometry.y0 == 0
+                && Some((geometry.width(), geometry.height())) == size
+        })
     }
 
     fn under(&self, surface: &ObjectId) -> Under {

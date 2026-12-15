@@ -22,6 +22,7 @@ use crate::scene::{Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
+use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::wayland::text::Text;
@@ -89,6 +90,8 @@ pub(crate) struct State {
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
     pub(crate) remote: crate::remote::Remote,
+    pub(crate) permitted: Permitted,
+    pub(crate) security_contexts: SecurityContexts,
     serial: u32,
     started: Instant,
 }
@@ -100,6 +103,7 @@ impl State {
         poller: Poller,
         settings: Settings,
         input_sources: InputSources,
+        permitted: Permitted,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
@@ -154,6 +158,8 @@ impl State {
             xwayland: Xwayland::default(),
             captures: Captures::default(),
             remote: crate::remote::Remote::default(),
+            permitted,
+            security_contexts: SecurityContexts::default(),
             serial: 0,
             started: Instant::now(),
         })

@@ -1,4 +1,5 @@
-use crate::windows::identity::{Class, Sandbox};
+use crate::trust::Sandbox;
+use crate::windows::identity::Class;
 
 const STEAM_CLASS: &str = "steam_app_";
 const STEAM_FLATPAK: &str = "com.valvesoftware.Steam";
@@ -45,8 +46,7 @@ fn steam_game(id: Option<&str>) -> Option<&str> {
 
 fn steam_may_run(sandbox: &Sandbox) -> bool {
     match sandbox {
-        Sandbox::None => true,
-        Sandbox::App(app) => app == STEAM_FLATPAK,
-        Sandbox::Unknown => false,
+        Sandbox::Outside => true,
+        Sandbox::Inside(_) => sandbox.app_id() == Some(STEAM_FLATPAK),
     }
 }

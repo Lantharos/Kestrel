@@ -6,6 +6,7 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(super) fn create_global(display: &DisplayHandle) {
     display.create_global::<State, KestrelActivationV1, ()>(2, ());
@@ -22,6 +23,10 @@ impl GlobalDispatch<KestrelActivationV1, ()> for State {
     ) {
         let listener = data_init.init(resource, ());
         state.activation.launches.listen(listener);
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

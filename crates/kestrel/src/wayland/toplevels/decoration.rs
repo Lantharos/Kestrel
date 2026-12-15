@@ -8,6 +8,7 @@ use kestrel_protocols::decoration::server::{
 
 use crate::state::State;
 use crate::surface::Role;
+use crate::wayland::unconfined;
 use crate::windows::Bar;
 
 impl GlobalDispatch<KestrelDecorationManagerV1, ()> for State {
@@ -21,6 +22,10 @@ impl GlobalDispatch<KestrelDecorationManagerV1, ()> for State {
     ) {
         data_init.init(resource, ());
         state.decoration_managers += 1;
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

@@ -15,6 +15,7 @@ use crate::render::Renderer;
 use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
+use crate::trust::{Permitted, Trust};
 use crate::wayland::{self, ClientState};
 use crate::xwayland::Xwayland;
 
@@ -31,13 +32,21 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
-    wayland::create_globals(&handle);
+    let permitted = Permitted::follow();
+    wayland::create_globals(&handle, &permitted);
 
     let poller = Poller::new()?;
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
-    let mut state = State::new(handle.clone(), renderer, poller, settings, input_sources)?;
+    let mut state = State::new(
+        handle.clone(),
+        renderer,
+        poller,
+        settings,
+        input_sources,
+        permitted,
+    )?;
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
@@ -113,13 +122,13 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 token if XWAYLAND.contains(&token) => state.xwayland_event(token),
                 LISTENER => {
                     while let Some(stream) = listener.accept()? {
-                        let granted = crate::capture::granted(&stream);
+                        let trust = Trust::of_peer(&stream, &state.permitted);
                         handle.clone().insert_client(
                             stream,
                             Arc::new(ClientState {
                                 inputs: state.activation.inputs,
                                 xwayland: false,
-                                granted,
+                                trust,
                             }),
                         )?;
                     }
@@ -138,7 +147,10 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;
-                    } else if !state.unblock(token) && !state.x11_transfer(token) {
+                    } else if !state.unblock(token)
+                        && !state.x11_transfer(token)
+                        && !state.security_context_ready(token)
+                    {
                         state.frame_finished(token);
                     }
                 }

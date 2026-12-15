@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use crate::rect::Rect;
 use crate::settings::Settings;
 use crate::state::State;
+use crate::trust::Sandbox;
 use crate::windows::identify;
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
@@ -69,7 +70,9 @@ impl State {
             .iter()
             .filter(|(_, x11)| !x11.override_redirect)
             .filter(|(_, x11)| {
-                let app_id = identify(entries, &x11.properties.class, x11.properties.pid).app_id;
+                let pid = x11.properties.pid;
+                let app_id =
+                    identify(entries, &x11.properties.class, pid, &Sandbox::of_pid(pid)).app_id;
                 apps.contains(&app_id)
             })
             .map(|(id, _)| wm.client(*id))

@@ -11,6 +11,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::Output;
 use crate::state::State;
+use crate::wayland::unconfined;
 
 const VERSION: u32 = 4;
 
@@ -139,6 +140,10 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for State {
             modes: Vec::new(),
         });
         state.announce(state.display_managers.len() - 1);
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 

@@ -6,6 +6,7 @@ use wayland_server::backend::{ClientId, ObjectId};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(super) fn create_global(display: &DisplayHandle) {
     display.create_global::<State, KestrelShortcutInhibitPrompterV1, ()>(1, ());
@@ -21,6 +22,10 @@ impl GlobalDispatch<KestrelShortcutInhibitPrompterV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         state.shortcuts.prompter = Some(data_init.init(resource, ()));
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
     }
 }
 
