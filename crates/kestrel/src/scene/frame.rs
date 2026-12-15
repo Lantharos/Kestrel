@@ -24,6 +24,8 @@ impl State {
             self.update_scene()?;
             self.track_pointers();
             self.update_remote_devices();
+            self.update_overlaps();
+            self.update_window_outputs();
         }
         self.forget_scanouts(backend);
         let mut ready = Vec::new();

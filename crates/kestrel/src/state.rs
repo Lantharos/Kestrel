@@ -26,6 +26,7 @@ use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::wayland::text::Text;
+use crate::wayland::toplevels::OverlapWatch;
 use crate::windows::Windows;
 use crate::xwayland::Xwayland;
 
@@ -43,6 +44,7 @@ pub(crate) struct GlassChoice {
 
 pub(crate) struct State {
     pub(crate) toplevel_lists: Vec<ExtForeignToplevelListV1>,
+    pub(crate) overlaps: Vec<OverlapWatch>,
     pub(crate) decoration_managers: usize,
     pub(crate) motions: Motions,
     pub(crate) glass_choice: GlassChoice,
@@ -108,6 +110,7 @@ impl State {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         Ok(Self {
             toplevel_lists: Vec::new(),
+            overlaps: Vec::new(),
             decoration_managers: 0,
             motions: Motions::default(),
             glass_choice: GlassChoice {

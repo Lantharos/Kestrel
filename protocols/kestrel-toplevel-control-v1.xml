@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="4">
+  <interface name="kestrel_toplevel_control_manager_v1" version="5">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -51,9 +51,18 @@
       <arg name="id" type="new_id" interface="kestrel_toplevel_control_v1"/>
       <arg name="handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
     </request>
+
+    <request name="peek" since="5">
+      <description summary="look through the windows at the desktop">
+        While peeking, every window fades out until it is fully see-through,
+        and fades back in once peeking stops. Windows still take input while
+        they are see-through. Peeking stops when the manager is destroyed.
+      </description>
+      <arg name="on" type="uint" summary="1 to peek, 0 to stop"/>
+    </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="4">
+  <interface name="kestrel_toplevel_control_v1" version="5">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -132,6 +141,16 @@
       <arg name="fd" type="fd"/>
       <arg name="size" type="uint" summary="width and height in pixels"/>
       <arg name="scale" type="int" summary="the scale the image is drawn for"/>
+    </event>
+
+    <event name="output" since="5">
+      <description summary="the display the window is on">
+        Sent when the object is created and whenever the window moves to
+        another display. A window spanning displays is on the one holding
+        most of it. The output is null while the window is on no display
+        the client has bound.
+      </description>
+      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
     </event>
 
     <event name="icon" since="2">

@@ -192,6 +192,7 @@ impl State {
 
     fn push_windows(&self, elements: &mut Vec<Element>) {
         let now = self.motions.now;
+        let peeked = now.map_or(1.0, |now| self.peek_opacity(now));
         let mut ghosts = self.motions.ghosts.iter().peekable();
         for (depth, window) in self.windows.stack.iter().enumerate() {
             while let Some(ghost) = ghosts.next_if(|ghost| ghost.depth <= depth) {
@@ -212,7 +213,8 @@ impl State {
             else {
                 continue;
             };
-            let motion = self.window_motion(&window.surface, frame);
+            let mut motion = self.window_motion(&window.surface, frame);
+            motion.opacity *= peeked;
             elements.extend(self.tile_preview_below(&window.surface));
             let start = elements.len();
             self.push_window(window, frame, elements, !window.minimized);
@@ -276,6 +278,7 @@ impl State {
         for popup in self.windows.popups_of(root) {
             if let Some(origin) = self.windows.surface_origin(&popup.surface) {
                 self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
+                self.push_window_previews(&popup.surface, origin, elements);
             }
         }
     }

@@ -1,5 +1,6 @@
 pub(crate) mod curve;
 mod ghost;
+mod peek;
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -7,6 +8,7 @@ use std::time::Instant;
 use wayland_server::backend::ObjectId;
 
 pub(crate) use ghost::Ghost;
+pub(crate) use peek::Peek;
 
 use crate::rect::{Area, Rect};
 use crate::scene::Motion;
@@ -37,6 +39,7 @@ pub(crate) struct Animation {
 pub(crate) struct Motions {
     pub(crate) windows: HashMap<ObjectId, Animation>,
     pub(crate) ghosts: Vec<Ghost>,
+    pub(crate) peek: Option<Peek>,
     pub(crate) now: Option<Instant>,
 }
 
@@ -127,10 +130,14 @@ impl State {
     pub(crate) fn animating(&self) -> bool {
         !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()
-            || self
-                .motions
-                .now
-                .is_some_and(|now| self.tile_preview.moving(now))
+            || self.motions.now.is_some_and(|now| {
+                self.tile_preview.moving(now)
+                    || self
+                        .motions
+                        .peek
+                        .as_ref()
+                        .is_some_and(|peek| peek.moving(now))
+            })
     }
 
     pub(crate) fn window_motion(&self, window: &ObjectId, frame: Rect) -> Motion {
@@ -154,6 +161,14 @@ impl State {
         self.motions
             .windows
             .retain(|_, animation| !animation.finished(now));
+        if self
+            .motions
+            .peek
+            .as_ref()
+            .is_some_and(|peek| peek.settled(now))
+        {
+            self.motions.peek = None;
+        }
         let (finished, running): (Vec<Ghost>, Vec<Ghost>) =
             std::mem::take(&mut self.motions.ghosts)
                 .into_iter()

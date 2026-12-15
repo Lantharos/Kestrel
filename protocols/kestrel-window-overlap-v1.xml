@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_window_overlap_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="hear which windows reach into an area">
+    Lets a shell follow the windows that reach into a part of a display,
+    such as to hide a taskbar while a window touches it, or to shade the
+    taskbar's edge where windows meet it.
+  </description>
+
+  <interface name="kestrel_window_overlap_manager_v1" version="1">
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Watches made through the manager stay.
+      </description>
+    </request>
+
+    <request name="get_overlap">
+      <description summary="watch an area of a display">
+        The watch reports nothing until its area is set.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_window_overlap_v1"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_window_overlap_v1" version="1">
+    <description summary="the windows reaching into an area">
+      Windows count while they are shown: minimized windows and the shell's
+      own surfaces never do.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop watching"/>
+    </request>
+
+    <request name="set_area">
+      <description summary="the area to watch">
+        The area is in the display's logical coordinates, with 0, 0 at its
+        top left corner. The compositor answers with the windows in the new
+        area right away.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <event name="window">
+      <description summary="a window reaching into the area">
+        The part of a window inside the area, in the display's logical
+        coordinates. Sent for each window before done, whenever the windows
+        in the area or their parts in it change.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+
+    <event name="done">
+      <description summary="the windows in the area are all sent">
+        Ends a set of window events. A done without window events before it
+        means no window reaches into the area.
+      </description>
+    </event>
+  </interface>
+</protocol>

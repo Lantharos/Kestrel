@@ -23,17 +23,19 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_window_preview_manager_v1" version="1">
+  <interface name="kestrel_window_preview_manager_v1" version="2">
     <description summary="show live pictures of windows in shell surfaces">
       A shell shows a window's live picture inside one of its layer-shell
-      surfaces, such as the cards of a window switcher. Kestrel draws the
+      surfaces, such as the cards of a window switcher, or, from version 2,
+      inside a popup of one, such as the previews a taskbar shows over an
+      app's button. Kestrel draws the
       window itself there, scaled down to fit, so the picture follows the
       window as it changes and never passes through the shell.
     </description>
 
     <enum name="error">
       <entry name="not_layer" value="0"
-             summary="the surface is not a layer-shell surface"/>
+             summary="the surface is neither a layer-shell surface nor a popup of one"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -53,7 +55,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_window_preview_v1" version="1">
+  <interface name="kestrel_window_preview_v1" version="2">
     <description summary="a window shown inside a surface">
       Kestrel draws the window above the surface's own content, centred in
       the preview's area and scaled down, never up, to fit it. Previews of

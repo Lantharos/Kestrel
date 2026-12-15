@@ -25,6 +25,10 @@ impl Controls {
         }
     }
 
+    pub(super) fn all(&self) -> &[KestrelToplevelControlV1] {
+        &self.0
+    }
+
     pub(crate) fn send_icon(&self, icon: &Icon) {
         for control in &self.0 {
             icon.send(control);
@@ -105,9 +109,15 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } = request
-        else {
-            return;
+        let (id, handle) = match request {
+            kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } => (id, handle),
+            kestrel_toplevel_control_manager_v1::Request::Peek { on } => {
+                return state.peek(manager.id(), on != 0);
+            }
+            kestrel_toplevel_control_manager_v1::Request::Destroy => {
+                return state.peek(manager.id(), false);
+            }
+            _ => return,
         };
         let surface = handle.data::<ObjectId>().cloned();
         let control = data_init.init(id, surface.clone());
@@ -133,7 +143,12 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
         }
         send_state(&control, flags);
         window.listing.icon.send(&control);
-        window.listing.controls.0.push(control);
+        window.listing.controls.0.push(control.clone());
+        state.send_window_output(&control, &surface);
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, manager: &KestrelToplevelControlManagerV1, _: &()) {
+        state.peek(manager.id(), false);
     }
 }
 

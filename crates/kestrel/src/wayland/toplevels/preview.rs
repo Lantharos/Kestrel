@@ -48,20 +48,31 @@ impl Dispatch<KestrelWindowPreviewManagerV1, ()> for State {
         };
         let host = surface.id();
         let preview = data_init.init(id, host.clone());
-        let Some(known) = state.surfaces.get_mut(&host) else {
-            return;
-        };
-        if known.role != Role::Layer {
+        if !state.shows_previews(&host) {
             manager.post_error(
                 kestrel_window_preview_manager_v1::Error::NotLayer,
-                "window previews are shown only in layer-shell surfaces",
+                "window previews are shown only in layer-shell surfaces and their popups",
             );
             return;
         }
+        let Some(known) = state.surfaces.get_mut(&host) else {
+            return;
+        };
         let window = toplevel.data::<ObjectId>().cloned();
         known
             .window_previews
             .push(WindowPreview::new(preview.id(), window));
+    }
+}
+
+impl State {
+    fn shows_previews(&self, host: &ObjectId) -> bool {
+        let role_of = |id: &ObjectId| self.surfaces.get(id).map(|surface| surface.role);
+        match role_of(host) {
+            Some(Role::Layer) => true,
+            Some(Role::Popup) => role_of(&self.windows.root_of(host)) == Some(Role::Layer),
+            _ => false,
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 mod control;
 mod decoration;
 mod icon;
+mod output;
+mod overlap;
 mod preview;
 mod window_state;
 
@@ -16,10 +18,12 @@ use wayland_protocols::xdg::toplevel_icon::v1::server::xdg_toplevel_icon_manager
 use kestrel_protocols::decoration::server::kestrel_decoration_manager_v1::KestrelDecorationManagerV1;
 use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_manager_v1::KestrelToplevelControlManagerV1;
 use kestrel_protocols::window::server::kestrel_window_manager_v1::KestrelWindowManagerV1;
+use kestrel_protocols::window_overlap::server::kestrel_window_overlap_manager_v1::KestrelWindowOverlapManagerV1;
 use kestrel_protocols::window_preview::server::kestrel_window_preview_manager_v1::KestrelWindowPreviewManagerV1;
 
 pub(crate) use control::Controls;
 pub(crate) use icon::Icon;
+pub(crate) use overlap::OverlapWatch;
 
 use crate::state::State;
 use crate::trust::Sandbox;
@@ -29,11 +33,12 @@ use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
-    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(4, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(5, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
-    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelWindowOverlapManagerV1, ()>(1, ());
 }
 
 #[derive(Default)]
@@ -43,6 +48,7 @@ pub(crate) struct Listing {
     pub(crate) app_id: String,
     pub(crate) handles: Vec<ExtForeignToplevelHandleV1>,
     pub(crate) controls: Controls,
+    pub(crate) output: Option<u32>,
     pub(crate) icon: Icon,
 }
 
