@@ -125,13 +125,15 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 y,
                 width,
                 height,
-            } => pending.damage.push(Rect::new(x, y, width, height)),
+            } => pending.damage.push(client_damage(x, y, width, height)),
             wl_surface::Request::DamageBuffer {
                 x,
                 y,
                 width,
                 height,
-            } => pending.buffer_damage.push(Rect::new(x, y, width, height)),
+            } => pending
+                .buffer_damage
+                .push(client_damage(x, y, width, height)),
             wl_surface::Request::Frame { callback } => {
                 pending.callbacks.push(data_init.init(callback, ()));
             }
@@ -175,4 +177,8 @@ impl Dispatch<wl_callback::WlCallback, ()> for State {
         _: &mut DataInit<'_, Self>,
     ) {
     }
+}
+
+fn client_damage(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    Rect::new(x, y, width, height).intersect(Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4))
 }
