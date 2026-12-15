@@ -52,6 +52,8 @@ impl State {
             if output.info.scale_120 != scale_120 {
                 output.info.scale_120 = scale_120;
                 output.apply_scale();
+                output.damage_all();
+                output.describe_all();
             }
             if mode != output.mode() && output.info.modes.contains(&mode) {
                 self.mode_requests.push((output.key(), mode));
