@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_activation_v1" version="1">
+  <interface name="kestrel_activation_v1" version="2">
     <description summary="activation tokens for processes">
       A shell hands activation tokens to programs that can't ask for one
       through xdg_activation_v1, such as a service that opens a window on
@@ -44,9 +44,25 @@
       <arg name="id" type="new_id" interface="kestrel_activation_token_v1"/>
       <arg name="pid" type="uint"/>
     </request>
+    <event name="launching" since="2">
+      <description summary="an app is starting">
+        A program asked for an activation token for an app it is starting,
+        such as the shell launching it. Kestrel sends every app still
+        starting when the object is bound, then one event per launch.
+      </description>
+      <arg name="token" type="string"/>
+      <arg name="app_id" type="string"/>
+    </event>
+    <event name="launched" since="2">
+      <description summary="an app is no longer starting">
+        A window of the app appeared or used the token, or the app took too
+        long to start.
+      </description>
+      <arg name="token" type="string"/>
+    </event>
   </interface>
 
-  <interface name="kestrel_activation_token_v1" version="1">
+  <interface name="kestrel_activation_token_v1" version="2">
     <description summary="the answer to a token request">
       Exactly one of done and refused is sent.
     </description>

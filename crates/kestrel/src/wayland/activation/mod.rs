@@ -14,6 +14,7 @@ use crate::state::State;
 #[derive(Default)]
 pub(crate) struct TokenRequest {
     serial: Option<u32>,
+    app_id: Option<String>,
     committed: bool,
 }
 
@@ -73,6 +74,9 @@ impl Dispatch<XdgActivationTokenV1, Mutex<TokenRequest>> for State {
             xdg_activation_token_v1::Request::SetSerial { serial, .. } => {
                 data.serial = Some(serial);
             }
+            xdg_activation_token_v1::Request::SetAppId { app_id } => {
+                data.app_id = Some(app_id);
+            }
             xdg_activation_token_v1::Request::Commit => {
                 if std::mem::replace(&mut data.committed, true) {
                     resource.post_error(
@@ -82,7 +86,11 @@ impl Dispatch<XdgActivationTokenV1, Mutex<TokenRequest>> for State {
                     return;
                 }
                 let serial = data.serial.map(|serial| (serial, client.id()));
-                resource.done(state.activation.make_token(serial));
+                let token = state.activation.make_token(serial);
+                if let Some(app_id) = data.app_id.take() {
+                    state.launch_started(token.clone(), &app_id);
+                }
+                resource.done(token);
             }
             _ => {}
         }

@@ -54,6 +54,13 @@ impl State {
         for list in lists {
             self.announce_to(&list, surface);
         }
+        if let Some(app_id) = self
+            .windows
+            .window(surface)
+            .map(|window| window.listing.app_id.clone())
+        {
+            self.launch_shown(&app_id);
+        }
     }
 
     fn announce_to(&mut self, list: &ExtForeignToplevelListV1, surface: &ObjectId) {
@@ -109,6 +116,10 @@ impl State {
         }
         for handle in &window.listing.handles {
             window.listing.describe(handle);
+        }
+        if window.mapped {
+            let app_id = window.listing.app_id.clone();
+            self.launch_shown(&app_id);
         }
     }
 }

@@ -7,7 +7,7 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    BACKEND, DISPLAY, IDLE, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    BACKEND, DISPLAY, IDLE, LAUNCHES, LISTENER, Poller, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, InputSources, KeyboardRequest, Keymap};
@@ -42,6 +42,9 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     state
         .poller
         .watch(state.shortcuts.repeat.fd(), SHORTCUT_REPEAT)?;
+    state
+        .poller
+        .watch(state.activation.launches.fd(), LAUNCHES)?;
     state.xwayland = Xwayland::open(&state.poller);
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
@@ -121,6 +124,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 SETTINGS => state.settings_changed(),
                 IDLE => state.idle_timer_fired(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
+                LAUNCHES => state.launches_timed_out(),
                 token => {
                     if !state.unblock(token) && !state.x11_transfer(token) {
                         state.frame_finished(token);

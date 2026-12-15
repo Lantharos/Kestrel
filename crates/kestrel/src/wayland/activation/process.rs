@@ -2,24 +2,26 @@ use kestrel_protocols::activation::server::{
     kestrel_activation_token_v1::{self, KestrelActivationTokenV1},
     kestrel_activation_v1::{self, KestrelActivationV1},
 };
+use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
 
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelActivationV1, ()>(1, ());
+    display.create_global::<State, KestrelActivationV1, ()>(2, ());
 }
 
 impl GlobalDispatch<KestrelActivationV1, ()> for State {
     fn bind(
-        _: &mut Self,
+        state: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<KestrelActivationV1>,
         _: &(),
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        let listener = data_init.init(resource, ());
+        state.activation.launches.listen(listener);
     }
 }
 
@@ -44,6 +46,14 @@ impl Dispatch<KestrelActivationV1, ()> for State {
             Some(token) => answer.done(token),
             None => answer.refused(),
         }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, resource: &KestrelActivationV1, _: &()) {
+        state
+            .activation
+            .launches
+            .listeners
+            .retain(|listener| listener != resource);
     }
 }
 

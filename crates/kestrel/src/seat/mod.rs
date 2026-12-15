@@ -35,6 +35,7 @@ use crate::state::{CursorRequest, State};
 use crate::windows::Edge;
 
 pub(crate) const DEFAULT_SHAPE: u32 = 1;
+const PROGRESS_SHAPE: u32 = 5;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Cursor {
@@ -109,6 +110,7 @@ pub(crate) struct Seat {
     pub(crate) position: (f64, f64),
     pub(crate) moved_at: u32,
     pub(crate) pointer_focus: Option<ObjectId>,
+    pub(crate) busy: bool,
     pub(crate) buttons: u32,
     pub(crate) keyboard_focus: Option<ObjectId>,
     pub(crate) keymap: Option<Keymap>,
@@ -139,6 +141,7 @@ impl Default for Seat {
             position: (0.0, 0.0),
             moved_at: 0,
             pointer_focus: None,
+            busy: false,
             buttons: 0,
             keyboard_focus: None,
             keymap: None,
@@ -202,15 +205,30 @@ impl State {
     }
 
     pub(crate) fn seat_cursor_request(&self) -> CursorRequest {
-        cursor_request(&self.seat.cursor)
+        cursor_request(&self.seat.cursor, self.seat.busy)
+    }
+
+    pub(crate) fn refresh_cursor(&mut self) {
+        self.set_cursor(self.seat.cursor.clone());
+    }
+
+    fn over_app(&self) -> bool {
+        self.seat.pointer_focus.as_ref().is_some_and(|focus| {
+            let root = self.windows.root_of(&self.root_surface(focus));
+            self.windows.window(&root).is_some()
+        })
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
-        if self.seat.cursor == cursor {
+        let busy = cursor == Cursor::Shape(DEFAULT_SHAPE)
+            && self.activation.launches.any()
+            && !self.over_app();
+        if self.seat.cursor == cursor && self.seat.busy == busy {
             return;
         }
+        self.seat.busy = busy;
         let was_surface = matches!(self.seat.cursor, Cursor::Surface { .. });
-        self.cursor_requests.push(cursor_request(&cursor));
+        self.cursor_requests.push(cursor_request(&cursor, busy));
         if was_surface || matches!(cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
@@ -242,8 +260,9 @@ impl State {
     }
 }
 
-fn cursor_request(cursor: &Cursor) -> CursorRequest {
+fn cursor_request(cursor: &Cursor, busy: bool) -> CursorRequest {
     match cursor {
+        Cursor::Shape(_) if busy => CursorRequest::CursorShape(PROGRESS_SHAPE),
         Cursor::Shape(shape) => CursorRequest::CursorShape(*shape),
         Cursor::Surface { .. } => CursorRequest::Surface,
         Cursor::Hidden => CursorRequest::HideCursor,

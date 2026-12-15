@@ -1,3 +1,4 @@
+mod launches;
 mod process;
 
 use std::collections::{HashMap, VecDeque};
@@ -5,8 +6,11 @@ use std::time::{Duration, Instant};
 
 use wayland_server::backend::{ClientId, ObjectId};
 
+use crate::Error;
 use crate::state::State;
 use crate::wayland::ClientState;
+
+pub(crate) use launches::Launches;
 
 const RECENT_INPUTS: usize = 32;
 const TOKEN_LIFETIME: Duration = Duration::from_secs(60);
@@ -16,16 +20,27 @@ struct Token {
     made: Instant,
 }
 
-#[derive(Default)]
 pub(crate) struct Activation {
     pub(crate) inputs: u64,
     recent: VecDeque<(u32, ClientId, u64)>,
     tokens: HashMap<String, Token>,
     next: u64,
     previous: Option<(i32, Instant)>,
+    pub(crate) launches: Launches,
 }
 
 impl Activation {
+    pub(crate) fn new() -> Result<Self, Error> {
+        Ok(Self {
+            inputs: 0,
+            recent: VecDeque::new(),
+            tokens: HashMap::new(),
+            next: 0,
+            previous: None,
+            launches: Launches::new()?,
+        })
+    }
+
     pub(crate) fn pressed(&mut self) {
         self.inputs += 1;
     }
@@ -70,6 +85,7 @@ impl Activation {
 
 impl State {
     pub(crate) fn activate_with_token(&mut self, token: &str, surface: &ObjectId) {
+        self.launch_used(token);
         let launched = self.activation.take(token);
         let root = self.windows.root_of(surface);
         let inputs = self.activation.inputs;
