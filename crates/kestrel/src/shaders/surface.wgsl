@@ -11,6 +11,8 @@ struct Draw {
     turn: u32,
     spin: vec2<f32>,
     clip: vec2<f32>,
+    dim: f32,
+    padding: f32,
 }
 
 const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
@@ -73,6 +75,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
 fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     color.a = max(color.a, draw.ignore_alpha);
+    color = vec4<f32>(color.rgb * (1.0 - draw.dim), color.a);
     if draw.radius < 0.0 {
         return color * draw.opacity * clip_coverage(surface_in.position.xy);
     }

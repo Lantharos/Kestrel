@@ -1,38 +1,42 @@
+pub(crate) mod channel;
 pub(crate) mod curve;
+mod dim;
 mod ghost;
+mod morph;
 mod peek;
+pub(crate) mod spring;
+mod transform;
+pub(crate) mod window;
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
 
 pub(crate) use ghost::Ghost;
+pub(crate) use morph::Morph;
 pub(crate) use peek::Peek;
+pub(crate) use transform::Pose;
+pub(crate) use window::Animation;
 
-use crate::rect::{Area, Rect};
+use crate::rect::Rect;
 use crate::scene::Motion;
+use crate::settings::Settings;
 use crate::state::State;
 
-const OPEN_SCALE: f32 = 0.94;
-const OPEN_RISE: f32 = 8.0;
-const CLOSE_SCALE: f32 = 0.95;
-const FADE_SECONDS: f32 = 0.167;
-const SMALLEST_SCALE: f32 = 0.04;
+const ICON_WAIT: Duration = Duration::from_millis(100);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Kind {
     Open,
-    Close,
-    Minimize(Rect),
-    Restore(Rect),
+    Minimize,
+    Restore,
     Slide(i32),
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Animation {
-    pub(crate) kind: Kind,
-    pub(crate) started: Instant,
+struct Opening {
+    since: Instant,
+    dialog: bool,
 }
 
 #[derive(Default)]
@@ -40,96 +44,114 @@ pub(crate) struct Motions {
     pub(crate) windows: HashMap<ObjectId, Animation>,
     pub(crate) ghosts: Vec<Ghost>,
     pub(crate) peek: Option<Peek>,
+    pub(crate) morphs: HashMap<ObjectId, Morph>,
+    pub(crate) dims: HashMap<ObjectId, dim::Dim>,
+    opening: HashMap<ObjectId, Opening>,
     pub(crate) now: Option<Instant>,
+    pub(crate) moves: bool,
+    pub(crate) still: bool,
 }
 
-impl Animation {
-    fn new(kind: Kind) -> Self {
-        Self {
-            kind,
-            started: Instant::now(),
-        }
+impl Motions {
+    pub(crate) fn following(settings: &Settings) -> Self {
+        let mut motions = Self::default();
+        motions.follow(settings);
+        motions
     }
 
-    fn progress(self, now: Instant) -> (f32, f32) {
-        let seconds = now.saturating_duration_since(self.started).as_secs_f32();
-        (curve::smooth(seconds), curve::fade(seconds, FADE_SECONDS))
-    }
-
-    pub(crate) fn finished(self, now: Instant) -> bool {
-        let (spring, fade) = self.progress(now);
-        match self.kind {
-            Kind::Open => curve::settled(spring) && fade >= 1.0,
-            Kind::Close => fade >= 1.0,
-            Kind::Minimize(_) | Kind::Restore(_) | Kind::Slide(_) => curve::settled(spring),
-        }
-    }
-
-    pub(crate) fn hides_after(self) -> bool {
-        matches!(self.kind, Kind::Minimize(_) | Kind::Close)
-    }
-
-    pub(crate) fn motion(self, frame: Rect, now: Instant) -> Motion {
-        let (spring, fade) = self.progress(now);
-        let area = Area::of(frame);
-        let center = (area.x + area.width / 2.0, area.y + area.height / 2.0);
-        let toward = |target: Rect| {
-            let target = Area::of(target);
-            let scale = (target.width / area.width)
-                .min(target.height / area.height)
-                .max(SMALLEST_SCALE);
-            let offset = (
-                target.x + target.width / 2.0 - center.0,
-                target.y + target.height / 2.0 - center.1,
-            );
-            (scale, offset)
-        };
-        let (scale, offset, opacity) = match self.kind {
-            Kind::Open => (
-                OPEN_SCALE + (1.0 - OPEN_SCALE) * spring,
-                (0.0, OPEN_RISE * (1.0 - spring)),
-                fade,
-            ),
-            Kind::Close => (1.0 - (1.0 - CLOSE_SCALE) * spring, (0.0, 0.0), 1.0 - fade),
-            Kind::Minimize(target) => {
-                let (scale, offset) = toward(target);
-                (
-                    1.0 + (scale - 1.0) * spring,
-                    (offset.0 * spring, offset.1 * spring),
-                    1.0 - curve::window(spring, 0.4, 0.95),
-                )
-            }
-            Kind::Restore(target) => {
-                let (scale, offset) = toward(target);
-                let away = 1.0 - spring;
-                (
-                    1.0 + (scale - 1.0) * away,
-                    (offset.0 * away, offset.1 * away),
-                    curve::window(spring, 0.0, 0.4),
-                )
-            }
-            Kind::Slide(by) => (1.0, (0.0, -(by as f32) * (1.0 - spring)), 1.0),
-        };
-        Motion {
-            scale,
-            origin: center,
-            offset,
-            opacity,
-        }
+    fn follow(&mut self, settings: &Settings) {
+        self.still = !settings.desktop().animations;
+        self.moves = !settings.reduced_motion();
     }
 }
 
 impl State {
-    pub(crate) fn animate(&mut self, window: &ObjectId, kind: Kind) {
-        self.motions
-            .windows
-            .insert(window.clone(), Animation::new(kind));
+    pub(crate) fn follow_motion_settings(&mut self) {
+        self.motions.follow(&self.settings);
+    }
+
+    pub(crate) fn animate(&mut self, id: &ObjectId, kind: Kind) {
+        let now = Instant::now();
         self.damaged = true;
+        if self.motions.still {
+            self.motions.windows.remove(id);
+            self.motions.opening.remove(id);
+            return;
+        }
+        let Some(frame) = self.window_frame(id) else {
+            return;
+        };
+        let running = self
+            .motions
+            .windows
+            .get(id)
+            .map(|animation| animation.pose(frame, now));
+        let moves = self.motions.moves;
+        let animation = match kind {
+            Kind::Open => {
+                let dialog = self.opens_as_dialog(id);
+                self.motions.windows.remove(id);
+                self.motions
+                    .opening
+                    .insert(id.clone(), Opening { since: now, dialog });
+                self.start_opening(id, now);
+                return;
+            }
+            Kind::Minimize => {
+                let target = self.minimize_target(id).filter(|_| moves);
+                window::minimize(frame, target, running.unwrap_or_else(Pose::identity), now)
+            }
+            Kind::Restore => {
+                let target = self.minimize_target(id).filter(|_| moves);
+                window::restore(frame, target, running, now)
+            }
+            Kind::Slide(by) => {
+                let from = running.unwrap_or_else(Pose::identity);
+                window::glide(frame, from.moved((0.0, -(by as f32))), now)
+            }
+        };
+        self.motions.windows.insert(id.clone(), animation);
+    }
+
+    fn start_opening(&mut self, id: &ObjectId, now: Instant) {
+        let Some(opening) = self.motions.opening.get(id) else {
+            return;
+        };
+        let icon = self.open_origin(id);
+        let waited = now.saturating_duration_since(opening.since) >= ICON_WAIT;
+        if icon.is_none() && self.awaits_icon(id) && !waited {
+            return;
+        }
+        let dialog = opening.dialog;
+        self.motions.opening.remove(id);
+        let Some(frame) = self.window_frame(id) else {
+            return;
+        };
+        let animation = window::open(frame, dialog, icon, self.motions.moves, now);
+        self.motions.windows.insert(id.clone(), animation);
+        self.damaged = true;
+    }
+
+    pub(crate) fn icon_placed(&mut self, id: &ObjectId) {
+        if self.motions.opening.contains_key(id) {
+            self.start_opening(id, Instant::now());
+        }
+    }
+
+    pub(crate) fn forget_motions(&mut self, id: &ObjectId) {
+        self.motions.windows.remove(id);
+        self.motions.opening.remove(id);
+        self.motions.dims.remove(id);
+        if let Some(morph) = self.motions.morphs.remove(id) {
+            morph.forget(&mut self.renderer);
+        }
     }
 
     pub(crate) fn animating(&self) -> bool {
         !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()
+            || !self.motions.opening.is_empty()
+            || !self.motions.morphs.is_empty()
             || self.turning().is_some()
             || self.access_animating()
             || self
@@ -140,6 +162,7 @@ impl State {
             || self.motions.now.is_some_and(|now| {
                 self.tile_preview.moving(now)
                     || self.flash.flashing(now)
+                    || self.dims_moving(now)
                     || self
                         .motions
                         .peek
@@ -149,9 +172,21 @@ impl State {
     }
 
     pub(crate) fn window_motion(&self, window: &ObjectId, frame: Rect) -> Motion {
-        match (self.motions.windows.get(window), self.motions.now) {
-            (Some(animation), Some(now)) => animation.motion(frame, now),
-            _ => Motion::default(),
+        if self.motions.opening.contains_key(window) {
+            return Motion {
+                opacity: 0.0,
+                ..Motion::default()
+            };
+        }
+        let Some(now) = self.motions.now else {
+            return Motion::default();
+        };
+        if let Some(morph) = self.motions.morphs.get(window) {
+            return morph.live_motion(frame, now);
+        }
+        match self.motions.windows.get(window) {
+            Some(animation) => animation.motion(frame, now),
+            None => Motion::default(),
         }
     }
 
@@ -159,13 +194,17 @@ impl State {
         self.motions
             .windows
             .get(window)
-            .is_some_and(|animation| animation.hides_after())
+            .is_some_and(Animation::hides_after)
     }
 
     pub(crate) fn advance_motions(&mut self) {
         let now = Instant::now();
         self.motions.now = Some(now);
         self.tile_preview.advance(now);
+        let waiting: Vec<ObjectId> = self.motions.opening.keys().cloned().collect();
+        for id in waiting {
+            self.start_opening(&id, now);
+        }
         self.flash.advance(now);
         self.advance_slide(now);
         self.motions
@@ -185,7 +224,9 @@ impl State {
                 .partition(|ghost| ghost.animation.finished(now));
         self.motions.ghosts = running;
         for ghost in finished {
-            ghost.forget(&mut self.renderer);
+            ghost.picture.forget(&mut self.renderer);
         }
+        self.advance_morphs(now);
+        self.advance_dims(now);
     }
 }

@@ -59,6 +59,8 @@ impl Draw<'_> {
             turn: turn.transform.into(),
             spin: UPRIGHT,
             clip: UNCLIPPED,
+            dim: 0.0,
+            padding: 0.0,
         }));
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         self.barrier(target.image, &attachment(family), &SHARED);

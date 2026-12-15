@@ -61,7 +61,7 @@ fn fitted(frame: Rect, area: Rect, opacity: f32) -> Motion {
     let x = (area.x0 as f32 + (area.width() as f32 - width * scale) / 2.0).round();
     let y = (area.y0 as f32 + (area.height() as f32 - height * scale) / 2.0).round();
     Motion {
-        scale,
+        scale: (scale, scale),
         origin: (frame.x0 as f32, frame.y0 as f32),
         offset: (x - frame.x0 as f32, y - frame.y0 as f32),
         opacity,

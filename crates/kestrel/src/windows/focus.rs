@@ -1,11 +1,8 @@
 use wayland_server::backend::ObjectId;
 
 use crate::motion::Kind;
-use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
-
-const ICON_FALLBACK: i32 = 48;
 
 impl Windows {
     pub(crate) fn restack(&mut self) {
@@ -103,8 +100,7 @@ impl State {
         };
         let restored = std::mem::replace(&mut window.minimized, false);
         if restored {
-            let icon = self.icon_of(id);
-            self.animate(id, Kind::Restore(icon));
+            self.animate(id, Kind::Restore);
             self.window_state_changed(id);
         }
         self.focus(Some(id.clone()));
@@ -119,33 +115,11 @@ impl State {
             return;
         }
         window.minimized = true;
-        let icon = self.icon_of(id);
-        self.animate(id, Kind::Minimize(icon));
+        self.animate(id, Kind::Minimize);
         if self.windows.focused.as_ref() == Some(id) {
             self.focus(None);
         }
         self.window_state_changed(id);
-    }
-
-    fn icon_of(&self, id: &ObjectId) -> Rect {
-        let usable = self
-            .windows
-            .window(id)
-            .map_or_else(Rect::default, |window| self.window_rects(window).1);
-        let fallback = Rect::new(
-            usable.x0 + usable.width() / 2 - ICON_FALLBACK / 2,
-            usable.y1 - ICON_FALLBACK,
-            ICON_FALLBACK,
-            ICON_FALLBACK,
-        );
-        self.windows
-            .window(id)
-            .and_then(|window| window.icon.as_ref())
-            .and_then(|(surface, rect)| {
-                let origin = self.windows.geometry_origin(surface)?;
-                Some(rect.translate(origin.0, origin.1))
-            })
-            .unwrap_or(fallback)
     }
 
     pub(crate) fn refocus(&mut self) {

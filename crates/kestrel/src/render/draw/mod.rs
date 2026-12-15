@@ -262,7 +262,7 @@ impl<'a> Draw<'a> {
                 view,
                 item.destination,
                 item.source,
-                item.opacity,
+                (item.opacity, item.dim),
                 opaque,
                 item.shape,
             );
@@ -408,7 +408,7 @@ impl<'a> Draw<'a> {
         view: vk::ImageView,
         destination: Area,
         source: [f32; 4],
-        opacity: f32,
+        (opacity, dim): (f32, f32),
         opaque: bool,
         shape: Option<Shape>,
     ) {
@@ -427,6 +427,8 @@ impl<'a> Draw<'a> {
             turn: 0,
             spin: UPRIGHT,
             clip: UNCLIPPED,
+            dim,
+            padding: 0.0,
         }));
     }
 

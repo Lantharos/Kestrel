@@ -49,6 +49,7 @@ pub(crate) struct Properties {
     pub(crate) class: Class,
     pub(crate) decorations: bool,
     pub(crate) normal: bool,
+    pub(crate) dialog: bool,
     pub(crate) delete: bool,
     pub(crate) take_focus: bool,
     pub(crate) ping: bool,
@@ -115,6 +116,7 @@ impl Wm {
         let mut properties = Properties {
             decorations: true,
             normal: true,
+            dialog: false,
             input: true,
             ..Properties::default()
         };
@@ -204,13 +206,10 @@ impl Wm {
                 };
             }
             atom if atom == atoms._NET_WM_WINDOW_TYPE => {
-                properties.normal = self.atoms_of(window, atom).first().is_none_or(|kind| {
-                    [
-                        atoms._NET_WM_WINDOW_TYPE_NORMAL,
-                        atoms._NET_WM_WINDOW_TYPE_DIALOG,
-                    ]
-                    .contains(kind)
-                });
+                let kind = self.atoms_of(window, atom).first().copied();
+                properties.dialog = kind == Some(atoms._NET_WM_WINDOW_TYPE_DIALOG);
+                properties.normal = properties.dialog
+                    || kind.is_none_or(|kind| kind == atoms._NET_WM_WINDOW_TYPE_NORMAL);
             }
             atom if atom == atoms._GTK_FRAME_EXTENTS => {
                 properties.margins = match self.atoms_of(window, atom)[..] {

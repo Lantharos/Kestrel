@@ -17,7 +17,7 @@ pub(crate) struct Look {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Motion {
-    pub(crate) scale: f32,
+    pub(crate) scale: (f32, f32),
     pub(crate) origin: (f32, f32),
     pub(crate) offset: (f32, f32),
     pub(crate) opacity: f32,
@@ -26,7 +26,7 @@ pub(crate) struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
-            scale: 1.0,
+            scale: (1.0, 1.0),
             origin: (0.0, 0.0),
             offset: (0.0, 0.0),
             opacity: 1.0,
@@ -37,11 +37,15 @@ impl Default for Motion {
 impl Motion {
     pub(crate) fn apply(self, area: Area) -> Area {
         Area {
-            x: self.origin.0 + (area.x - self.origin.0) * self.scale + self.offset.0,
-            y: self.origin.1 + (area.y - self.origin.1) * self.scale + self.offset.1,
-            width: area.width * self.scale,
-            height: area.height * self.scale,
+            x: self.origin.0 + (area.x - self.origin.0) * self.scale.0 + self.offset.0,
+            y: self.origin.1 + (area.y - self.origin.1) * self.scale.1 + self.offset.1,
+            width: area.width * self.scale.0,
+            height: area.height * self.scale.1,
         }
+    }
+
+    pub(crate) fn smaller_scale(self) -> f32 {
+        self.scale.0.min(self.scale.1)
     }
 }
 
@@ -56,10 +60,14 @@ impl Look {
         }
     }
 
-    pub(crate) fn shape(self, motion: Motion) -> Option<Shape> {
+    pub(crate) fn rounded(self) -> bool {
+        self.radius > 0.0
+    }
+
+    pub(crate) fn shape(self, area: Area, scale: f32) -> Option<Shape> {
         (self.radius > 0.0).then(|| Shape {
-            area: motion.apply(Area::of(self.frame)),
-            radius: self.radius * motion.scale,
+            area,
+            radius: self.radius * scale,
             outline: if self.outline { OUTLINE } else { 0.0 },
             round: false,
         })
@@ -67,11 +75,12 @@ impl Look {
 
     pub(crate) fn shadow(self, motion: Motion) -> Option<ShadowDraw> {
         let (blur, offset, alpha) = if self.focused { FOCUSED_SHADOW } else { SHADOW };
+        let scale = motion.smaller_scale();
         self.shadow.then(|| ShadowDraw {
             frame: motion.apply(Area::of(self.frame)),
-            radius: self.radius * motion.scale,
-            blur: blur * motion.scale,
-            offset: offset * motion.scale,
+            radius: self.radius * scale,
+            blur: blur * scale,
+            offset: offset * scale,
             alpha: alpha * motion.opacity,
         })
     }

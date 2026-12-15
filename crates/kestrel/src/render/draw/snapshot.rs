@@ -83,7 +83,7 @@ impl Draw<'_> {
                 view,
                 item.destination,
                 item.source,
-                item.opacity,
+                (item.opacity, item.dim),
                 opaque,
                 item.shape,
             );

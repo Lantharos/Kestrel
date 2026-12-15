@@ -1,5 +1,8 @@
 mod edges;
 mod snap;
+mod throw;
+
+use std::time::Instant;
 
 use wayland_server::backend::ObjectId;
 
@@ -8,6 +11,7 @@ use crate::state::State;
 
 pub(crate) use edges::Edge;
 pub(crate) use snap::Snapped;
+use throw::Throw;
 
 pub(crate) const EDGE_TOP: u32 = 1;
 pub(crate) const EDGE_BOTTOM: u32 = 2;
@@ -21,6 +25,7 @@ pub(crate) enum Grab {
         start: (i32, i32),
         size: (i32, i32),
         zone: Option<Rect>,
+        throw: Throw,
     },
     Resize {
         window: ObjectId,
@@ -70,6 +75,7 @@ impl State {
             start,
             size: window.size,
             zone: None,
+            throw: Throw::default(),
         });
     }
 
@@ -114,6 +120,9 @@ impl State {
                     start.1 + (y - pointer.1).round() as i32,
                 );
                 let (id, shown) = (window.clone(), *zone);
+                if let Some(Grab::Move { throw, .. }) = &mut self.windows.grab {
+                    throw.sample(Instant::now(), (x, y));
+                }
                 if let Some(window) = self.windows.window_mut(&id)
                     && window.position != position
                 {
@@ -185,10 +194,11 @@ impl State {
                 window,
                 size,
                 zone: Some(zone),
+                throw,
                 ..
             } => {
                 self.preview_tile(&window, None);
-                self.snap(&window, zone, size);
+                self.snap(&window, zone, size, throw.velocity(Instant::now()));
             }
             Grab::Resize { window, .. } => {
                 if let Some(state) = self.windows.window_mut(&window) {

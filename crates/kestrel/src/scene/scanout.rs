@@ -29,7 +29,8 @@ impl State {
             && top.motion.opacity >= 1.0
             && top.glass.is_none()
             && top.source == WHOLE
-            && top.look.and_then(|look| look.shape(top.motion)).is_none();
+            && top.dim == 0.0
+            && top.look.is_none_or(|look| !look.rounded());
         plain.then_some(&top.surface)
     }
 

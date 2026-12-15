@@ -1,4 +1,5 @@
 mod decoration;
+mod dialog;
 mod layer;
 mod popup;
 mod toplevel;
@@ -23,6 +24,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
     display.create_global::<State, ZwlrLayerShellV1, _>(5, permitted.clone());
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
+    display.create_global::<State, wayland_protocols::xdg::dialog::v1::server::xdg_wm_dialog_v1::XdgWmDialogV1, ()>(1, ());
 }
 
 pub(crate) fn raw<T: Into<u32>>(value: WEnum<T>) -> u32 {

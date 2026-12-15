@@ -100,6 +100,10 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::SetAppId { app_id } => {
                 state.describe_window(surface, None, Some(Class::of(app_id)))
             }
+            xdg_toplevel::Request::SetParent { parent } => {
+                let parent = parent.and_then(|parent| parent.data::<ObjectId>().cloned());
+                state.set_parent(surface, parent);
+            }
             xdg_toplevel::Request::SetMinimized => state.minimize_window(surface),
             xdg_toplevel::Request::SetMaximized => state.set_maximized(surface, true),
             xdg_toplevel::Request::UnsetMaximized => state.set_maximized(surface, false),

@@ -52,11 +52,22 @@ pub(crate) struct Element {
     pub(crate) motion: Motion,
     pub(crate) copy: Option<ObjectId>,
     pub(crate) lane: Option<usize>,
+    pub(crate) piece: u8,
+    pub(crate) shaped: Option<Area>,
+    pub(crate) dim: f32,
 }
 
 impl Element {
     pub(crate) fn shown(&self) -> Area {
         self.motion.apply(Area::of(self.rect))
+    }
+
+    pub(crate) fn outline(&self) -> Option<Area> {
+        let look = self.look?;
+        Some(
+            self.shaped
+                .unwrap_or_else(|| self.motion.apply(Area::of(look.frame))),
+        )
     }
 
     pub(crate) fn bounds(&self) -> Rect {
@@ -226,12 +237,7 @@ impl State {
         let mut ghosts = self.motions.ghosts.iter().peekable();
         for (depth, window) in self.windows.stack.iter().enumerate() {
             while let Some(ghost) = ghosts.next_if(|ghost| ghost.depth <= depth) {
-                elements.extend(ghost.element().map(|mut element| {
-                    if let Some(now) = now {
-                        element.motion = ghost.animation.motion(ghost.look.frame, now);
-                    }
-                    element
-                }));
+                elements.extend(ghost.element(now));
             }
             let shift = self.slide_shift(window);
             if shift.is_none() && !self.shows_while_hidden(&window.surface) {
@@ -249,6 +255,7 @@ impl State {
             motion.offset.0 += shift.unwrap_or(0.0);
             motion.opacity *= self.slide_opacity(&window.surface);
             let lane = self.lane_of(window);
+            let dim = self.dim_of(&window.surface);
             elements.extend(self.tile_preview_below(&window.surface));
             let start = elements.len();
             self.push_window(window, frame, elements, window.visible());
@@ -256,6 +263,7 @@ impl State {
                 element.shadow = index == 0;
                 element.motion = motion;
                 element.lane = lane;
+                element.dim = dim;
             }
             if let Some(mut flash) = self.window_flash(window, frame) {
                 flash.motion = Motion {
@@ -264,6 +272,7 @@ impl State {
                 };
                 elements.push(flash);
             }
+            elements.extend(self.morph_elements(&window.surface));
             let popups = elements.len();
             for popup in self.windows.popups_of(&window.surface) {
                 if let Some(origin) = self.windows.surface_origin(&popup.surface) {
@@ -276,12 +285,7 @@ impl State {
             }
         }
         for ghost in ghosts {
-            elements.extend(ghost.element().map(|mut element| {
-                if let Some(now) = now {
-                    element.motion = ghost.animation.motion(ghost.look.frame, now);
-                }
-                element
-            }));
+            elements.extend(ghost.element(now));
         }
     }
 
@@ -406,6 +410,9 @@ impl State {
                         motion: Motion::default(),
                         copy: None,
                         lane: None,
+                        piece: 0,
+                        shaped: None,
+                        dim: 0.0,
                     });
                 }
                 continue;

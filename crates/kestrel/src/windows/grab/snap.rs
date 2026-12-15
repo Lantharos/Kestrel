@@ -80,10 +80,18 @@ impl State {
         )
     }
 
-    pub(super) fn snap(&mut self, id: &ObjectId, tile: Rect, restore: (i32, i32)) {
+    pub(super) fn snap(
+        &mut self,
+        id: &ObjectId,
+        tile: Rect,
+        restore: (i32, i32),
+        thrown: Option<(f32, f32)>,
+    ) {
         let usable = self.output_rects_for(tile).1;
+        let start = self.begin_morph(id, thrown);
         if tile == usable {
             self.set_maximized(id, true);
+            self.finish_morph(id, start);
             return;
         }
         let Some(window) = self.windows.window_mut(id) else {
@@ -99,6 +107,7 @@ impl State {
         window.size = (tile.width(), tile.height() - bar);
         self.damaged = true;
         self.configure_window(id);
+        self.finish_morph(id, start);
     }
 
     pub(super) fn loosen_for_move(&mut self, id: &ObjectId) {
@@ -114,9 +123,15 @@ impl State {
             window.size.1 + bar,
         );
         let snapped = window.snapped.take();
+        let start;
         if window.maximized {
+            start = self.begin_morph(id, None);
             self.set_maximized(id, false);
         } else if let Some(snapped) = snapped.filter(|snapped| snapped.tile == frame) {
+            start = self.begin_morph(id, None);
+            let Some(window) = self.windows.window_mut(id) else {
+                return;
+            };
             window.size = snapped.restore;
             self.configure_window(id);
         } else {
@@ -134,5 +149,6 @@ impl State {
             frame.y0 + bar,
         );
         self.damaged = true;
+        self.finish_morph(id, start);
     }
 }

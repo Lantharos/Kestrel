@@ -30,6 +30,9 @@ const NUM_LOCK: &str = "/org/gnome/desktop/peripherals/keyboard/numlock-state";
 const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
+const ATTACH_MODAL_DIALOGS: &str = "/org/gnome/mutter/attach-modal-dialogs";
+const CENTER_NEW_WINDOWS: &str = "/org/gnome/mutter/center-new-windows";
+const AUTO_MAXIMIZE: &str = "/org/gnome/mutter/auto-maximize";
 const ENABLE_ANIMATIONS: &str = "/org/gnome/desktop/interface/enable-animations";
 const REDUCED_MOTION: &str = "/org/gnome/desktop/a11y/interface/reduced-motion";
 const ORIENTATION_LOCK: &str = "/com/lantharos/kestrel/touchscreen/orientation-lock";
@@ -147,26 +150,49 @@ impl Settings {
         while rustix::io::read(&self.inotify, &mut buffer).is_ok_and(|read| read > 0) {}
     }
 
-    pub(crate) fn scheme(&self) -> Scheme {
-        let dark = File::from_file(&self.database)
+    fn flag(&self, key: &str, default: bool) -> bool {
+        File::from_file(&self.database)
             .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<String>(COLOR_SCHEME).ok())
-            .is_some_and(|scheme| scheme == "prefer-dark");
-        if dark { Scheme::Dark } else { Scheme::Light }
+            .and_then(|file| file.hash_table().ok()?.get::<bool>(key).ok())
+            .unwrap_or(default)
+    }
+
+    fn choice(&self, key: &str) -> Option<String> {
+        File::from_file(&self.database)
+            .ok()
+            .and_then(|file| file.hash_table().ok()?.get::<String>(key).ok())
+    }
+
+    pub(crate) fn scheme(&self) -> Scheme {
+        if self
+            .choice(COLOR_SCHEME)
+            .is_some_and(|scheme| scheme == "prefer-dark")
+        {
+            Scheme::Dark
+        } else {
+            Scheme::Light
+        }
     }
 
     pub(crate) fn refresh_follows_fullscreen(&self) -> bool {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<String>(VARIABLE_REFRESH).ok())
+        self.choice(VARIABLE_REFRESH)
             .is_some_and(|choice| choice == "fullscreen")
     }
 
     pub(crate) fn edge_tiling(&self) -> bool {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<bool>(EDGE_TILING).ok())
-            .unwrap_or(true)
+        self.flag(EDGE_TILING, true)
+    }
+
+    pub(crate) fn attach_modal_dialogs(&self) -> bool {
+        self.flag(ATTACH_MODAL_DIALOGS, true)
+    }
+
+    pub(crate) fn center_new_windows(&self) -> bool {
+        self.flag(CENTER_NEW_WINDOWS, true)
+    }
+
+    pub(crate) fn auto_maximize(&self) -> bool {
+        self.flag(AUTO_MAXIMIZE, true)
     }
 
     pub(crate) fn bell_flash(&self) -> Option<BellFlash> {

@@ -35,6 +35,7 @@ impl State {
             self.renderer.textures.forget(texture);
         }
         self.motions.ghosts.clear();
+        self.motions.morphs.clear();
         self.dmabuf_textures
             .retain(|_, texture| !gone.contains(texture));
         self.orphaned_textures

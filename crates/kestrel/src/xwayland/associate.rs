@@ -49,6 +49,7 @@ impl State {
         window.decorated = decorations && properties.framed();
         window.listing.title = properties.title.clone();
         window.pid = properties.pid;
+        window.x11_dialog = properties.dialog;
         let class = properties.class.clone();
         let (maximized, fullscreen) = (x11.wants_maximized, x11.wants_fullscreen);
         self.set_role(&surface, Role::Toplevel);
