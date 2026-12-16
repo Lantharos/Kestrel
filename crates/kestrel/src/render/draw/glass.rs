@@ -36,6 +36,7 @@ impl Draw<'_> {
         source: vk::ImageView,
         source_size: (u32, u32),
         area: Rect,
+        kept: Rect,
         levels: Range<usize>,
     ) {
         let blur = self
@@ -73,13 +74,19 @@ impl Draw<'_> {
         for index in (0..chain.len() - 1).rev() {
             let (image, view, size) = chain[index];
             let (_, larger_view, larger_size) = chain[index + 1];
+            let level = first + index + 1;
+            let needed = kept
+                .grow(upsampled_reach(level))
+                .scale_down(1 << level)
+                .grow(2)
+                .intersect(areas[index]);
             self.barrier(image, &SAMPLED, &ATTACHMENT);
-            self.begin(view, size, areas[index], None);
+            self.begin(view, size, needed, None);
             self.bind_source(up, larger_view);
             self.push(bytemuck::bytes_of(&pass(
                 size,
                 texel(larger_size, 0.5),
-                areas[index],
+                needed,
                 [0.0; 4],
                 None,
             )));
@@ -121,11 +128,13 @@ impl Draw<'_> {
         let size = self.size;
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
         let reach = glass.material.reach(glass.frost);
+        let kept = bounds(pieces);
         self.barrier(image, &ATTACHMENT, &SAMPLED);
         self.blur_chain(
             view,
             size,
-            bounds(pieces).grow(reach).intersect(full),
+            kept.grow(reach).intersect(full),
+            kept,
             0..glass.material.levels(),
         );
         self.barrier(image, &SAMPLED, &ATTACHMENT);
@@ -187,6 +196,10 @@ impl Draw<'_> {
             }));
         }
     }
+}
+
+fn upsampled_reach(level: usize) -> i32 {
+    4 * ((1 << level) - 1)
 }
 
 pub(super) fn pass(

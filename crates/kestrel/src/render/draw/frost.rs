@@ -48,7 +48,13 @@ impl Draw<'_> {
         self.barrier(wallpaper.image, &ATTACHMENT, &SAMPLED);
         let output = Rect::new(0, 0, whole.width() * 2, whole.height() * 2);
         for (target, material) in blurred {
-            self.blur_chain(wallpaper.view, wallpaper.size, output, 1..material.levels());
+            self.blur_chain(
+                wallpaper.view,
+                wallpaper.size,
+                output,
+                output,
+                1..material.levels(),
+            );
             let blur = self.blur.as_ref().expect("frosting needs blur images");
             let (source, source_size) = (blur.levels[1].view, blur.levels[1].size);
             self.barrier(target.image, &RELEASED, &ATTACHMENT);

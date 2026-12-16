@@ -56,13 +56,9 @@ impl Draw<'_> {
         let copied = slab.intersect(full);
         let frosted = glass.frost > 0.0;
         if frosted {
+            let area = slab.grow(Material::Rina.reach(glass.frost)).intersect(full);
             self.barrier(image, &ATTACHMENT, &SAMPLED);
-            self.blur_chain(
-                view,
-                size,
-                slab.grow(Material::Rina.reach(glass.frost)).intersect(full),
-                0..Material::Rina.levels(),
-            );
+            self.blur_chain(view, size, area, area, 0..Material::Rina.levels());
             self.barrier(image, &SAMPLED, &COPY_SOURCE);
         } else {
             self.barrier(image, &ATTACHMENT, &COPY_SOURCE);
