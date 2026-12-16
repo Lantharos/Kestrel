@@ -19,6 +19,7 @@ mod withhold;
 pub(crate) enum KeyboardRequest {
     Keymap(Xkb, u32),
     Group(u32),
+    NumLock(bool),
 }
 
 pub(crate) struct InputSources {
@@ -63,6 +64,9 @@ impl InputSources {
         sources.load(settings);
         sources.requests.clear();
         sources
+            .requests
+            .extend(sources.settings.num_lock.map(KeyboardRequest::NumLock));
+        sources
     }
 
     pub(crate) fn initial(&self) -> (Xkb, u32) {
@@ -74,6 +78,13 @@ impl InputSources {
     }
 
     pub(crate) fn reload(&mut self, settings: Sources) {
+        if let Some(on) = settings
+            .num_lock
+            .filter(|&on| self.settings.num_lock != Some(on))
+        {
+            self.requests.push(KeyboardRequest::NumLock(on));
+        }
+        self.settings.num_lock = settings.num_lock;
         if settings.chosen == self.settings.chosen
             && settings.options == self.settings.options
             && settings.model == self.settings.model

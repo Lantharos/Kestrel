@@ -26,6 +26,7 @@ const RECENT_SOURCES: &str = "/org/gnome/desktop/input-sources/mru-sources";
 const XKB_OPTIONS: &str = "/org/gnome/desktop/input-sources/xkb-options";
 const XKB_MODEL: &str = "/org/gnome/desktop/input-sources/xkb-model";
 const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
+const NUM_LOCK: &str = "/org/gnome/desktop/peripherals/keyboard/numlock-state";
 const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
@@ -108,6 +109,7 @@ pub(crate) struct Sources {
     pub(crate) options: String,
     pub(crate) model: String,
     pub(crate) per_window: bool,
+    pub(crate) num_lock: Option<bool>,
 }
 
 pub(crate) struct Settings {
@@ -245,6 +247,7 @@ impl Settings {
                 .join(","),
             model: table.get::<String>(XKB_MODEL).unwrap_or_default(),
             per_window: table.get::<bool>(PER_WINDOW).unwrap_or(false),
+            num_lock: table.get::<bool>(NUM_LOCK).ok(),
         }
     }
 }

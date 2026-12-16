@@ -149,6 +149,12 @@ impl Backend {
         events
     }
 
+    pub(crate) fn lock_num(&mut self, on: bool) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().lock_num(on, &mut events);
+        events
+    }
+
     fn keyboard(&mut self) -> &mut keyboard::Keyboard {
         match self {
             Self::Host(host) => &mut host.keyboard,

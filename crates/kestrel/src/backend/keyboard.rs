@@ -85,13 +85,33 @@ impl Keyboard {
         group: u32,
         events: &mut Vec<Event>,
     ) -> Result<(), Error> {
+        let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED);
         self.keymap = xkb.compile(&self.context)?;
         self.state = xkb::State::new(&self.keymap);
+        self.state.update_mask(0, 0, locked, 0, 0, group);
         self.text = self.keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         events.push(self.keymap_event()?);
         self.modifiers = [u32::MAX; 4];
         self.lock_group(group, events);
         Ok(())
+    }
+
+    pub(crate) fn lock_num(&mut self, on: bool, events: &mut Vec<Event>) {
+        let index = self.keymap.mod_get_index(xkb::MOD_NAME_NUM);
+        if index == xkb::MOD_INVALID {
+            return;
+        }
+        let num = 1 << index;
+        let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED);
+        self.state.update_mask(
+            self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED),
+            self.state.serialize_mods(xkb::STATE_MODS_LATCHED),
+            if on { locked | num } else { locked & !num },
+            0,
+            0,
+            self.group,
+        );
+        self.announce_modifiers(events);
     }
 
     pub(crate) fn lock_group(&mut self, group: u32, events: &mut Vec<Event>) {

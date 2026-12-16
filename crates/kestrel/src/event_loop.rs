@@ -124,6 +124,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 let events = match request {
                     KeyboardRequest::Keymap(xkb, group) => backend.set_keymap(&xkb, group)?,
                     KeyboardRequest::Group(group) => backend.lock_group(group),
+                    KeyboardRequest::NumLock(on) => backend.lock_num(on),
                 };
                 handle_events(&mut state, events)?;
             }
