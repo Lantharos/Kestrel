@@ -40,7 +40,6 @@ impl Ghost {
             texture: self.texture?,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
-            background: false,
             glass: None,
             look: Some(self.look),
             shadow: true,

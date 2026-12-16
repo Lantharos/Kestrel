@@ -3,15 +3,34 @@ use ash::vk;
 use crate::Error;
 use crate::gpu::{Gpu, color_range};
 
-pub(crate) const LUCA_LEVELS: usize = 4;
-pub(crate) const MARIS_LEVELS: usize = 6;
-pub(crate) const LUCA_REACH: i32 = 64;
-pub(crate) const MARIS_SURFACE: [f32; 4] = [0.094, 0.094, 0.106, 0.86];
+const LUCA_LEVELS: usize = 4;
+const MARIS_LEVELS: usize = 5;
+const LUCA_REACH: i32 = 64;
+pub(crate) const WIDEST_REACH: i32 = LUCA_REACH * 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Material {
     Luca,
     Maris,
+    Rina,
+}
+
+impl Material {
+    pub(crate) fn levels(self) -> usize {
+        match self {
+            Self::Maris => MARIS_LEVELS,
+            Self::Luca | Self::Rina => LUCA_LEVELS,
+        }
+    }
+
+    pub(crate) fn reach(self, frost: f32) -> i32 {
+        match self {
+            Self::Luca => LUCA_REACH,
+            Self::Maris => WIDEST_REACH,
+            Self::Rina if frost > 0.0 => LUCA_REACH,
+            Self::Rina => 0,
+        }
+    }
 }
 
 pub(crate) struct Level {
@@ -90,37 +109,37 @@ impl Level {
 
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
-    pub(crate) wallpaper: Level,
-    pub(crate) wallpaper_blur: Level,
-    pub(crate) wallpaper_ready: bool,
+    pub(crate) backdrop: Option<Level>,
 }
 
 impl BlurImages {
     pub(crate) fn new(gpu: &Gpu, size: (u32, u32), format: vk::Format) -> Result<Self, Error> {
-        let chain = vk::ImageUsageFlags::COLOR_ATTACHMENT
-            | vk::ImageUsageFlags::SAMPLED
-            | vk::ImageUsageFlags::TRANSFER_SRC;
+        let chain = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
         let levels = (1..=MARIS_LEVELS as u32)
             .map(|level| Level::new(gpu, (size.0 >> level, size.1 >> level), format, chain))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            wallpaper: Level::new(gpu, size, format, chain)?,
-            wallpaper_blur: Level::new(
-                gpu,
-                levels[0].size,
-                format,
-                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
-            )?,
             levels,
-            wallpaper_ready: false,
+            backdrop: None,
         })
     }
 
+    pub(crate) fn add_backdrop(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+        format: vk::Format,
+    ) -> Result<(), Error> {
+        if self.backdrop.is_none() {
+            let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
+            self.backdrop = Some(Level::new(gpu, size, format, usage)?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn destroy(&self, gpu: &Gpu) {
-        for level in &self.levels {
+        for level in self.levels.iter().chain(&self.backdrop) {
             level.destroy(gpu);
         }
-        self.wallpaper.destroy(gpu);
-        self.wallpaper_blur.destroy(gpu);
     }
 }

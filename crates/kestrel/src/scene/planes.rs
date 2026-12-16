@@ -7,7 +7,6 @@ use crate::backend::{Backend, Placement};
 use crate::capture::Source;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
-use crate::render::LUCA_REACH;
 use crate::render::texture::DmabufParams;
 use crate::scene::Element;
 use crate::state::State;
@@ -62,8 +61,14 @@ impl State {
             .scene
             .elements
             .iter()
-            .filter(|element| element.glass.is_some())
-            .map(|element| element.bounds().grow(LUCA_REACH))
+            .filter_map(|element| {
+                let material = element.glass.as_ref()?.material;
+                Some(
+                    element
+                        .bounds()
+                        .grow(material.reach(self.glass_choice.rina_frost)),
+                )
+            })
             .collect();
         let mut above: Vec<Rect> = Vec::new();
         let mut free = Vec::new();

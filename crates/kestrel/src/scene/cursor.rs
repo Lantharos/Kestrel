@@ -97,7 +97,6 @@ impl State {
             texture: cursor.texture,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
-            background: false,
             glass: None,
             look: None,
             shadow: false,

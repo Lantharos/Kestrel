@@ -9,6 +9,7 @@ use crate::gpu::Gpu;
 const SURFACE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/surface.spv"));
 const BLUR_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/blur.spv"));
 const SHADOW_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.spv"));
+const RINA_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rina.spv"));
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -40,8 +41,24 @@ pub(crate) struct BlurPass {
     pub(crate) shape: [f32; 4],
     pub(crate) radius: f32,
     pub(crate) round: f32,
+    pub(crate) blend: [f32; 2],
     pub(crate) shade: f32,
-    pub(crate) padding: f32,
+    pub(crate) padding: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct RinaPass {
+    pub(crate) output: [f32; 2],
+    pub(crate) texel: [f32; 2],
+    pub(crate) destination: [f32; 4],
+    pub(crate) shade: [f32; 4],
+    pub(crate) slab: [f32; 4],
+    pub(crate) open: [f32; 4],
+    pub(crate) radius: f32,
+    pub(crate) round: f32,
+    pub(crate) frost: f32,
+    pub(crate) scale: f32,
 }
 
 #[repr(C)]
@@ -65,7 +82,8 @@ pub(crate) struct Pipelines {
     pub(crate) up: vk::Pipeline,
     pub(crate) glass: vk::Pipeline,
     pub(crate) outline: vk::Pipeline,
-    pub(crate) solid: vk::Pipeline,
+    pub(crate) maris: vk::Pipeline,
+    pub(crate) rina: vk::Pipeline,
     pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
 }
@@ -84,6 +102,11 @@ impl Pipelines {
                 .descriptor_type(vk::DescriptorType::SAMPLER)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(2)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
         ];
         let set_layout = unsafe {
             device.create_descriptor_set_layout(
@@ -98,6 +121,7 @@ impl Pipelines {
             .size(
                 size_of::<SurfaceDraw>()
                     .max(size_of::<BlurPass>())
+                    .max(size_of::<RinaPass>())
                     .max(size_of::<ShadowPass>()) as u32,
             )];
         let set_layouts = [set_layout];
@@ -126,7 +150,8 @@ impl Pipelines {
             up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
             glass: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_glass", true)?,
             outline: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_outline", true)?,
-            solid: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_solid", true)?,
+            maris: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_maris", true)?,
+            rina: pipeline(gpu, layout, format, RINA_SPIRV, c"fs_main", true)?,
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
             layout,
@@ -142,7 +167,8 @@ impl Pipelines {
                 self.up,
                 self.glass,
                 self.outline,
-                self.solid,
+                self.maris,
+                self.rina,
                 self.shadow,
             ] {
                 gpu.device.destroy_pipeline(pipeline, None);

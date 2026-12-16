@@ -1,5 +1,6 @@
 mod glass;
 mod readback;
+mod rina;
 mod shadow;
 mod snapshot;
 mod spin;
@@ -189,12 +190,9 @@ impl<'a> Draw<'a> {
         region: Rect,
         clear: [f32; 4],
     ) {
-        let wallpaper = self.wants_wallpaper(items);
         let sampled: Vec<&DrawItem> = items
             .iter()
-            .filter(|item| {
-                !item.bounds().intersect(region).is_empty() || (wallpaper && item.background)
-            })
+            .filter(|item| !item.bounds().intersect(region).is_empty())
             .collect();
         let mut imported: Vec<TextureId> = sampled
             .iter()
@@ -206,14 +204,7 @@ impl<'a> Draw<'a> {
         for &id in &imported {
             self.acquire(id);
         }
-        if wallpaper {
-            self.prepare_wallpaper(items, clear);
-        }
-        let visible: Vec<&DrawItem> = items
-            .iter()
-            .filter(|item| !item.bounds().intersect(region).is_empty())
-            .collect();
-        self.draw(image, view, &visible, region, clear);
+        self.draw(image, view, &sampled, region, clear);
         for &id in &imported {
             self.release(id);
         }
@@ -354,11 +345,23 @@ impl<'a> Draw<'a> {
     }
 
     pub(super) fn bind_source(&self, pipeline: vk::Pipeline, view: vk::ImageView) {
+        self.bind_sources(pipeline, view, view);
+    }
+
+    pub(super) fn bind_sources(
+        &self,
+        pipeline: vk::Pipeline,
+        view: vk::ImageView,
+        second: vk::ImageView,
+    ) {
         let device = &self.renderer.gpu.device;
         let pipelines = &self.renderer.pipelines;
-        let image = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let sampled = |view| {
+            [vk::DescriptorImageInfo::default()
+                .image_view(view)
+                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
+        };
+        let (image, second) = (sampled(view), sampled(second));
         let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
         unsafe {
             device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
@@ -376,6 +379,10 @@ impl<'a> Draw<'a> {
                         .dst_binding(1)
                         .descriptor_type(vk::DescriptorType::SAMPLER)
                         .image_info(&sampler),
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(2)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&second),
                 ],
             );
         }

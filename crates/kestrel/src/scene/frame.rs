@@ -84,7 +84,6 @@ impl State {
                 items: &items,
                 damage: &damage,
                 clear: CLEAR,
-                wallpaper_changed: output.wallpaper_changed,
                 readbacks: &readbacks,
                 spin: self.spin_for(key),
             };
@@ -94,7 +93,6 @@ impl State {
             self.queue_presentation(index);
             let output = &mut self.outputs[index];
             output.damage.clear();
-            output.wallpaper_changed = false;
         }
         self.capture_drawn()?;
         let (fence, presentations) = self.renderer.submit()?;
@@ -131,7 +129,7 @@ impl State {
         }
         self.prepare_tile_preview()?;
         let elements = self.build_scene();
-        let (mut damage, wallpaper_changed) = self.scene_damage(&elements);
+        let mut damage = self.scene_damage(&elements);
         if self.scene.scheme != self.scheme {
             self.scene.scheme = self.scheme;
             damage.extend(
@@ -153,7 +151,6 @@ impl State {
                     .map(|rect| rect.intersect(bounds))
                     .filter(|rect| !rect.is_empty()),
             );
-            output.wallpaper_changed |= wallpaper_changed;
             if output.damage.len() > MAX_RECTS {
                 let all = output
                     .damage
@@ -186,21 +183,29 @@ impl State {
                     destination: place(element.shown()),
                     source: element.source,
                     opacity: element.motion.opacity,
-                    background: element.background,
-                    glass: element.glass.as_ref().map(|glass| GlassDraw {
-                        material: glass.material,
-                        pieces: glass
-                            .pieces
-                            .iter()
-                            .map(|piece| GlassPiece {
-                                rect: place(element.motion.apply(Area::of(piece.rect))).bounds(),
-                                radius: piece.radius * scale,
-                                round: piece.round,
-                                shade: piece.shade,
-                            })
-                            .collect(),
-                        shade: glass.scheme.unwrap_or(self.scheme).glass_shade(),
-                        opacity: element.motion.opacity,
+                    glass: element.glass.as_ref().map(|glass| {
+                        let scheme = glass.scheme.unwrap_or(self.scheme);
+                        let (tint, blend) = scheme.maris_tint();
+                        GlassDraw {
+                            material: glass.material,
+                            pieces: glass
+                                .pieces
+                                .iter()
+                                .map(|piece| GlassPiece {
+                                    rect: place(element.motion.apply(Area::of(piece.rect)))
+                                        .bounds(),
+                                    radius: piece.radius * scale,
+                                    round: piece.round,
+                                    shade: piece.shade,
+                                })
+                                .collect(),
+                            shade: scheme.glass_shade(),
+                            tint,
+                            blend,
+                            opacity: element.motion.opacity,
+                            scale,
+                            frost: self.glass_choice.rina_frost,
+                        }
                     }),
                     shape: shape.map(|shape| placed_shape(shape, origin, scale)),
                     shadow: element

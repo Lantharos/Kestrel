@@ -14,7 +14,7 @@ fn key(element: &Element) -> Key<'_> {
 }
 
 impl State {
-    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
+    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> Vec<Rect> {
         let previous: HashMap<Key, &Element> = self
             .scene
             .elements
@@ -22,14 +22,11 @@ impl State {
             .map(|element| (key(element), element))
             .collect();
         let mut damage = Vec::new();
-        let mut wallpaper_changed = false;
         for element in elements {
-            let before = damage.len();
             match previous.get(&key(element)) {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
-                        || old.background != element.background
                         || old.look != element.look
                         || old.shadow != element.shadow
                         || old.motion != element.motion =>
@@ -55,7 +52,6 @@ impl State {
                     }
                 }
             }
-            wallpaper_changed |= element.background && damage.len() > before;
         }
         let current: HashMap<Key, usize> = elements
             .iter()
@@ -65,7 +61,6 @@ impl State {
         for element in &self.scene.elements {
             if !current.contains_key(&key(element)) {
                 damage.push(element.bounds());
-                wallpaper_changed |= element.background;
             }
         }
         let kept_before: Vec<Key> = self
@@ -82,12 +77,11 @@ impl State {
         for (before, now) in kept_before.iter().zip(&kept_now) {
             if *before != key(now) {
                 damage.push(now.bounds());
-                wallpaper_changed |= now.background;
             }
         }
         for surface in self.surfaces.values_mut() {
             surface.damage.clear();
         }
-        (damage, wallpaper_changed)
+        damage
     }
 }

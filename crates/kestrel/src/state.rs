@@ -1,8 +1,7 @@
 use crate::activation::Activation;
 use crate::capture::Captures;
 use crate::motion::Motions;
-use crate::render::Material;
-use crate::settings::{Scheme, Settings};
+use crate::settings::{GlassChoice, Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -36,12 +35,6 @@ pub(crate) enum CursorRequest {
     CursorShape(u32),
     HideCursor,
     Surface,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct GlassChoice {
-    pub(crate) window: Material,
-    pub(crate) transient: Material,
 }
 
 pub(crate) struct State {
@@ -120,10 +113,7 @@ impl State {
             overlaps: Vec::new(),
             decoration_managers: 0,
             motions: Motions::default(),
-            glass_choice: GlassChoice {
-                window: Material::Luca,
-                transient: Material::Luca,
-            },
+            glass_choice: settings.glass(),
             display,
             renderer,
             poller,
@@ -188,6 +178,7 @@ impl State {
             self.scheme = scheme;
             self.damaged = true;
         }
+        self.glass_choice_changed(self.settings.glass());
         self.x11_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);

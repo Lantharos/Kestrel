@@ -3,13 +3,16 @@ use std::os::fd::OwnedFd;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
+use crate::gpu::Gpu;
 use crate::output::map_rect;
 use crate::rect::Rect;
 use crate::render::blur::{BlurImages, Level};
 use crate::render::draw::{Draw, TargetDraw, Turn};
 use crate::render::output::View;
 use crate::render::readback::Target;
-use crate::render::{CANVAS, Drawn, FRAMES_IN_FLIGHT, Pass, Presentation, Renderer, glass};
+use crate::render::{
+    CANVAS, DrawItem, Drawn, FRAMES_IN_FLIGHT, Material, Pass, Presentation, Renderer, glass,
+};
 
 impl Renderer {
     pub(crate) fn render(&mut self, id: u32, pass: &Pass) -> Result<bool, Error> {
@@ -32,18 +35,12 @@ impl Renderer {
             items,
             damage,
             clear,
-            wallpaper_changed,
             spin,
             ..
         } = *pass;
         let logical = view.logical();
         let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
-        if view.blur.is_none() && items.iter().any(|item| item.glass.is_some()) {
-            view.blur = Some(BlurImages::new(&self.gpu, logical, view.format.vk)?);
-        }
-        if wallpaper_changed && let Some(blur) = &mut view.blur {
-            blur.wallpaper_ready = false;
-        }
+        ready_glass(&self.gpu, view, items, logical)?;
         let mut damage: Vec<Rect> = if view.resized || spin.is_some() {
             vec![full]
         } else {
@@ -56,7 +53,7 @@ impl Renderer {
         if damage.is_empty() {
             return Ok(false);
         }
-        glass::spread_damage(items, &mut damage, wallpaper_changed, full);
+        glass::spread_damage(items, &mut damage, full);
         let changed = damage
             .iter()
             .fold(Rect::default(), |all, rect| all.union(*rect));
@@ -142,4 +139,30 @@ impl Renderer {
         }
         Ok((rendered, presentations))
     }
+}
+
+pub(super) fn ready_glass(
+    gpu: &Gpu,
+    view: &mut View,
+    items: &[DrawItem],
+    size: (u32, u32),
+) -> Result<(), Error> {
+    let materials = || {
+        items
+            .iter()
+            .filter_map(|item| Some(item.glass.as_ref()?.material))
+    };
+    if materials().next().is_none() {
+        return Ok(());
+    }
+    let blur = match &mut view.blur {
+        Some(blur) => blur,
+        None => view
+            .blur
+            .insert(BlurImages::new(gpu, size, view.format.vk)?),
+    };
+    if materials().any(|material| material == Material::Rina) {
+        blur.add_backdrop(gpu, size, view.format.vk)?;
+    }
+    Ok(())
 }

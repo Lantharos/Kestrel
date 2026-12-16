@@ -14,7 +14,7 @@ use std::os::fd::OwnedFd;
 use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
-pub(crate) use blur::{LUCA_REACH, Material};
+pub(crate) use blur::Material;
 pub(crate) use output::NewTarget;
 pub(crate) use texture::TextureId;
 
@@ -44,7 +44,6 @@ pub(crate) struct Pass<'a> {
     pub(crate) items: &'a [DrawItem],
     pub(crate) damage: &'a [Rect],
     pub(crate) clear: [f32; 4],
-    pub(crate) wallpaper_changed: bool,
     pub(crate) readbacks: &'a [Readback],
     pub(crate) spin: Option<Spin>,
 }
@@ -54,7 +53,6 @@ pub(crate) struct DrawItem {
     pub(crate) destination: Area,
     pub(crate) source: [f32; 4],
     pub(crate) opacity: f32,
-    pub(crate) background: bool,
     pub(crate) glass: Option<GlassDraw>,
     pub(crate) shape: Option<Shape>,
     pub(crate) shadow: Option<ShadowDraw>,
@@ -67,7 +65,6 @@ impl DrawItem {
             destination,
             source,
             opacity: 1.0,
-            background: false,
             glass: None,
             shape: None,
             shadow: None,
@@ -126,7 +123,11 @@ pub(crate) struct GlassDraw {
     pub(crate) material: Material,
     pub(crate) pieces: Vec<GlassPiece>,
     pub(crate) shade: [f32; 3],
+    pub(crate) tint: [f32; 3],
+    pub(crate) blend: [f32; 2],
     pub(crate) opacity: f32,
+    pub(crate) scale: f32,
+    pub(crate) frost: f32,
 }
 
 pub(crate) struct Presentation {
@@ -350,6 +351,7 @@ impl Renderer {
             None
         } else {
             let texture = self.textures.create_snapshot(&self.gpu, logical)?;
+            present::ready_glass(&self.gpu, &mut view, items, logical)?;
             self.flush_copies();
             Draw::new(self, logical, view.blur.as_mut()).freeze(items, texture, clear);
             Some(texture)

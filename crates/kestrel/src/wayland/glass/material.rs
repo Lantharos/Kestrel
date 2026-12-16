@@ -8,7 +8,7 @@ use kestrel_protocols::glass::server::{
 
 use crate::rect::Rect;
 use crate::render::Material;
-use crate::settings::Scheme;
+use crate::settings::{GlassChoice, Scheme};
 use crate::state::State;
 use crate::surface::{Corner, Outline};
 
@@ -16,6 +16,7 @@ use crate::surface::{Corner, Outline};
 pub(crate) enum GlassRole {
     Window,
     Transient,
+    Taskbar,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,8 +42,32 @@ impl State {
             Preference::User => match role {
                 GlassRole::Window => self.glass_choice.window,
                 GlassRole::Transient => self.glass_choice.transient,
+                GlassRole::Taskbar => self.glass_choice.taskbar,
             },
         }
+    }
+
+    pub(crate) fn glass_choice_changed(&mut self, choice: GlassChoice) {
+        if choice == self.glass_choice {
+            return;
+        }
+        let before: Vec<(ObjectId, Material)> = self
+            .surfaces
+            .iter()
+            .filter(|(_, surface)| surface.glass.is_some())
+            .map(|(id, surface)| (id.clone(), self.glass_material(surface.glass.as_ref())))
+            .collect();
+        self.glass_choice = choice;
+        for (surface, material) in &before {
+            let now = self.glass_material(self.surfaces[surface].glass.as_ref());
+            if now != *material {
+                self.announce_material(surface);
+            }
+        }
+        for output in &mut self.outputs {
+            output.damage_all();
+        }
+        self.damaged = true;
     }
 
     fn announce_material(&mut self, surface: &ObjectId) {
@@ -54,6 +79,7 @@ impl State {
             glass.resource.material(match material {
                 Material::Luca => kestrel_glass_v1::Material::Luca,
                 Material::Maris => kestrel_glass_v1::Material::Maris,
+                Material::Rina => kestrel_glass_v1::Material::Rina,
             });
         }
         self.damaged = true;
@@ -139,6 +165,7 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             kestrel_glass_v1::Request::SetRole { role } => {
                 glass.role = match role.into_result() {
                     Ok(kestrel_glass_v1::Role::Transient) => GlassRole::Transient,
+                    Ok(kestrel_glass_v1::Role::Taskbar) => GlassRole::Taskbar,
                     _ => GlassRole::Window,
                 };
             }
@@ -155,6 +182,7 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                 glass.preference = match preference.into_result() {
                     Ok(kestrel_glass_v1::Preference::Luca) => Preference::Fixed(Material::Luca),
                     Ok(kestrel_glass_v1::Preference::Maris) => Preference::Fixed(Material::Maris),
+                    Ok(kestrel_glass_v1::Preference::Rina) => Preference::Fixed(Material::Rina),
                     _ => Preference::User,
                 };
             }

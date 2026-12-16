@@ -1,31 +1,36 @@
 use crate::rect::Rect;
-use crate::render::DrawItem;
-use crate::render::blur::{LUCA_REACH, Material};
+use crate::render::{DrawItem, GlassDraw, Material};
 
-fn areas(items: &[DrawItem], full: Rect) -> impl Iterator<Item = (Material, Rect)> + '_ {
+impl GlassDraw {
+    pub(crate) fn slab(&self) -> Rect {
+        self.pieces
+            .iter()
+            .fold(Rect::default(), |all, piece| all.union(piece.rect))
+    }
+
+    fn areas(&self, full: Rect) -> Vec<Rect> {
+        let reach = self.material.reach(self.frost);
+        match self.material {
+            Material::Rina => vec![self.slab().grow(reach).intersect(full)],
+            Material::Luca | Material::Maris => self
+                .pieces
+                .iter()
+                .map(|piece| piece.rect.grow(reach).intersect(full))
+                .collect(),
+        }
+    }
+}
+
+fn areas(items: &[DrawItem], full: Rect) -> impl Iterator<Item = Rect> + '_ {
     items
         .iter()
         .filter_map(|item| item.glass.as_ref())
-        .flat_map(move |glass| {
-            glass.pieces.iter().map(move |piece| match glass.material {
-                Material::Luca => (Material::Luca, piece.rect.grow(LUCA_REACH).intersect(full)),
-                Material::Maris => (Material::Maris, piece.rect),
-            })
-        })
+        .flat_map(move |glass| glass.areas(full))
 }
 
-pub(super) fn spread_damage(
-    items: &[DrawItem],
-    damage: &mut Vec<Rect>,
-    wallpaper_changed: bool,
-    full: Rect,
-) {
-    for (material, area) in areas(items, full) {
-        let touched = match material {
-            Material::Luca => damage.iter().any(|rect| !rect.intersect(area).is_empty()),
-            Material::Maris => wallpaper_changed,
-        };
-        if touched {
+pub(super) fn spread_damage(items: &[DrawItem], damage: &mut Vec<Rect>, full: Rect) {
+    for area in areas(items, full) {
+        if damage.iter().any(|rect| !rect.intersect(area).is_empty()) {
             damage.push(area);
         }
     }
@@ -33,8 +38,6 @@ pub(super) fn spread_damage(
 
 pub(super) fn spread_region(items: &[DrawItem], region: Rect, full: Rect) -> Rect {
     areas(items, full)
-        .filter(|(material, area)| {
-            *material == Material::Luca && !area.intersect(region).is_empty()
-        })
-        .fold(region, |region, (_, area)| region.union(area))
+        .filter(|area| !area.intersect(region).is_empty())
+        .fold(region, |region, area| region.union(area))
 }

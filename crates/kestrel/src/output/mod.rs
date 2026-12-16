@@ -37,7 +37,6 @@ pub(crate) struct Output {
     pub(crate) logical: Vec<ZxdgOutputV1>,
     pub(crate) usable: Rect,
     pub(crate) damage: Vec<Rect>,
-    pub(crate) wallpaper_changed: bool,
     pub(crate) presenting: Vec<WpPresentationFeedback>,
     pub(crate) transform: Transform,
     pub(crate) placed: Transform,
@@ -67,7 +66,6 @@ impl Output {
             logical: Vec::new(),
             usable: Rect::default(),
             damage: Vec::new(),
-            wallpaper_changed: true,
             presenting: Vec::new(),
             transform: Transform::Normal,
             placed: Transform::Normal,
@@ -125,7 +123,6 @@ impl Output {
 
     pub(crate) fn damage_all(&mut self) {
         self.damage = vec![self.rect()];
-        self.wallpaper_changed = true;
     }
 }
 

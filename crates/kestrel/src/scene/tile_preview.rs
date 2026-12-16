@@ -6,7 +6,7 @@ use crate::Error;
 use crate::motion::curve;
 use crate::rect::{Area, Rect};
 use crate::render::texture::{ClientFormat, ShmUpload};
-use crate::render::{GlassPiece, Material, TextureId};
+use crate::render::{GlassPiece, TextureId};
 use crate::scene::{Element, ElementGlass, Look, Motion};
 use crate::settings::Scheme;
 use crate::state::State;
@@ -179,9 +179,8 @@ impl State {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
-            background: false,
             glass: Some(ElementGlass {
-                material: Material::Luca,
+                material: self.glass_choice.transient,
                 scheme: None,
                 pieces: vec![GlassPiece {
                     rect,

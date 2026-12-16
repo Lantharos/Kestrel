@@ -4,17 +4,23 @@ use std::{env, fs};
 use naga::back::spv;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
-const SHADERS: [&str; 3] = ["surface", "blur", "shadow"];
-const SHAPE: &str = "src/shaders/shape.wgsl";
+const SHADERS: [&str; 4] = ["surface", "blur", "rina", "shadow"];
+const SHARED: [&str; 2] = ["src/shaders/shape.wgsl", "src/shaders/glass.wgsl"];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    println!("cargo::rerun-if-changed={SHAPE}");
-    let shape = fs::read_to_string(SHAPE).expect("shader source is readable");
+    let shared: String = SHARED
+        .iter()
+        .map(|path| {
+            println!("cargo::rerun-if-changed={path}");
+            fs::read_to_string(path).expect("shader source is readable")
+        })
+        .collect();
     for name in SHADERS {
         let path = format!("src/shaders/{name}.wgsl");
         println!("cargo::rerun-if-changed={path}");
-        let source = shape.clone() + &fs::read_to_string(&path).expect("shader source is readable");
+        let source =
+            shared.clone() + &fs::read_to_string(&path).expect("shader source is readable");
         let module = naga::front::wgsl::parse_str(&source)
             .unwrap_or_else(|error| panic!("{}", error.emit_to_string_with_path(&source, &path)));
         let info = Validator::new(ValidationFlags::all(), Capabilities::IMMEDIATES)

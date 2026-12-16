@@ -41,7 +41,6 @@ pub(crate) struct Element {
     pub(crate) texture: TextureId,
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
-    pub(crate) background: bool,
     pub(crate) glass: Option<ElementGlass>,
     pub(crate) look: Option<Look>,
     pub(crate) shadow: bool,
@@ -133,9 +132,6 @@ impl State {
         };
         for root in layers(LAYER_BACKGROUND) {
             self.push_root(&root, elements);
-        }
-        for element in elements.iter_mut() {
-            element.background = true;
         }
         for root in layers(LAYER_BOTTOM) {
             self.push_root(&root, elements);
@@ -345,7 +341,6 @@ impl State {
                         texture: content.texture,
                         source: surface.source(),
                         input,
-                        background: false,
                         glass: self.glass_of(surface, rect),
                         look: None,
                         shadow: false,

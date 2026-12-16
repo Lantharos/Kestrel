@@ -26,15 +26,18 @@
   <interface name="kestrel_glass_manager_v1" version="1">
     <description summary="the material of a surface's glass">
       Glass is the part of a surface a client asks to blur through
-      ext_background_effect_v1. Kestrel draws it as one of two materials:
-      Luca, a blur of what is behind the surface or only of the wallpaper,
-      and Maris, the desktop's surface colour over a wide blur of the
-      wallpaper that covers most of it.
+      ext_background_effect_v1. Kestrel draws it as one of three materials:
+      Luca, a blur of what is behind the surface; Maris, an acrylic look
+      that blurs what is behind it twice as wide and gives it the lightness
+      and a hint of the hue of the desktop's surface colour; and Rina,
+      liquid glass that shows what is behind it clear or frosted and bends
+      it along a bevelled edge.
 
       Through a glass object, a client says what kind of surface the glass
       belongs to and which material it would like, and hears which material
-      the glass has. A client draws its own tint over Luca glass, and none
-      over Maris glass, whose surface colour is already the whole surface.
+      the glass has. A client draws its own tint over Luca glass, a much
+      lighter one over Rina glass, and none over Maris glass, whose colour
+      is already the whole surface.
     </description>
 
     <enum name="error">
@@ -71,6 +74,8 @@
              summary="the base of a window, such as its sidebar"/>
       <entry name="transient" value="1"
              summary="a transient surface, such as a popover, a menu or a palette"/>
+      <entry name="taskbar" value="2"
+             summary="the taskbar of a desktop shell"/>
     </enum>
 
     <enum name="preference">
@@ -78,13 +83,16 @@
              summary="the material the person chose for this kind of surface"/>
       <entry name="luca" value="1" summary="Luca"/>
       <entry name="maris" value="2" summary="Maris"/>
+      <entry name="rina" value="3" summary="Rina"/>
     </enum>
 
     <enum name="material">
       <entry name="luca" value="0"
-             summary="a blur of what is behind, or of the wallpaper only"/>
+             summary="a blur of what is behind"/>
       <entry name="maris" value="1"
-             summary="the surface colour over a wide blur of the wallpaper"/>
+             summary="a wide blur of what is behind in the surface colour's lightness"/>
+      <entry name="rina" value="2"
+             summary="clear or frosted glass whose edge bends what is behind"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -94,16 +102,16 @@
     <request name="set_role">
       <description summary="say what kind of surface the glass belongs to">
         Windows follow the person's choice for app windows, transient
-        surfaces their choice for panels and menus. The default is window.
+        surfaces their choice for panels and menus, and a taskbar their
+        choice for the taskbar. The default is window.
       </description>
       <arg name="role" type="uint" enum="role"/>
     </request>
 
     <request name="set_preference">
       <description summary="ask for a material">
-        Maris is always granted. Luca is granted too, and then blurs only the
-        wallpaper whenever the person's Luca glass does, such as while the
-        power saver is on. The default is user.
+        Every material is granted. Rina is as frosted as the person chose.
+        The default is user.
       </description>
       <arg name="preference" type="uint" enum="preference"/>
     </request>
@@ -115,8 +123,9 @@
     </enum>
     <request name="set_scheme">
       <description summary="shade the glass for a colour scheme">
-        Luca glass is shaded for a colour scheme, brightened in the light
-        one and darkened in the dark one. A surface whose content follows
+        Glass is shaded for a colour scheme: Luca and Rina are brightened in
+        the light one and darkened in the dark one, and Maris takes that
+        scheme's surface colour. A surface whose content follows
         another scheme than the person's, such as a taskbar suiting the
         wallpaper behind it, asks for that scheme here. The default is user.
       </description>
@@ -144,7 +153,7 @@
         thousandths, in surface-local coordinates. Kestrel draws each entry
         as the surface's glass with its colour multiplied by the shade, so
         1320 lifts it and 750 dims it. Entries count only while the surface
-        has a blur region. Like the blur region, this is double-buffered and
+        has a blur region and its material is Luca. Like the blur region, this is double-buffered and
         applied on the next wl_surface.commit. The default is no outlines.
       </description>
       <arg name="outlines" type="array"/>
