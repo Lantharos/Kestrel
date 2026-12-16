@@ -1,7 +1,9 @@
 mod blur;
 mod draw;
 mod frame;
+mod frosted;
 mod glass;
+mod lens;
 mod output;
 mod pipeline;
 mod present;
@@ -15,12 +17,15 @@ use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use blur::Material;
+pub(crate) use frosted::{Frosting, Wallpaper};
+pub(crate) use lens::{GlassLens, Lenses};
 pub(crate) use output::NewTarget;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
 use crate::rect::{Area, Rect};
+use blur::Level;
 use draw::Draw;
 pub(crate) use draw::{Picture, Spin};
 use frame::Frame;
@@ -40,8 +45,11 @@ const CANVAS: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 
 pub(crate) use readback::Readback;
 
+pub(crate) const MOST_LENSES: usize = 16;
+
 pub(crate) struct Pass<'a> {
     pub(crate) items: &'a [DrawItem],
+    pub(crate) wallpaper: Wallpaper<'a>,
     pub(crate) damage: &'a [Rect],
     pub(crate) clear: [f32; 4],
     pub(crate) readbacks: &'a [Readback],
@@ -121,7 +129,10 @@ pub(crate) struct GlassPiece {
 
 pub(crate) struct GlassDraw {
     pub(crate) material: Material,
+    pub(crate) wallpaper: bool,
     pub(crate) pieces: Vec<GlassPiece>,
+    pub(crate) lenses: Vec<GlassLens>,
+    pub(crate) staged: Option<Lenses>,
     pub(crate) shade: [f32; 3],
     pub(crate) tint: [f32; 3],
     pub(crate) blend: [f32; 2],
@@ -152,6 +163,8 @@ pub(crate) struct Renderer {
     importable: Vec<ImportableModifier>,
     frames: Vec<Frame>,
     staging: Vec<Staging>,
+    uniforms: Vec<Staging>,
+    retired_levels: Vec<(u64, Level)>,
     current: usize,
     begun: bool,
     copies: Vec<PendingCopy>,
@@ -179,7 +192,9 @@ impl Renderer {
             pipelines,
             textures: Textures::default(),
             frames,
-            staging: (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect(),
+            staging: (0..FRAMES_IN_FLIGHT).map(|_| Staging::uploads()).collect(),
+            uniforms: (0..FRAMES_IN_FLIGHT).map(|_| Staging::uniforms()).collect(),
+            retired_levels: Vec::new(),
             current: 0,
             begun: false,
             copies: Vec::new(),
@@ -220,6 +235,20 @@ impl Renderer {
         let completed = self.completed();
         self.textures.collect(&self.gpu, completed);
         self.collect_readbacks(completed);
+        let gpu = &self.gpu;
+        self.retired_levels.retain(|(serial, level)| {
+            let done = *serial <= completed;
+            if done {
+                level.destroy(gpu);
+            }
+            !done
+        });
+    }
+
+    fn retire_all(&mut self, gpu: &Gpu) {
+        for (_, level) in std::mem::take(&mut self.retired_levels) {
+            level.destroy(gpu);
+        }
     }
 
     pub(crate) fn create_view(
@@ -308,6 +337,7 @@ impl Renderer {
         }
         self.frames[self.current].begin(&self.gpu)?;
         self.staging[self.current].reset();
+        self.uniforms[self.current].reset();
         self.serial += 1;
         self.begun = true;
         Ok(())
@@ -346,6 +376,7 @@ impl Renderer {
         &mut self,
         id: u32,
         items: &[DrawItem],
+        wallpaper: &Wallpaper,
         clear: [f32; 4],
     ) -> Result<Option<TextureId>, Error> {
         let mut view = self.views.remove(&id).expect("outputs keep their view");
@@ -354,8 +385,8 @@ impl Renderer {
             None
         } else {
             let texture = self.textures.create_snapshot(&self.gpu, logical)?;
-            present::ready_glass(&self.gpu, &mut view, items, logical)?;
             self.flush_copies();
+            self.ready_glass(&mut view, items, wallpaper, clear)?;
             Draw::new(self, logical, view.blur.as_mut()).freeze(items, texture, clear);
             Some(texture)
         };
@@ -390,6 +421,8 @@ impl Renderer {
         let frames = new_frames(&gpu)?;
         let old = std::mem::replace(&mut self.gpu, gpu);
         destroy_frames(&mut self.frames, &mut self.staging, &old);
+        destroy_staging(&mut self.uniforms, &old);
+        self.retire_all(&old);
         self.readbacks.destroy(&old);
         for view in self.views.values_mut() {
             view.clear(&old, &mut self.retired);
@@ -399,7 +432,8 @@ impl Renderer {
         std::mem::replace(&mut self.pipelines, pipelines).destroy(&old);
         old.destroy();
         self.frames = frames;
-        self.staging = (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect();
+        self.staging = (0..FRAMES_IN_FLIGHT).map(|_| Staging::uploads()).collect();
+        self.uniforms = (0..FRAMES_IN_FLIGHT).map(|_| Staging::uniforms()).collect();
         self.importable = texture::importable_modifiers(&self.gpu);
         self.capture_modifiers = texture::capture_modifiers(&self.gpu);
         self.current = 0;
@@ -428,6 +462,10 @@ fn destroy_frames(frames: &mut [Frame], staging: &mut [Staging], gpu: &Gpu) {
     for frame in frames {
         frame.destroy(gpu);
     }
+    destroy_staging(staging, gpu);
+}
+
+fn destroy_staging(staging: &mut [Staging], gpu: &Gpu) {
     for staging in staging {
         staging.destroy(gpu);
     }
@@ -441,6 +479,11 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         let _ = self.gpu.wait_idle();
         destroy_frames(&mut self.frames, &mut self.staging, &self.gpu);
+        destroy_staging(&mut self.uniforms, &self.gpu);
+        let retired = std::mem::take(&mut self.retired_levels);
+        for (_, level) in retired {
+            level.destroy(&self.gpu);
+        }
         self.readbacks.destroy(&self.gpu);
         for view in self.views.values_mut() {
             view.clear(&self.gpu, &mut self.retired);

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use ash::vk;
 
 use crate::rect::{Area, Rect};
@@ -34,22 +36,23 @@ impl Draw<'_> {
         source: vk::ImageView,
         source_size: (u32, u32),
         area: Rect,
-        levels: usize,
+        levels: Range<usize>,
     ) {
         let blur = self
             .blur
             .as_ref()
             .expect("glass frames create blur images first");
-        let chain: Vec<(vk::Image, vk::ImageView, (u32, u32))> = blur.levels[..levels]
+        let first = levels.start;
+        let chain: Vec<(vk::Image, vk::ImageView, (u32, u32))> = blur.levels[levels]
             .iter()
             .map(|level| (level.image, level.view, level.size))
             .collect();
         let (down, up) = (self.renderer.pipelines.down, self.renderer.pipelines.up);
-        let mut areas = Vec::with_capacity(levels);
+        let mut areas = Vec::with_capacity(chain.len());
         let mut from = (source, source_size);
         for (index, &(image, view, size)) in chain.iter().enumerate() {
             let level_area = area
-                .scale_down(1 << (index + 1))
+                .scale_down(1 << (first + index + 1))
                 .grow(2)
                 .intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
             areas.push(level_area);
@@ -67,7 +70,7 @@ impl Draw<'_> {
             self.barrier(image, &ATTACHMENT, &SAMPLED);
             from = (view, size);
         }
-        for index in (0..levels - 1).rev() {
+        for index in (0..chain.len() - 1).rev() {
             let (image, view, size) = chain[index];
             let (_, larger_view, larger_size) = chain[index + 1];
             self.barrier(image, &SAMPLED, &ATTACHMENT);
@@ -93,6 +96,11 @@ impl Draw<'_> {
         pieces: &[GlassCut],
         region: Rect,
     ) {
+        if glass.wallpaper {
+            self.frosted_glass(glass, pieces);
+            self.scissor(region);
+            return;
+        }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         if glass.material == Material::Rina {
             self.rina(image, view, glass, pieces, region);
@@ -118,7 +126,7 @@ impl Draw<'_> {
             view,
             size,
             bounds(pieces).grow(reach).intersect(full),
-            glass.material.levels(),
+            0..glass.material.levels(),
         );
         self.barrier(image, &SAMPLED, &ATTACHMENT);
         self.begin(view, size, region, None);
@@ -126,7 +134,18 @@ impl Draw<'_> {
             .blur
             .as_ref()
             .expect("glass frames create blur images first");
-        let (level, level_size) = (blur.levels[0].view, blur.levels[0].size);
+        let level = &blur.levels[0];
+        self.shade(level.view, level.size, glass, pieces);
+    }
+
+    pub(super) fn shade(
+        &mut self,
+        level: vk::ImageView,
+        level_size: (u32, u32),
+        glass: &GlassDraw,
+        pieces: &[GlassCut],
+    ) {
+        let size = self.size;
         let (pipeline, color, blend) = match glass.material {
             Material::Maris => (self.renderer.pipelines.maris, glass.tint, glass.blend),
             _ => (self.renderer.pipelines.glass, glass.shade, [0.0; 2]),
@@ -170,7 +189,7 @@ impl Draw<'_> {
     }
 }
 
-fn pass(
+pub(super) fn pass(
     output: (u32, u32),
     texel: [f32; 2],
     destination: Rect,

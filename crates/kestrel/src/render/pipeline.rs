@@ -59,6 +59,8 @@ pub(crate) struct RinaPass {
     pub(crate) round: f32,
     pub(crate) frost: f32,
     pub(crate) scale: f32,
+    pub(crate) lenses: u32,
+    pub(crate) padding: [f32; 3],
 }
 
 #[repr(C)]
@@ -106,6 +108,11 @@ impl Pipelines {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(2)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(3)
+                .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
         ];

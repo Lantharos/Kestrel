@@ -3,8 +3,10 @@ use ash::vk;
 use crate::Error;
 use crate::gpu::{Gpu, HostBuffer};
 
-const CHUNK_BYTES: u64 = 8 << 20;
-const ALIGNMENT: u64 = 16;
+const UPLOAD_CHUNK: u64 = 8 << 20;
+const UPLOAD_ALIGNMENT: u64 = 16;
+const UNIFORM_CHUNK: u64 = 64 << 10;
+const UNIFORM_ALIGNMENT: u64 = 256;
 
 pub(crate) struct Slice<'a> {
     pub(crate) buffer: vk::Buffer,
@@ -12,14 +14,43 @@ pub(crate) struct Slice<'a> {
     pub(crate) bytes: &'a mut [u8],
 }
 
-#[derive(Default)]
 pub(crate) struct Staging {
     chunks: Vec<HostBuffer>,
     current: usize,
     used: u64,
+    usage: vk::BufferUsageFlags,
+    alignment: u64,
+    chunk: u64,
 }
 
 impl Staging {
+    pub(crate) fn uploads() -> Self {
+        Self::new(
+            vk::BufferUsageFlags::TRANSFER_SRC,
+            UPLOAD_ALIGNMENT,
+            UPLOAD_CHUNK,
+        )
+    }
+
+    pub(crate) fn uniforms() -> Self {
+        Self::new(
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+            UNIFORM_ALIGNMENT,
+            UNIFORM_CHUNK,
+        )
+    }
+
+    fn new(usage: vk::BufferUsageFlags, alignment: u64, chunk: u64) -> Self {
+        Self {
+            chunks: Vec::new(),
+            current: 0,
+            used: 0,
+            usage,
+            alignment,
+            chunk,
+        }
+    }
+
     pub(crate) fn reset(&mut self) {
         self.current = 0;
         self.used = 0;
@@ -28,7 +59,9 @@ impl Staging {
     pub(crate) fn allocate(&mut self, gpu: &Gpu, len: u64) -> Result<Slice<'_>, Error> {
         loop {
             match self.chunks.get(self.current) {
-                Some(chunk) if self.used.next_multiple_of(ALIGNMENT) + len <= chunk.capacity() => {
+                Some(chunk)
+                    if self.used.next_multiple_of(self.alignment) + len <= chunk.capacity() =>
+                {
                     break;
                 }
                 Some(_) if self.current + 1 < self.chunks.len() => {
@@ -36,18 +69,15 @@ impl Staging {
                     self.used = 0;
                 }
                 _ => {
-                    let capacity = CHUNK_BYTES.max(len.next_power_of_two());
-                    self.chunks.push(HostBuffer::new(
-                        gpu,
-                        capacity,
-                        vk::BufferUsageFlags::TRANSFER_SRC,
-                    )?);
+                    let capacity = self.chunk.max(len.next_power_of_two());
+                    self.chunks
+                        .push(HostBuffer::new(gpu, capacity, self.usage)?);
                     self.current = self.chunks.len() - 1;
                     self.used = 0;
                 }
             }
         }
-        let offset = self.used.next_multiple_of(ALIGNMENT);
+        let offset = self.used.next_multiple_of(self.alignment);
         self.used = offset + len;
         let chunk = &mut self.chunks[self.current];
         Ok(Slice {

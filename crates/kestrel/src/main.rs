@@ -4,6 +4,7 @@ mod backend;
 mod capture;
 mod color;
 mod event_loop;
+mod follow;
 mod gpu;
 mod health;
 mod lock;

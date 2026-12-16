@@ -8,7 +8,7 @@ use crate::backend::Backend;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::texture::ShmUpload;
-use crate::render::{DrawItem, GlassDraw, GlassPiece, Pass};
+use crate::render::{DrawItem, GlassDraw, GlassLens, GlassPiece, Pass, Wallpaper};
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
@@ -80,26 +80,35 @@ impl State {
             let output = &self.outputs[index];
             self.renderer
                 .reshape_view(output.view, output.info.mode, output.transform)?;
-            let items = self.items_for(output, false);
+            let mut items = self.items_for(output, false);
+            let wallpaper = self.wallpaper_for(output);
             let damage: Vec<Rect> = output
                 .damage
                 .iter()
                 .map(|&rect| output.to_physical(rect))
                 .collect();
+            let (view, wallpaper_changed) = (output.view, output.wallpaper_changed);
+            self.renderer.stage_lenses(&mut items)?;
             let pass = Pass {
                 items: &items,
+                wallpaper: Wallpaper {
+                    items: &wallpaper,
+                    changed: wallpaper_changed,
+                    frosting: self.scene.frosting,
+                },
                 damage: &damage,
                 clear: CLEAR,
                 readbacks: &readbacks,
                 spin: self.spin_for(key),
             };
-            if self.renderer.render(output.view, &pass)? {
+            if self.renderer.render(view, &pass)? {
                 self.output_captured(key);
             }
             self.queue_presentation(index);
             let output = &mut self.outputs[index];
             output.damage.clear();
             output.recolored = false;
+            output.wallpaper_changed = false;
         }
         self.capture_drawn()?;
         let (fence, presentations) = self.renderer.submit()?;
@@ -135,7 +144,12 @@ impl State {
             self.take_snapshots()?;
         }
         self.prepare_tile_preview()?;
-        let elements = self.build_scene();
+        let (elements, wallpaper) = self.build_scene();
+        if self.wallpaper_changed(&elements[..wallpaper]) {
+            for output in &mut self.outputs {
+                output.wallpaper_changed = true;
+            }
+        }
         let mut damage = self.scene_damage(&elements);
         if self.scene.scheme != self.scheme {
             self.scene.scheme = self.scheme;
@@ -147,6 +161,8 @@ impl State {
             );
         }
         self.scene.elements = elements;
+        self.scene.wallpaper = wallpaper;
+        self.scene.frosting = self.frosting();
         self.tell_input_popups();
         self.update_surface_outputs();
         self.refresh_feedback();
@@ -192,15 +208,28 @@ impl State {
                     opacity: element.motion.opacity,
                     glass: element.glass.as_ref().map(|glass| {
                         let scheme = glass.scheme.unwrap_or(self.scheme);
-                        let (tint, blend) = scheme.maris_tint();
+                        let (tint, blend) = self.palette.maris(scheme);
+                        let shown = |rect: Rect| place(element.motion.apply(Area::of(rect)));
                         GlassDraw {
                             material: glass.material,
+                            wallpaper: glass.wallpaper,
+                            lenses: glass
+                                .lenses
+                                .iter()
+                                .map(|lens| GlassLens {
+                                    area: shown(lens.rect),
+                                    radius: lens.radius * scale,
+                                    round: lens.round,
+                                    clip: shown(lens.clip).bounds(),
+                                    strength: lens.strength,
+                                })
+                                .collect(),
+                            staged: None,
                             pieces: glass
                                 .pieces
                                 .iter()
                                 .map(|piece| GlassPiece {
-                                    rect: place(element.motion.apply(Area::of(piece.rect)))
-                                        .bounds(),
+                                    rect: shown(piece.rect).bounds(),
                                     radius: piece.radius * scale,
                                     round: piece.round,
                                     shade: piece.shade,
@@ -223,6 +252,40 @@ impl State {
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn wallpaper_for(&self, output: &Output) -> Vec<DrawItem> {
+        let scale = output.scale as f32;
+        let origin = (output.origin.0 as f32, output.origin.1 as f32);
+        let bounds = output.rect();
+        self.scene.elements[..self.scene.wallpaper]
+            .iter()
+            .filter(|element| !element.bounds().intersect(bounds).is_empty())
+            .map(|element| DrawItem {
+                opacity: element.motion.opacity,
+                ..DrawItem::plain(
+                    element.texture,
+                    element.shown().translate(-origin.0, -origin.1).scale(scale),
+                    element.source,
+                )
+            })
+            .collect()
+    }
+
+    fn wallpaper_changed(&self, wallpaper: &[Element]) -> bool {
+        let before = &self.scene.elements[..self.scene.wallpaper];
+        before.len() != wallpaper.len()
+            || before.iter().zip(wallpaper).any(|(old, new)| {
+                old.surface != new.surface
+                    || old.texture != new.texture
+                    || old.rect != new.rect
+                    || old.source != new.source
+            })
+            || wallpaper.iter().any(|element| {
+                self.surfaces
+                    .get(&element.surface)
+                    .is_some_and(|surface| !surface.damage.is_empty())
+            })
     }
 
     fn upload(&mut self, id: &ObjectId) -> Result<(), Error> {

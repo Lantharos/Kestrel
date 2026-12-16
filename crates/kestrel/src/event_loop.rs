@@ -8,8 +8,8 @@ use crate::backend::{Backend, Choice, Event};
 use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PROFILES, Poller,
-    SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PALETTE, POWER_PROFILE,
+    PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::Injected;
@@ -60,6 +60,12 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         .watch(state.idle.session_fd(), SESSION_INHIBITORS)?;
     state.poller.watch(state.input_sources.ibus().fd(), IBUS)?;
     state.poller.watch(state.orientation.fd(), ORIENTATION)?;
+    state
+        .poller
+        .watch(state.glass_feeds.power_saver.fd(), POWER_PROFILE)?;
+    state
+        .poller
+        .watch(state.glass_feeds.palette.fd(), PALETTE)?;
     state
         .poller
         .watch(state.shortcuts.repeat.fd(), SHORTCUT_REPEAT)?;
@@ -166,6 +172,8 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 IBUS => state.input_sources.ibus_changed(),
                 ORIENTATION => state.orientation_sensed(),
                 PROFILES => state.color.profiles_changed(),
+                POWER_PROFILE => state.power_profile_changed(),
+                PALETTE => state.palette_changed(),
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;

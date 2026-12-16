@@ -181,6 +181,7 @@ impl State {
             input: false,
             glass: Some(ElementGlass {
                 material: self.glass_choice.transient,
+                wallpaper: self.wallpaper_glass(),
                 scheme: None,
                 pieces: vec![GlassPiece {
                     rect,
@@ -188,6 +189,7 @@ impl State {
                     round: false,
                     shade: None,
                 }],
+                lenses: Vec::new(),
             }),
             look: Some(Look {
                 frame: rect,

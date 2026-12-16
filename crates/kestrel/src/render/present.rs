@@ -3,7 +3,6 @@ use std::os::fd::OwnedFd;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
-use crate::gpu::Gpu;
 use crate::output::map_rect;
 use crate::rect::Rect;
 use crate::render::blur::{BlurImages, Level};
@@ -11,7 +10,8 @@ use crate::render::draw::{Draw, TargetDraw, Turn};
 use crate::render::output::View;
 use crate::render::readback::Target;
 use crate::render::{
-    CANVAS, DrawItem, Drawn, FRAMES_IN_FLIGHT, Material, Pass, Presentation, Renderer, glass,
+    CANVAS, DrawItem, Drawn, FRAMES_IN_FLIGHT, Material, Pass, Presentation, Renderer, Wallpaper,
+    glass,
 };
 
 impl Renderer {
@@ -40,7 +40,7 @@ impl Renderer {
         } = *pass;
         let logical = view.logical();
         let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
-        ready_glass(&self.gpu, view, items, logical)?;
+        self.ready_glass(view, items, &pass.wallpaper, clear)?;
         let mut damage: Vec<Rect> = if view.resized || spin.is_some() {
             vec![full]
         } else {
@@ -169,28 +169,60 @@ impl Renderer {
     }
 }
 
-pub(super) fn ready_glass(
-    gpu: &Gpu,
-    view: &mut View,
-    items: &[DrawItem],
-    size: (u32, u32),
-) -> Result<(), Error> {
-    let materials = || {
-        items
-            .iter()
-            .filter_map(|item| Some(item.glass.as_ref()?.material))
-    };
-    if materials().next().is_none() {
-        return Ok(());
+impl Renderer {
+    pub(super) fn ready_glass(
+        &mut self,
+        view: &mut View,
+        items: &[DrawItem],
+        wallpaper: &Wallpaper,
+        clear: [f32; 4],
+    ) -> Result<(), Error> {
+        if wallpaper.changed
+            && let Some(blur) = &mut view.blur
+        {
+            blur.frosted.stale = true;
+        }
+        let glass = || items.iter().filter_map(|item| item.glass.as_ref());
+        if glass().next().is_none() {
+            return Ok(());
+        }
+        let size = view.logical();
+        let format = view.format.vk;
+        let blur = match &mut view.blur {
+            Some(blur) => blur,
+            None => view.blur.insert(BlurImages::new(&self.gpu, size, format)?),
+        };
+        if glass().any(|glass| glass.material == Material::Rina && !glass.wallpaper) {
+            blur.add_backdrop(&self.gpu, size, format)?;
+        }
+        let frosting = glass()
+            .filter(|glass| glass.wallpaper)
+            .fold(wallpaper.frosting, |frosting, glass| {
+                frosting.with(glass.material, glass.frost)
+            });
+        let mut retired = Vec::new();
+        if blur
+            .frosted
+            .follow(&self.gpu, frosting, size, format, &mut retired)?
+        {
+            blur.frosted.stale = true;
+        }
+        let serial = self.serial;
+        self.retired_levels
+            .extend(retired.into_iter().map(|level| (serial, level)));
+        if blur.frosted.stale && glass().any(|glass| glass.wallpaper) {
+            let half = (size.0 >> 1, size.1 >> 1);
+            let shrunk: Vec<DrawItem> = wallpaper
+                .items
+                .iter()
+                .map(|item| DrawItem {
+                    opacity: item.opacity,
+                    ..DrawItem::plain(item.texture, item.destination.scale(0.5), item.source)
+                })
+                .collect();
+            blur.frosted.stale = false;
+            Draw::new(self, half, Some(blur)).frost(&shrunk, clear);
+        }
+        Ok(())
     }
-    let blur = match &mut view.blur {
-        Some(blur) => blur,
-        None => view
-            .blur
-            .insert(BlurImages::new(gpu, size, view.format.vk)?),
-    };
-    if materials().any(|material| material == Material::Rina) {
-        blur.add_backdrop(gpu, size, view.format.vk)?;
-    }
-    Ok(())
 }

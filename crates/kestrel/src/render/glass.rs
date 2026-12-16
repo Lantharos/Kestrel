@@ -10,6 +10,9 @@ impl GlassDraw {
 
     fn areas(&self, full: Rect) -> Vec<Rect> {
         let reach = self.material.reach(self.frost);
+        if self.wallpaper {
+            return Vec::new();
+        }
         match self.material {
             Material::Rina => vec![self.slab().grow(reach).intersect(full)],
             Material::Luca | Material::Maris => self

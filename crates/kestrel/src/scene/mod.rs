@@ -19,18 +19,20 @@ pub(crate) use planes::Lifted;
 pub(crate) use tile_preview::TilePreview;
 
 use crate::rect::{Area, Rect};
-use crate::render::{GlassPiece, Material, TextureId};
+use crate::render::{Frosting, GlassPiece, Material, TextureId};
 use crate::seat::Cursor;
 use crate::settings::Scheme;
 use crate::state::State;
-use crate::surface::Surface;
+use crate::surface::{Lens, Surface};
 use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, Window};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct ElementGlass {
     pub(crate) material: Material,
+    pub(crate) wallpaper: bool,
     pub(crate) scheme: Option<Scheme>,
     pub(crate) pieces: Vec<GlassPiece>,
+    pub(crate) lenses: Vec<Lens>,
 }
 
 #[derive(Clone)]
@@ -69,6 +71,8 @@ impl Element {
 #[derive(Default)]
 pub(crate) struct Scene {
     pub(crate) elements: Vec<Element>,
+    pub(crate) wallpaper: usize,
+    pub(crate) frosting: Frosting,
     pub(crate) scheme: Scheme,
 }
 
@@ -103,10 +107,11 @@ impl State {
             .map(|element| (element.rect.x0, element.rect.y0))
     }
 
-    fn build_scene(&self) -> Vec<Element> {
+    fn build_scene(&self) -> (Vec<Element>, usize) {
         let mut elements = Vec::with_capacity(self.scene.elements.len());
+        let mut wallpaper = 0;
         if !self.lock.locked || self.lock.revealed {
-            self.push_session(&mut elements);
+            wallpaper = self.push_session(&mut elements);
         }
         if self.lock.locked {
             for element in &mut elements {
@@ -119,10 +124,10 @@ impl State {
             }
         }
         self.push_cursor(&mut elements);
-        elements
+        (elements, wallpaper)
     }
 
-    fn push_session(&self, elements: &mut Vec<Element>) {
+    fn push_session(&self, elements: &mut Vec<Element>) -> usize {
         let layers = |level: u32| {
             self.windows
                 .layers
@@ -133,6 +138,7 @@ impl State {
         for root in layers(LAYER_BACKGROUND) {
             self.push_root(&root, elements);
         }
+        let wallpaper = elements.len();
         for root in layers(LAYER_BOTTOM) {
             self.push_root(&root, elements);
         }
@@ -167,6 +173,7 @@ impl State {
             );
             self.push_tree(icon, origin, elements, false);
         }
+        wallpaper
     }
 
     pub(crate) fn push_cursor(&self, elements: &mut Vec<Element>) {
@@ -315,10 +322,25 @@ impl State {
             }))
             .filter(|piece| !piece.rect.is_empty())
             .collect();
+        let material = self.glass_material(surface.glass.as_ref());
+        let lenses = match material {
+            Material::Rina => surface
+                .lenses
+                .iter()
+                .map(|lens| Lens {
+                    rect: lens.rect.translate(rect.x0, rect.y0),
+                    clip: lens.clip.intersect(bounds).translate(rect.x0, rect.y0),
+                    ..*lens
+                })
+                .collect(),
+            Material::Luca | Material::Maris => Vec::new(),
+        };
         (!rects.is_empty()).then(|| ElementGlass {
-            material: self.glass_material(surface.glass.as_ref()),
+            material,
+            wallpaper: self.wallpaper_glass(),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
             pieces: rects,
+            lenses,
         })
     }
 

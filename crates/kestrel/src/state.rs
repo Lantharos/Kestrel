@@ -4,7 +4,7 @@ use crate::backend::cursor::Theme;
 use crate::capture::Captures;
 use crate::color::Color;
 use crate::motion::Motions;
-use crate::settings::{GlassChoice, Scheme, Settings};
+use crate::settings::{GlassChoice, GlassFeeds, Palette, Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -46,6 +46,9 @@ pub(crate) struct State {
     pub(crate) decoration_managers: usize,
     pub(crate) motions: Motions,
     pub(crate) glass_choice: GlassChoice,
+    pub(crate) glass_feeds: GlassFeeds,
+    pub(crate) power_saver: bool,
+    pub(crate) palette: Palette,
     pub(crate) display: DisplayHandle,
     pub(crate) renderer: Renderer,
     pub(crate) poller: Poller,
@@ -122,6 +125,9 @@ impl State {
             decoration_managers: 0,
             motions: Motions::default(),
             glass_choice: settings.glass(),
+            glass_feeds: GlassFeeds::follow()?,
+            power_saver: false,
+            palette: Palette::default(),
             display,
             renderer,
             poller,

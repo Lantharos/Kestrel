@@ -12,11 +12,13 @@ use schemas::Schemas;
 mod access;
 mod desktop;
 mod glass;
+mod palette;
 mod schemas;
 
 pub(crate) use access::Access;
 pub(crate) use desktop::Desktop;
-pub(crate) use glass::GlassChoice;
+pub(crate) use glass::{GlassChoice, GlassFeeds};
+pub(crate) use palette::Palette;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
@@ -42,13 +44,6 @@ impl Scheme {
         match self {
             Self::Light => [0.0, 0.7, 1.9],
             Self::Dark => [0.55, 0.0, 1.0],
-        }
-    }
-
-    pub(crate) fn maris_tint(self) -> ([f32; 3], [f32; 2]) {
-        match self {
-            Self::Light => ([0.965, 0.965, 0.953], [0.85, 0.0]),
-            Self::Dark => ([0.173, 0.173, 0.169], [0.96, 0.15]),
         }
     }
 }

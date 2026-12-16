@@ -3,8 +3,9 @@ use ash::vk;
 use crate::rect::{Area, Rect};
 use crate::render::draw::glass::{GlassCut, RELEASED, texel};
 use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
+use crate::render::lens::LENS_BYTES;
 use crate::render::pipeline::RinaPass;
-use crate::render::{GlassDraw, Material};
+use crate::render::{GlassDraw, Lenses, Material};
 
 const SHADING: f32 = 0.4;
 
@@ -60,7 +61,7 @@ impl Draw<'_> {
                 view,
                 size,
                 slab.grow(Material::Rina.reach(glass.frost)).intersect(full),
-                Material::Rina.levels(),
+                0..Material::Rina.levels(),
             );
             self.barrier(image, &SAMPLED, &COPY_SOURCE);
         } else {
@@ -80,7 +81,22 @@ impl Draw<'_> {
         self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
         self.begin(view, size, region, None);
         let frost = if frosted { level } else { backdrop_view };
-        self.bind_sources(self.renderer.pipelines.rina, backdrop_view, frost);
+        self.draw_rina(backdrop_view, frost, level_size, glass, pieces);
+    }
+
+    pub(super) fn draw_rina(
+        &mut self,
+        backdrop: vk::ImageView,
+        frost: vk::ImageView,
+        level_size: (u32, u32),
+        glass: &GlassDraw,
+        pieces: &[GlassCut],
+    ) {
+        let size = self.size;
+        let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
+        let slab = glass.slab();
+        let lenses = glass.staged.expect("Rina glass stages its lenses");
+        self.bind_rina(backdrop, frost, lenses);
         let [dim, lift, saturation] = glass.shade;
         let (radius, round) = slab_shape(pieces);
         for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
@@ -102,7 +118,52 @@ impl Draw<'_> {
                 round: round.into(),
                 frost: glass.frost,
                 scale: glass.scale,
+                lenses: lenses.count,
+                padding: [0.0; 3],
             }));
+        }
+    }
+
+    fn bind_rina(&self, backdrop: vk::ImageView, frost: vk::ImageView, lenses: Lenses) {
+        let device = &self.renderer.gpu.device;
+        let pipelines = &self.renderer.pipelines;
+        let sampled = |view| {
+            [vk::DescriptorImageInfo::default()
+                .image_view(view)
+                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
+        };
+        let (backdrop, frost) = (sampled(backdrop), sampled(frost));
+        let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
+        let buffer = [vk::DescriptorBufferInfo::default()
+            .buffer(lenses.buffer)
+            .offset(lenses.offset)
+            .range(LENS_BYTES)];
+        unsafe {
+            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipelines.rina);
+            device.cmd_push_descriptor_set(
+                self.cmd,
+                vk::PipelineBindPoint::GRAPHICS,
+                pipelines.layout,
+                0,
+                &[
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(0)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&backdrop),
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(1)
+                        .descriptor_type(vk::DescriptorType::SAMPLER)
+                        .image_info(&sampler),
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(2)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&frost),
+                    vk::WriteDescriptorSet::default()
+                        .dst_binding(3)
+                        .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                        .buffer_info(&buffer),
+                ],
+            );
         }
     }
 

@@ -21,7 +21,7 @@ pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
 pub(crate) use preview::WindowPreview;
 pub(crate) use region::Region;
-pub(crate) use state::{Corner, Outline, Pending, PreviewChange, SyncPoint, ViewportSource};
+pub(crate) use state::{Corner, Lens, Outline, Pending, PreviewChange, SyncPoint, ViewportSource};
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
 use crate::rect::Rect;
@@ -89,6 +89,7 @@ pub(crate) struct Surface {
     pub(crate) blur: Option<Region>,
     pub(crate) corners: Vec<Corner>,
     pub(crate) outlines: Vec<Outline>,
+    pub(crate) lenses: Vec<Lens>,
     pub(crate) window_previews: Vec<WindowPreview>,
     pub(crate) effect: bool,
     pub(crate) glass: Option<Glass>,
@@ -127,6 +128,7 @@ impl Surface {
             blur: None,
             corners: Vec::new(),
             outlines: Vec::new(),
+            lenses: Vec::new(),
             window_previews: Vec::new(),
             effect: false,
             glass: None,

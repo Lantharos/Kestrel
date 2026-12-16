@@ -110,8 +110,9 @@
 
     <request name="set_preference">
       <description summary="ask for a material">
-        Every material is granted. Rina is as frosted as the person chose.
-        The default is user.
+        Every material is granted. Rina is as frosted as the person chose,
+        and every material blurs only the wallpaper whenever the person's
+        glass does, such as while the power saver is on. The default is user.
       </description>
       <arg name="preference" type="uint" enum="preference"/>
     </request>
@@ -158,6 +159,22 @@
       </description>
       <arg name="outlines" type="array"/>
     </request>
+
+    <request name="set_lenses">
+      <description summary="give controls on Rina glass a bevel of their own">
+        Each entry is eleven int32 values, in surface-local coordinates: x,
+        y, width, height, radius and a corner_shape for the lens, then x, y,
+        width and height of the part of the surface it shows in, and how
+        strongly it bends in thousandths, 1000 being fully. A lens bends what
+        the glass shows along its own bevel, shaped by its corners and cut
+        off outside its clip, with the same pull, fringe and glint as the
+        glass's edge. Up to 16 entries count, and only while the material is
+        Rina. Like the blur region, this is double-buffered and applied on
+        the next wl_surface.commit. The default is no lenses.
+      </description>
+      <arg name="lenses" type="array"/>
+    </request>
+
     <event name="material">
       <description summary="the material the glass has">
         Sent when the object is created and whenever the material changes.

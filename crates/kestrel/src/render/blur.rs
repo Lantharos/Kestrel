@@ -2,6 +2,7 @@ use ash::vk;
 
 use crate::Error;
 use crate::gpu::{Gpu, color_range};
+use crate::render::frosted::Frosted;
 
 const LUCA_LEVELS: usize = 4;
 const MARIS_LEVELS: usize = 5;
@@ -110,6 +111,7 @@ impl Level {
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
     pub(crate) backdrop: Option<Level>,
+    pub(crate) frosted: Frosted,
 }
 
 impl BlurImages {
@@ -121,6 +123,7 @@ impl BlurImages {
         Ok(Self {
             levels,
             backdrop: None,
+            frosted: Frosted::default(),
         })
     }
 
@@ -137,9 +140,10 @@ impl BlurImages {
         Ok(())
     }
 
-    pub(crate) fn destroy(&self, gpu: &Gpu) {
+    pub(crate) fn destroy(mut self, gpu: &Gpu) {
         for level in self.levels.iter().chain(&self.backdrop) {
             level.destroy(gpu);
         }
+        self.frosted.destroy(gpu);
     }
 }

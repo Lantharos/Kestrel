@@ -6,7 +6,7 @@ use wayland_server::protocol::wl_output::Transform;
 use crate::Error;
 use crate::motion::curve;
 use crate::output::oriented;
-use crate::render::{Picture, Spin, TextureId};
+use crate::render::{Picture, Spin, TextureId, Wallpaper};
 use crate::scene::CLEAR;
 use crate::state::State;
 
@@ -51,8 +51,20 @@ impl State {
         let (key, view) = (output.key(), output.view);
         let size = pixels(oriented(from, output.info.mode));
         self.renderer.begin()?;
-        let items = self.items_for(output, true);
-        let Some(picture) = self.renderer.freeze(view, &items, CLEAR)? else {
+        let mut items = self.items_for(output, true);
+        let wallpaper = self.wallpaper_for(output);
+        let changed = output.wallpaper_changed;
+        self.renderer.stage_lenses(&mut items)?;
+        let wallpaper = Wallpaper {
+            items: &wallpaper,
+            changed,
+            frosting: self.scene.frosting,
+        };
+        let frozen = self.renderer.freeze(view, &items, &wallpaper, CLEAR)?;
+        if let Some(output) = self.output_mut(key) {
+            output.wallpaper_changed = false;
+        }
+        let Some(picture) = frozen else {
             return Ok(());
         };
         self.finish_turning()?;

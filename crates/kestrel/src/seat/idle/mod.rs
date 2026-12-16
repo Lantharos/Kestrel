@@ -12,9 +12,9 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
+use crate::follow::Followed;
 use crate::state::State;
 use crate::surface::Role;
-use session::SessionInhibitors;
 
 pub(crate) struct Notification {
     pub(crate) resource: ExtIdleNotificationV1,
@@ -30,7 +30,7 @@ pub(crate) struct Idle {
     last_input: Instant,
     notifications: Vec<Notification>,
     pub(crate) inhibitors: Vec<(ObjectId, ObjectId)>,
-    session: SessionInhibitors,
+    session: Followed<bool>,
     session_inhibited: bool,
 }
 
@@ -45,7 +45,7 @@ impl Idle {
             last_input: Instant::now(),
             notifications: Vec::new(),
             inhibitors: Vec::new(),
-            session: SessionInhibitors::follow()?,
+            session: session::follow()?,
             session_inhibited: false,
         })
     }
