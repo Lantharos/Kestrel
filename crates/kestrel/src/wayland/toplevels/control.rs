@@ -107,11 +107,7 @@ impl State {
     }
 
     fn send_geometry(&self, control: &KestrelToplevelControlV1, surface: &ObjectId) {
-        let frame = self
-            .windows
-            .window(surface)
-            .filter(|window| !window.minimized)
-            .and_then(|_| self.window_frame(surface));
+        let frame = self.window_frame(surface);
         let shown = frame.and_then(|frame| {
             let output = self.output_for(frame)?;
             let resource = output

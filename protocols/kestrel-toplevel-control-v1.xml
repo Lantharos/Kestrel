@@ -234,9 +234,9 @@
     <event name="geometry" since="8">
       <description summary="where the window is">
         Answers get_geometry with the window's frame, title bar included,
-        in the logical coordinates of the display that shows most of it.
-        The display is null when the window shows on none, such as while
-        it is minimized.
+        in the logical coordinates of the display that holds most of it,
+        also while the window is minimized or on another workspace. The
+        display is null when none holds it.
       </description>
       <arg name="output" type="object" interface="wl_output" allow-null="true"/>
       <arg name="x" type="int"/>
