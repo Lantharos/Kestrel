@@ -12,11 +12,11 @@ impl State {
         };
         let mut covered = Region::default();
         let mut seen = Vec::new();
-        for element in self.scene.elements.iter().rev() {
+        for (index, element) in self.scene.elements.iter().enumerate().rev() {
             if !self.shown_on(&element.surface, output) {
                 continue;
             }
-            let reach = if element.background {
+            let reach = if index < self.scene.wallpaper {
                 shown.usable
             } else {
                 shown.rect()
@@ -41,7 +41,7 @@ impl State {
             && element.shown() == Area::of(element.rect)
             && element
                 .look
-                .is_none_or(|look| look.shape(element.motion).is_none());
+                .is_none_or(|look| !look.rounded() && look.see_through.is_none());
         let Some(surface) = self
             .surfaces
             .get(&element.surface)

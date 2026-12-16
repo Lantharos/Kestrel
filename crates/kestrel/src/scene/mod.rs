@@ -6,8 +6,8 @@ mod look;
 mod outputs;
 mod planes;
 mod scanout;
-mod slide;
 mod seen;
+mod slide;
 mod tile_preview;
 mod window_preview;
 
