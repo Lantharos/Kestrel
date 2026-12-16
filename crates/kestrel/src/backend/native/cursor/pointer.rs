@@ -56,7 +56,7 @@ impl Pointer {
         moved: bool,
     ) -> Result<(), Error> {
         if state.captures.paint_cursors()
-            || state.pointer_grown()
+            || state.pointer_scaled()
             || state.color.toned()
             || drm.heads().iter().any(|head| head.cursor.is_none())
         {

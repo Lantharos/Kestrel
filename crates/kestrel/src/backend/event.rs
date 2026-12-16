@@ -41,6 +41,12 @@ pub(crate) struct OutputInfo {
     pub(crate) colord: Option<ColordDevice>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeysFeature {
+    Sticky,
+    Slow,
+}
+
 pub(crate) enum Event {
     OutputAdded(OutputInfo),
     OutputChanged(OutputInfo),
@@ -143,4 +149,9 @@ pub(crate) enum Event {
         delay: i32,
     },
     NextInputSource,
+    Bell,
+    KeysToggled {
+        feature: KeysFeature,
+        enabled: bool,
+    },
 }

@@ -14,7 +14,7 @@ const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 impl State {
     pub(crate) fn alone_on(&self, output: &Output) -> Option<&ObjectId> {
-        if output.transform != Transform::Normal {
+        if output.transform != Transform::Normal || self.zoom().is_some() {
             return None;
         }
         let bounds = output.rect();

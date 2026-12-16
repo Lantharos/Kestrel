@@ -10,7 +10,7 @@ use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::options::Options;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
     POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, WORKSPACES,
     XWAYLAND,
 };
@@ -135,6 +135,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 handle_events(&mut state, events)?;
             }
         }
+        let events = backend.follow_keyboard_access(state.access.settings.keyboard);
+        handle_events(&mut state, events)?;
         state.step_access();
         state.apply_colors(&mut backend)?;
         if state.workspaces.dirty {
@@ -190,6 +192,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 token if Some(token) == session_token => state.running = false,
                 SETTINGS => state.settings_changed(),
                 ACCESS => state.access_timer_fired(),
+                KEYS => {
+                    let events = backend.keyboard_access_due();
+                    handle_events(&mut state, events)?;
+                }
                 IDLE => state.idle_timer_fired(),
                 SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
@@ -360,6 +366,8 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             } => state.modifiers_changed([depressed, latched, locked, group]),
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
             Event::NextInputSource => state.next_input_source(),
+            Event::Bell => state.access_bell(),
+            Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
         if wakes {
             state.set_display_power(true);

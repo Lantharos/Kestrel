@@ -8,7 +8,7 @@ mod pen;
 mod planes;
 mod touch;
 
-pub(crate) use event::{DisplayMode, DisplayRequest, Event, OutputInfo};
+pub(crate) use event::{DisplayMode, DisplayRequest, Event, KeysFeature, OutputInfo};
 pub(crate) use keyboard::Xkb;
 pub(crate) use pen::{PenEvent, PenTool};
 pub(crate) use planes::{Placed, Placement};
@@ -16,9 +16,10 @@ pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
 use crate::color::Correction;
-use crate::poller::{BACKEND, Poller};
+use crate::poller::{BACKEND, KEYS, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
+use crate::settings::KeyboardAccess;
 use crate::state::State;
 use headless::Headless;
 use host::Host;
@@ -119,12 +120,25 @@ impl Backend {
         }
     }
 
-    pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
+    pub(crate) fn watch(&mut self, poller: &Poller) -> Result<(), Error> {
+        poller.watch(self.keyboard().access.fd(), KEYS)?;
         match self {
             Self::Host(host) => poller.watch(host.fd(), BACKEND.start),
             Self::Headless(headless) => poller.watch(headless.fd(), BACKEND.start),
             Self::Native(native) => native.watch(poller),
         }
+    }
+
+    pub(crate) fn follow_keyboard_access(&mut self, settings: KeyboardAccess) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().follow_access(settings, &mut events);
+        events
+    }
+
+    pub(crate) fn keyboard_access_due(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().access_due(&mut events);
+        events
     }
 
     pub(crate) fn dispatch(&mut self, token: u64) -> Result<Vec<Event>, Error> {

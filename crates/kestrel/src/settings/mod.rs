@@ -15,12 +15,14 @@ mod glass;
 mod palette;
 mod schemas;
 mod see_through;
+mod writer;
 
-pub(crate) use access::Access;
+pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::{GlassChoice, GlassFeeds};
 pub(crate) use palette::Palette;
 pub(crate) use see_through::SeeThrough;
+pub(crate) use writer::write_flag;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";

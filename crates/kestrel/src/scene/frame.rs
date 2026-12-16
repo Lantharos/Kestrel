@@ -170,11 +170,13 @@ impl State {
         self.tell_input_popups();
         self.update_surface_outputs();
         self.refresh_feedback();
+        let zoom = self.zoom();
         for output in &mut self.outputs {
             let bounds = output.rect();
             output.damage.extend(
                 damage
                     .iter()
+                    .map(|&rect| zoom.map_or(rect, |view| view.on_screen(rect)))
                     .map(|rect| rect.intersect(bounds))
                     .filter(|rect| !rect.is_empty()),
             );
@@ -190,9 +192,21 @@ impl State {
     }
 
     pub(crate) fn items_for(&self, output: &Output, lifted_too: bool) -> Vec<DrawItem> {
-        let scale = output.scale as f32;
-        let origin = (output.origin.0 as f32, output.origin.1 as f32);
-        let bounds = output.rect();
+        let (origin, scale, bounds) = match self.zoom() {
+            Some(view) => {
+                let origin = view.origin_for(output.rect());
+                (
+                    (origin.0 as f32, origin.1 as f32),
+                    (output.scale * view.factor) as f32,
+                    view.shows(output.rect()),
+                )
+            }
+            None => (
+                (output.origin.0 as f32, output.origin.1 as f32),
+                output.scale as f32,
+                output.rect(),
+            ),
+        };
         let main = self.main_output().map(Output::key);
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
         self.scene

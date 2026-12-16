@@ -3,8 +3,14 @@ use std::os::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
 use xkbcommon::xkb;
 
+mod access;
+
 use crate::Error;
-use crate::backend::Event;
+use crate::backend::{Event, KeysFeature};
+use crate::settings::KeyboardAccess;
+use access::{Filter, StickyPress, is_modifier, monotonic_ms};
+
+pub(crate) use access::KeyAccess;
 
 const EVDEV_OFFSET: u32 = 8;
 const FIRST_VT_KEYSYM: u32 = xkb::keysyms::KEY_XF86Switch_VT_1;
@@ -60,6 +66,7 @@ pub(crate) struct Keyboard {
     group: u32,
     modifiers: [u32; 4],
     swallowed: Vec<u32>,
+    pub(crate) access: KeyAccess,
 }
 
 impl Keyboard {
@@ -74,6 +81,7 @@ impl Keyboard {
             group: 0,
             modifiers: [0; 4],
             swallowed: Vec::new(),
+            access: KeyAccess::new()?,
         };
         keyboard.lock_group(group, &mut Vec::new());
         Ok(keyboard)
@@ -89,6 +97,7 @@ impl Keyboard {
         self.keymap = xkb.compile(&self.context)?;
         self.state = xkb::State::new(&self.keymap);
         self.state.update_mask(0, 0, locked, 0, 0, group);
+        self.access.sticky.clear();
         self.text = self.keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         events.push(self.keymap_event()?);
         self.modifiers = [u32::MAX; 4];
@@ -147,10 +156,11 @@ impl Keyboard {
     }
 
     pub(crate) fn release_all(&mut self, events: &mut Vec<Event>) {
-        let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED);
+        let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED) & !self.access.sticky.locked;
         self.state = xkb::State::new(&self.keymap);
         self.state.update_mask(0, 0, locked, 0, 0, self.group);
         self.swallowed.clear();
+        self.access.sticky.clear();
         self.announce_modifiers(events);
     }
 
@@ -161,10 +171,63 @@ impl Keyboard {
         pressed: bool,
         events: &mut Vec<Event>,
     ) -> Option<KeyAction> {
+        let sym = self.symbol(key);
+        let sticky = self.access.flags().sticky;
+        let filter = if pressed {
+            let numlock = self
+                .state
+                .mod_name_is_active(xkb::MOD_NAME_NUM, xkb::STATE_MODS_LOCKED);
+            self.access.press(time, key, sym, numlock, events)
+        } else {
+            self.access.release(key, sym, events)
+        };
+        self.sticky_followed(sticky, events);
+        match filter {
+            Filter::Swallow => None,
+            Filter::Pass => self.deliver(time, key, pressed, sym, events),
+        }
+    }
+
+    pub(crate) fn follow_access(&mut self, settings: KeyboardAccess, events: &mut Vec<Event>) {
+        let sticky = self.access.flags().sticky;
+        self.access.follow(settings, events);
+        self.sticky_followed(sticky, events);
+    }
+
+    pub(crate) fn access_due(&mut self, events: &mut Vec<Event>) {
+        let sticky = self.access.flags().sticky;
+        let accepted = self.access.due(events);
+        self.sticky_followed(sticky, events);
+        for key in accepted {
+            let sym = self.symbol(key);
+            self.deliver(monotonic_ms(), key, true, sym, events);
+        }
+    }
+
+    fn symbol(&self, key: u32) -> u32 {
+        self.state
+            .key_get_one_sym(xkb::Keycode::new(key + EVDEV_OFFSET))
+            .raw()
+    }
+
+    fn sticky_followed(&mut self, before: bool, events: &mut Vec<Event>) {
+        if self.access.flags().sticky != before {
+            self.access.sticky.clear();
+            self.set_sticky(0, 0, events);
+        }
+    }
+
+    fn deliver(
+        &mut self,
+        time: u32,
+        key: u32,
+        pressed: bool,
+        sym: u32,
+        events: &mut Vec<Event>,
+    ) -> Option<KeyAction> {
         let code = xkb::Keycode::new(key + EVDEV_OFFSET);
-        let action = pressed
-            .then(|| action_of(self.state.key_get_one_sym(code).raw()))
-            .flatten();
+        let action = pressed.then(|| action_of(sym)).flatten();
+        let locks_before = self.locks();
         self.state.update_key(
             code,
             if pressed {
@@ -181,6 +244,12 @@ impl Keyboard {
             self.swallowed.swap_remove(index);
             return None;
         }
+        if self.access.flags().sticky {
+            self.stick(pressed, is_modifier(sym), events);
+        }
+        if pressed && self.access.flags().toggle_beep && self.locks() != locks_before {
+            events.push(Event::Bell);
+        }
         events.push(Event::Key { time, key, pressed });
         if self.state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE) != self.group {
             events.push(Event::NextInputSource);
@@ -189,6 +258,62 @@ impl Keyboard {
         }
         self.announce_modifiers(events);
         None
+    }
+
+    fn stick(&mut self, pressed: bool, modifier: bool, events: &mut Vec<Event>) {
+        if pressed {
+            let depressed = self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED);
+            let pressed = self.access.sticky.press(
+                modifier,
+                depressed,
+                self.mask(xkb::MOD_NAME_CAPS),
+                self.access.flags().sticky_two_key_off,
+            );
+            if let StickyPress::TurnOff = pressed {
+                self.access.toggle(KeysFeature::Sticky, events);
+                self.sticky_followed(true, events);
+            }
+            return;
+        }
+        if let Some((latched, locked)) = self.access.sticky.release(modifier) {
+            if modifier && self.access.flags().sticky_beep {
+                events.push(Event::Bell);
+            }
+            self.set_sticky(latched, locked, events);
+        }
+    }
+
+    fn set_sticky(&mut self, latched: u32, locked: u32, events: &mut Vec<Event>) {
+        let sticky = &mut self.access.sticky;
+        let latched_now =
+            self.state.serialize_mods(xkb::STATE_MODS_LATCHED) & !sticky.latched | latched;
+        let locked_now =
+            self.state.serialize_mods(xkb::STATE_MODS_LOCKED) & !sticky.locked | locked;
+        sticky.latched = latched;
+        sticky.locked = locked;
+        self.state.update_mask(
+            self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED),
+            latched_now,
+            locked_now,
+            0,
+            0,
+            self.group,
+        );
+        self.announce_modifiers(events);
+    }
+
+    fn mask(&self, name: &str) -> u32 {
+        let index = self.keymap.mod_get_index(name);
+        if index == xkb::MOD_INVALID {
+            0
+        } else {
+            1 << index
+        }
+    }
+
+    fn locks(&self) -> u32 {
+        self.state.serialize_mods(xkb::STATE_MODS_LOCKED)
+            & (self.mask(xkb::MOD_NAME_CAPS) | self.mask(xkb::MOD_NAME_NUM))
     }
 
     fn announce_modifiers(&mut self, events: &mut Vec<Event>) {

@@ -28,7 +28,7 @@ impl CursorPainter {
         moved: bool,
     ) -> Result<(), Error> {
         let growth = state.pointer_growth();
-        let scale = state.largest_scale() * growth;
+        let scale = state.largest_scale() * state.zoom_factor() * growth;
         let serial = state.cursor_theme.serial();
         let theme_size = f64::from(state.cursor_theme.size());
         let picture = shape.and_then(|shape| {

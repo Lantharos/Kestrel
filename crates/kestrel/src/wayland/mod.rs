@@ -1,3 +1,4 @@
+mod access;
 mod activation;
 pub(crate) mod alerts;
 pub(crate) mod capture;
@@ -41,6 +42,7 @@ pub(crate) fn unconfined(client: &Client) -> bool {
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::Permitted) {
     core::create_globals(display);
+    access::create_global(display);
     activation::create_globals(display);
     alerts::create_globals(display);
     capture::create_globals(display, permitted);

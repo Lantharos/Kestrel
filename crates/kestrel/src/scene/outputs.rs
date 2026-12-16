@@ -65,6 +65,7 @@ impl State {
             .filter(|output| surface.outputs.contains(&output.key()))
             .map(|output| output.scale_120())
             .max()
+            .map(|scale_120| self.zoomed_scale_120(scale_120))
         else {
             return;
         };
