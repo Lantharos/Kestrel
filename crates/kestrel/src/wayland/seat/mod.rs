@@ -7,9 +7,11 @@ mod relative;
 mod selection;
 mod sources;
 mod tablet;
+mod virtual_pointer;
 mod warp;
 
 pub(crate) use data_device::{OfferData, SourceData};
+pub(crate) use virtual_pointer::create_global as create_virtual_pointer;
 
 use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_server::protocol::{

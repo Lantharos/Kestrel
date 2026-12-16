@@ -21,7 +21,7 @@ pub(crate) enum Injected {
 }
 
 impl Injected {
-    fn event(event: Event) -> Self {
+    pub(super) fn event(event: Event) -> Self {
         Self::Event(Box::new(event))
     }
 }

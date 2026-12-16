@@ -42,6 +42,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let handle = display.handle();
     let permitted = Permitted::follow();
     wayland::create_globals(&handle, &permitted);
+    if backend.is_headless() {
+        wayland::create_test_input(&handle);
+    }
 
     let mut poller = Poller::new()?;
     let recovery = Recovery::open(&socket, &mut poller)?;
@@ -178,8 +181,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 }
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
-                    let released = state.take_remote_releases();
-                    deliver_remote(&mut state, &mut backend, released)?;
+                    let injected = state.take_injected();
+                    deliver_remote(&mut state, &mut backend, injected)?;
                 }
                 token if Some(token) == session_token => state.running = false,
                 SETTINGS => state.settings_changed(),

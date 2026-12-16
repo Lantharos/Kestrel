@@ -58,3 +58,9 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     crate::output::create_xdg_global(display);
     crate::trust::create_global(display);
 }
+
+/// Lets test clients move the pointer and press its buttons, offered only by
+/// a headless Kestrel so a real session never gains another way in.
+pub(crate) fn create_test_input(display: &DisplayHandle) {
+    seat::create_virtual_pointer(display);
+}

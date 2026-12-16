@@ -13,6 +13,7 @@ use wayland_server::Resource;
 
 pub(crate) use inject::Injected;
 
+use crate::backend::Event;
 use crate::capture::Source;
 use crate::remote::connection::Connection;
 use crate::state::State;
@@ -21,7 +22,7 @@ use crate::state::State;
 pub(crate) struct Remote {
     sessions: Vec<Session>,
     connections: Vec<Connection>,
-    released: Vec<Injected>,
+    queued: Vec<Injected>,
 }
 
 struct Session {
@@ -98,7 +99,7 @@ impl State {
             .collect();
         for token in ended {
             let released = self.close_remote(token);
-            self.remote.released.extend(released);
+            self.remote.queued.extend(released);
         }
     }
 
@@ -139,8 +140,12 @@ impl State {
         Some(injected)
     }
 
-    pub(crate) fn take_remote_releases(&mut self) -> Vec<Injected> {
-        std::mem::take(&mut self.remote.released)
+    pub(crate) fn inject(&mut self, event: Event) {
+        self.remote.queued.push(Injected::event(event));
+    }
+
+    pub(crate) fn take_injected(&mut self) -> Vec<Injected> {
+        std::mem::take(&mut self.remote.queued)
     }
 
     pub(crate) fn update_remote_devices(&mut self) {

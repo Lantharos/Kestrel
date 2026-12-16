@@ -68,6 +68,10 @@ impl Backend {
         })
     }
 
+    pub(crate) fn is_headless(&self) -> bool {
+        matches!(self, Self::Headless(_))
+    }
+
     pub(crate) fn main_device(&self) -> Result<u64, Error> {
         match self {
             Self::Host(host) => Ok(host.main_device()),
