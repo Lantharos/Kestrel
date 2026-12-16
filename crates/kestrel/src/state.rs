@@ -14,6 +14,7 @@ use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
 use crate::backend::{DisplayRequest, OutputInfo};
+use crate::health::Health;
 use crate::lock::Lock;
 use crate::output::{Layouts, Orientation, Output};
 use crate::poller::Poller;
@@ -97,6 +98,7 @@ pub(crate) struct State {
     pub(crate) permitted: Permitted,
     pub(crate) security_contexts: SecurityContexts,
     pub(crate) recovery: Recovery,
+    pub(crate) health: Health,
     serial: u32,
     started: Instant,
 }
@@ -112,6 +114,7 @@ impl State {
         recovery: Recovery,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
+        let health = Health::serve()?;
         Ok(Self {
             toplevel_lists: Vec::new(),
             overlaps: Vec::new(),
@@ -169,6 +172,7 @@ impl State {
             permitted,
             security_contexts: SecurityContexts::default(),
             recovery,
+            health,
             serial: 0,
             started: Instant::now(),
         })

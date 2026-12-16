@@ -61,6 +61,7 @@ pub(crate) struct Shown {
 impl State {
     pub(crate) fn queue_presentation(&mut self, output: usize) {
         let key = self.outputs[output].key();
+        self.health.dispatched(key);
         let shown: Vec<ObjectId> = self
             .scene
             .elements

@@ -214,6 +214,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 left_screen,
                 shown,
             } => {
+                state.health.stop_waiting(output);
                 if let Some((target, point)) = released {
                     state.renderer.release(target, point)?;
                 }

@@ -3,6 +3,7 @@ mod backend;
 mod capture;
 mod event_loop;
 mod gpu;
+mod health;
 mod lock;
 mod motion;
 mod output;

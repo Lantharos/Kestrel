@@ -20,6 +20,7 @@ const MAX_RECTS: usize = 32;
 
 impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
+        self.health.frame_started();
         if self.damaged {
             self.update_scene()?;
             self.track_pointers();
