@@ -4,14 +4,14 @@ mod headless;
 pub(crate) mod host;
 mod keyboard;
 mod native;
-mod pen;
 mod planes;
+pub(crate) mod tablet;
 mod touch;
 
 pub(crate) use event::{DisplayMode, DisplayRequest, Event, KeysFeature, OutputInfo};
 pub(crate) use keyboard::Xkb;
-pub(crate) use pen::{PenEvent, PenTool};
 pub(crate) use planes::{Placed, Placement};
+pub(crate) use tablet::TabletEvent;
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
@@ -159,6 +159,21 @@ impl Backend {
         let mut events = Vec::new();
         self.keyboard().key(time, key, pressed, &mut events);
         events
+    }
+
+    pub(crate) fn press_keysym(&mut self, time: u32, keysym: u32, pressed: bool) -> Vec<Event> {
+        let mut events = Vec::new();
+        let keyboard = self.keyboard();
+        if let Some(key) = keyboard.key_for(keysym) {
+            keyboard.key(time, key, pressed, &mut events);
+        }
+        events
+    }
+
+    pub(crate) fn configure_tablets(&mut self, config: tablet::DeviceConfig) {
+        if let Self::Native(native) = self {
+            native.input.configure_tablets(config);
+        }
     }
 
     pub(crate) fn lock_group(&mut self, group: u32) -> Vec<Event> {

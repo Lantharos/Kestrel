@@ -56,10 +56,11 @@ impl State {
     }
 
     fn pointer_grab_allowed(&self, surface: &ObjectId) -> bool {
-        self.seat.buttons > 0
+        let pointer = self.seat.buttons > 0
             && self.seat.pointer_focus.as_ref().is_some_and(|focus| {
                 self.windows.root_of(focus) == *surface || focus.same_client_as(surface)
-            })
+            });
+        pointer || self.tool_grab_allowed(surface)
     }
 }
 

@@ -4,7 +4,7 @@ use wayland_server::protocol::wl_seat::Capability;
 use wayland_server::protocol::wl_touch::WlTouch;
 
 use crate::backend::TouchEvent;
-use crate::output::{inverse, map_point};
+use crate::output::{Output, inverse, map_point};
 use crate::state::State;
 
 struct Point {
@@ -152,14 +152,15 @@ impl State {
         self.seat.touch.points.push(Point { slot, surface });
     }
 
-    fn touch_position(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
-        let output = self.main_output()?;
-        let rect = output.rect();
-        let (x, y) = map_point(inverse(output.transform), (x, y), (1.0, 1.0));
-        Some((
-            f64::from(rect.x0) + x * f64::from(rect.width()),
-            f64::from(rect.y0) + y * f64::from(rect.height()),
-        ))
+    fn touch_position(&self, position: (f64, f64)) -> Option<(f64, f64)> {
+        Some(on_output(self.built_in_output()?, position))
+    }
+
+    pub(crate) fn built_in_output(&self) -> Option<&Output> {
+        self.outputs
+            .iter()
+            .find(|output| output.built_in())
+            .or(self.outputs.first())
     }
 
     pub(crate) fn touch_forget(&mut self, surface: &ObjectId) {
@@ -168,4 +169,13 @@ impl State {
             .points
             .retain(|point| &point.surface != surface);
     }
+}
+
+pub(crate) fn on_output(output: &Output, (x, y): (f64, f64)) -> (f64, f64) {
+    let rect = output.rect();
+    let (x, y) = map_point(inverse(output.transform), (x, y), (1.0, 1.0));
+    (
+        f64::from(rect.x0) + x * f64::from(rect.width()),
+        f64::from(rect.y0) + y * f64::from(rect.height()),
+    )
 }

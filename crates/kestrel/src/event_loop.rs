@@ -142,6 +142,15 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         if state.workspaces.dirty {
             state.sync_workspaces();
         }
+        if let Some(config) = state.tablets.configured.take() {
+            backend.configure_tablets(config);
+        }
+        while !state.tablets.keys.is_empty() {
+            for (time, keysym, pressed) in std::mem::take(&mut state.tablets.keys) {
+                let events = backend.press_keysym(time, keysym, pressed);
+                handle_events(&mut state, events)?;
+            }
+        }
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
         for &key in &keys {
@@ -351,7 +360,6 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::Touch(event) => state.touch(event),
             Event::TouchAt(event) => state.touch_at(event),
             Event::Touchscreen(available) => state.touchscreen_changed(available),
-            Event::Pen(event) => state.pen(event),
             Event::Posture { tablet, keyboard } => state.set_posture(tablet, keyboard),
             Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
@@ -366,6 +374,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             } => state.modifiers_changed([depressed, latched, locked, group]),
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
             Event::NextInputSource => state.next_input_source(),
+            Event::Tablet(event) => state.tablet_event(event),
             Event::Bell => state.access_bell(),
             Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
@@ -379,7 +388,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
 fn pointing(event: &Event) -> Option<Pointing> {
     match event {
         Event::Touch(_) | Event::TouchAt(_) => Some(Pointing::Touch),
-        Event::Pen(_) => Some(Pointing::Pen),
+        Event::Tablet(event) if event.is_input() => Some(Pointing::Pen),
         Event::PointerMotion { .. }
         | Event::PointerRelative { .. }
         | Event::PointerAbsolute { .. }
@@ -410,7 +419,6 @@ fn is_input(event: &Event) -> bool {
             | Event::Key { .. }
             | Event::Touch(_)
             | Event::TouchAt(_)
-            | Event::Pen(_)
             | Event::Gesture(_)
-    )
+    ) || matches!(event, Event::Tablet(event) if event.is_input())
 }

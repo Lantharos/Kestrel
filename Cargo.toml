@@ -17,7 +17,7 @@ drm = "0.15"
 drm-ffi = "0.9"
 futures-lite = "2"
 gvdb = "0.10"
-input = "0.10"
+input = { version = "0.10", features = ["libinput_1_30"] }
 libc = "0.2.191"
 libseat = "0.2"
 luft-identity = { git = "https://github.com/Lantharos/Luft" }

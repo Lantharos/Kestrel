@@ -3,20 +3,20 @@ mod drag;
 mod gesture;
 mod idle;
 mod keyboard;
-mod pen;
 mod pointer;
 mod sources;
 mod swipe;
+mod tablet;
 mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
 pub(crate) use drag::Drag;
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
-pub(crate) use pen::Pens;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
 pub(crate) use swipe::ShellSwipe;
+pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;
 
 use std::os::fd::{BorrowedFd, OwnedFd};
@@ -44,6 +44,7 @@ use crate::windows::Edge;
 
 pub(crate) const DEFAULT_SHAPE: u32 = 1;
 const PROGRESS_SHAPE: u32 = 5;
+pub(crate) const PEN_SHAPE: u32 = 0x100;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Cursor {
@@ -118,7 +119,6 @@ pub(crate) struct Seat {
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
     pub(crate) touch: Touch,
-    pub(crate) pens: Pens,
     pub(crate) gestures: Gestures,
     pub(crate) keyboards: Vec<WlKeyboard>,
     pub(crate) position: (f64, f64),
@@ -134,6 +134,7 @@ pub(crate) struct Seat {
     pub(crate) edge: Option<Edge>,
     pub(crate) repeat: (i32, i32),
     pub(crate) cursor: Cursor,
+    pub(crate) pointer_cursor: Option<Cursor>,
     pub(crate) data_devices: Vec<WlDataDevice>,
     pub(crate) selection: Option<Selection>,
     pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
@@ -151,7 +152,6 @@ impl Default for Seat {
             seats: Vec::new(),
             pointers: Vec::new(),
             touch: Touch::default(),
-            pens: Pens::default(),
             gestures: Gestures::default(),
             keyboards: Vec::new(),
             position: (0.0, 0.0),
@@ -167,6 +167,7 @@ impl Default for Seat {
             edge: None,
             repeat: (25, 600),
             cursor: Cursor::Shape(DEFAULT_SHAPE),
+            pointer_cursor: None,
             data_devices: Vec::new(),
             selection: None,
             primary_devices: Vec::new(),
@@ -226,7 +227,12 @@ impl State {
     }
 
     pub(crate) fn refresh_cursor(&mut self) {
-        self.set_cursor(self.seat.cursor.clone());
+        let wanted = self
+            .seat
+            .pointer_cursor
+            .clone()
+            .unwrap_or_else(|| self.seat.cursor.clone());
+        self.set_cursor(wanted);
     }
 
     fn over_app(&self) -> bool {
@@ -237,6 +243,34 @@ impl State {
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
+        match &mut self.seat.pointer_cursor {
+            Some(wanted) => {
+                let hidden = cursor == Cursor::Hidden;
+                *wanted = cursor;
+                self.show_pen_cursor(hidden);
+            }
+            None => self.show_cursor(cursor),
+        }
+    }
+
+    pub(crate) fn show_pen_cursor(&mut self, hidden: bool) {
+        if self.seat.pointer_cursor.is_none() {
+            self.seat.pointer_cursor = Some(self.seat.cursor.clone());
+        }
+        self.show_cursor(if hidden {
+            Cursor::Hidden
+        } else {
+            Cursor::Shape(PEN_SHAPE)
+        });
+    }
+
+    pub(crate) fn hide_pen_cursor(&mut self) {
+        if let Some(cursor) = self.seat.pointer_cursor.take() {
+            self.show_cursor(cursor);
+        }
+    }
+
+    fn show_cursor(&mut self, cursor: Cursor) {
         let busy = cursor == Cursor::Shape(DEFAULT_SHAPE)
             && self.activation.launches.any()
             && !self.over_app();
@@ -275,6 +309,11 @@ impl State {
         if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
             self.set_cursor(Cursor::Shape(DEFAULT_SHAPE));
         }
+        if matches!(&self.seat.pointer_cursor, Some(Cursor::Surface { surface, .. }) if surface == id)
+        {
+            self.seat.pointer_cursor = Some(Cursor::Shape(DEFAULT_SHAPE));
+        }
+        self.tablet_forget(id);
     }
 }
 

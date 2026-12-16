@@ -35,6 +35,7 @@ impl State {
         self.seat.keyboard_focus = target;
         self.input_source_focus_moved();
         self.update_constraints();
+        self.pads_follow_focus();
         if focused {
             self.announce_selection();
         }

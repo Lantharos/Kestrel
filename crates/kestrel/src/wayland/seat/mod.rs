@@ -6,7 +6,6 @@ mod primary;
 mod relative;
 mod selection;
 mod sources;
-mod tablet;
 mod virtual_pointer;
 mod warp;
 
@@ -34,7 +33,6 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     constraints::create_global(display);
     relative::create_global(display);
     warp::create_global(display);
-    tablet::create_global(display);
 }
 
 impl GlobalDispatch<wl_seat::WlSeat, ()> for State {

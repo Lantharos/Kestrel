@@ -4,7 +4,9 @@ use wayland_server::protocol::wl_output::Transform;
 use xcursor::CursorTheme;
 use xcursor::parser::{Image, parse_xcursor};
 
+use super::dot::dot;
 use crate::output::{map_point, oriented};
+use crate::seat::PEN_SHAPE;
 
 const NAMES: [&str; 36] = [
     "default",
@@ -89,6 +91,9 @@ impl Theme {
     }
 
     pub(crate) fn picture(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<Picture> {
+        if shape == PEN_SHAPE {
+            return dot(self.size, scale, fits);
+        }
         if !self.loaded.contains_key(&shape) {
             let images = self
                 .read(shape)

@@ -31,6 +31,7 @@ const DISPLAY: u64 = BACKEND.start + 1;
 const INPUT: u64 = BACKEND.start + 2;
 const HOTPLUG: u64 = BACKEND.start + 3;
 const MASTER: u64 = BACKEND.start + 4;
+const PALM: u64 = BACKEND.start + 5;
 
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
@@ -81,6 +82,7 @@ impl Native {
         poller.watch(self.drm.fd(), DISPLAY)?;
         poller.watch(self.input.fd(), INPUT)?;
         poller.watch(self.master.fd(), MASTER)?;
+        poller.watch(self.input.palm_fd(), PALM)?;
         poller.watch(self.hotplug.as_fd(), HOTPLUG)
     }
 
@@ -90,6 +92,7 @@ impl Native {
             SESSION => self.dispatch_session(&mut events)?,
             DISPLAY => self.drm.dispatch(&mut events)?,
             INPUT => self.dispatch_input(&mut events)?,
+            PALM => self.input.palm_expired(&mut events),
             HOTPLUG => {
                 let ours = self
                     .hotplug

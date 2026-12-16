@@ -52,13 +52,14 @@ impl State {
         origin: ObjectId,
         icon: Option<ObjectId>,
     ) {
-        let grabbing = self.seat.buttons > 0
-            && self.seat.drag.as_ref().is_none_or(|drag| drag.dropped)
+        let held = self.seat.buttons > 0
             && self
                 .seat
                 .pointer_focus
                 .as_ref()
                 .is_some_and(|focus| focus.same_client_as(&device.id()));
+        let grabbing = self.seat.drag.as_ref().is_none_or(|drag| drag.dropped)
+            && (held || self.tool_grab_allowed(&device.id()));
         if !grabbing {
             if let Some(source) = source {
                 source.cancelled();
