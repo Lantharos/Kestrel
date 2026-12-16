@@ -2,6 +2,8 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_pointer::{Axis, AxisRelativeDirection, AxisSource, ButtonState};
 
+use crate::output::travel;
+use crate::rect::Rect;
 use crate::seat::{Cursor, DEFAULT_SHAPE, Motion};
 use crate::state::State;
 use crate::windows::KEYBOARD_EXCLUSIVE;
@@ -32,17 +34,10 @@ impl State {
         {
             return self.pointer_moved(time, wanted);
         }
-        let Some(bounds) = self.output_at((x, y)).map(|output| output.rect()) else {
-            return;
-        };
-        let clamp = |value: f64, start: i32, end: i32| {
-            value.clamp(f64::from(start), f64::from(end) - 1.0 / 256.0)
-        };
-        let clamped = (
-            clamp(wanted.0, bounds.x0, bounds.x1),
-            clamp(wanted.1, bounds.y0, bounds.y1),
-        );
-        self.pointer_moved(time, clamped);
+        let displays: Vec<Rect> = self.outputs.iter().map(|output| output.rect()).collect();
+        if let Some(reached) = travel(&displays, (x, y), wanted) {
+            self.pointer_moved(time, reached);
+        }
     }
 
     pub(crate) fn pointer_absolute(&mut self, time: u32, (x, y): (f64, f64)) {

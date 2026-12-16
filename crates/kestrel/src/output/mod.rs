@@ -1,4 +1,5 @@
 mod arrange;
+mod crossing;
 mod global;
 mod layout;
 mod orientation;
@@ -12,6 +13,7 @@ use wayland_server::DisplayHandle;
 use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
+pub(crate) use crossing::travel;
 pub(crate) use global::VERSION;
 pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
 pub(crate) use orientation::Orientation;
