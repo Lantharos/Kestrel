@@ -7,6 +7,7 @@ pub(crate) struct WindowPreview {
     pub(crate) id: ObjectId,
     pub(crate) window: Option<ObjectId>,
     pub(crate) area: Option<Rect>,
+    pub(crate) clip: Option<Rect>,
     pub(crate) opacity: f32,
 }
 
@@ -16,6 +17,7 @@ impl WindowPreview {
             id,
             window,
             area: None,
+            clip: None,
             opacity: 1.0,
         }
     }
@@ -33,6 +35,7 @@ impl Surface {
         let preview = &mut self.window_previews[index];
         match change {
             PreviewChange::Area(area) => preview.area = Some(area),
+            PreviewChange::Clip(clip) => preview.clip = (!clip.is_empty()).then_some(clip),
             PreviewChange::Opacity(opacity) => preview.opacity = opacity,
             PreviewChange::Gone => {
                 self.window_previews.remove(index);

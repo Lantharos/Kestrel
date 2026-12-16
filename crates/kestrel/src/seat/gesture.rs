@@ -7,6 +7,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::backend::{Gesture, GestureEvent};
+use crate::seat::swipe::{Recognizing, ShellSwipe};
 use crate::state::State;
 
 #[derive(Default)]
@@ -14,6 +15,8 @@ pub(crate) struct Gestures {
     pub(crate) swipes: Vec<ZwpPointerGestureSwipeV1>,
     pub(crate) pinches: Vec<ZwpPointerGesturePinchV1>,
     pub(crate) holds: Vec<ZwpPointerGestureHoldV1>,
+    pub(crate) shell: Vec<ShellSwipe>,
+    pub(super) recognizing: Option<Recognizing>,
     active: Option<(Gesture, ObjectId)>,
 }
 
@@ -33,33 +36,16 @@ impl State {
                 gesture,
                 time,
                 fingers,
+                size,
             } => {
-                let Some(focus) = self.seat.pointer_focus.clone() else {
+                if gesture == Gesture::Swipe && self.shell_swipe_begins(fingers, size) {
                     return;
-                };
-                let Some(surface) = self
-                    .surfaces
-                    .get(&focus)
-                    .map(|known| known.resource.clone())
-                else {
-                    return;
-                };
-                let serial = self.next_serial();
-                let gestures = &self.seat.gestures;
-                match gesture {
-                    Gesture::Swipe => of(&gestures.swipes, &focus)
-                        .for_each(|swipe| swipe.begin(serial, time, &surface, fingers)),
-                    Gesture::Pinch => of(&gestures.pinches, &focus)
-                        .for_each(|pinch| pinch.begin(serial, time, &surface, fingers)),
-                    Gesture::Hold => of(&gestures.holds, &focus)
-                        .for_each(|hold| hold.begin(serial, time, &surface, fingers)),
                 }
-                self.seat.gestures.active = Some((gesture, focus));
+                self.begin_client_gesture(gesture, time, fingers);
             }
-            GestureEvent::Swipe { time, dx, dy } => {
-                let gestures = &self.seat.gestures;
-                if let Some((Gesture::Swipe, focus)) = &gestures.active {
-                    of(&gestures.swipes, focus).for_each(|swipe| swipe.update(time, dx, dy));
+            GestureEvent::Swipe { time, dx, dy, raw } => {
+                if !self.shell_swipe_moves(time, (dx, dy), raw) {
+                    self.update_client_swipe(time, (dx, dy));
                 }
             }
             GestureEvent::Pinch {
@@ -80,6 +66,9 @@ impl State {
                 time,
                 cancelled,
             } => {
+                if gesture == Gesture::Swipe && self.shell_swipe_ends(time, cancelled) {
+                    return;
+                }
                 let Some((active, focus)) = self.seat.gestures.active.take() else {
                     return;
                 };
@@ -101,11 +90,46 @@ impl State {
         }
     }
 
+    pub(super) fn begin_client_gesture(&mut self, gesture: Gesture, time: u32, fingers: u32) {
+        let Some(focus) = self.seat.pointer_focus.clone() else {
+            return;
+        };
+        let Some(surface) = self
+            .surfaces
+            .get(&focus)
+            .map(|known| known.resource.clone())
+        else {
+            return;
+        };
+        let serial = self.next_serial();
+        let gestures = &self.seat.gestures;
+        match gesture {
+            Gesture::Swipe => of(&gestures.swipes, &focus)
+                .for_each(|swipe| swipe.begin(serial, time, &surface, fingers)),
+            Gesture::Pinch => of(&gestures.pinches, &focus)
+                .for_each(|pinch| pinch.begin(serial, time, &surface, fingers)),
+            Gesture::Hold => of(&gestures.holds, &focus)
+                .for_each(|hold| hold.begin(serial, time, &surface, fingers)),
+        }
+        self.seat.gestures.active = Some((gesture, focus));
+    }
+
+    pub(super) fn update_client_swipe(&self, time: u32, (dx, dy): (f64, f64)) {
+        let gestures = &self.seat.gestures;
+        if let Some((Gesture::Swipe, focus)) = &gestures.active {
+            of(&gestures.swipes, focus).for_each(|swipe| swipe.update(time, dx, dy));
+        }
+    }
+
     pub(crate) fn cancel_gesture(&mut self) {
+        let time = self.now();
+        if self.shell_swipe_ends(time, true) {
+            return;
+        }
         if let Some((gesture, _)) = self.seat.gestures.active {
             self.gesture(GestureEvent::End {
                 gesture,
-                time: self.now(),
+                time,
                 cancelled: true,
             });
         }

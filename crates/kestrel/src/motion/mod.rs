@@ -8,7 +8,7 @@ use std::time::Instant;
 use wayland_server::backend::ObjectId;
 
 pub(crate) use ghost::Ghost;
-pub(crate) use peek::Peek;
+pub(crate) use peek::{Peek, Peeking};
 
 use crate::rect::{Area, Rect};
 use crate::scene::Motion;

@@ -11,6 +11,8 @@ struct Draw {
     turn: u32,
     spin: vec2<f32>,
     clip: vec2<f32>,
+    see_through: vec4<f32>,
+    sample: vec4<f32>,
 }
 
 const OUTLINE: vec4<f32> = vec4<f32>(0.5, 0.5, 0.5, 0.3);
@@ -69,10 +71,52 @@ fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
     return out;
 }
 
+fn unpremultiplied(color: vec4<f32>) -> vec3<f32> {
+    if color.a > 0.0 {
+        return color.rgb / color.a;
+    }
+    return vec3<f32>(0.0);
+}
+
+fn sampled(position: vec2<f32>) -> vec3<f32> {
+    return unpremultiplied(textureSampleLevel(surface, surface_sampler, position, 0.0));
+}
+
+fn spread(color: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
+    return distance(color, a) + distance(color, b) + distance(color, c);
+}
+
+fn see_through(color: vec4<f32>) -> vec4<f32> {
+    let low = draw.sample.xy;
+    let high = draw.sample.zw;
+    let middle = mix(low.y, high.y, 0.5);
+    let a = sampled(vec2<f32>(low.x, high.y));
+    let b = sampled(vec2<f32>(high.x, high.y));
+    let c = sampled(vec2<f32>(low.x, middle));
+    let d = sampled(vec2<f32>(high.x, middle));
+    let sa = spread(a, b, c, d);
+    let sb = spread(b, a, c, d);
+    let sc = spread(c, a, b, d);
+    let sd = spread(d, a, b, c);
+    var background = d;
+    if sa <= min(sb, min(sc, sd)) {
+        background = a;
+    } else if sb <= min(sc, sd) {
+        background = b;
+    } else if sc <= sd {
+        background = c;
+    }
+    let solid = draw.see_through.y * smoothstep(0.06, 0.22, distance(unpremultiplied(color), background));
+    return color * mix(draw.see_through.x, 1.0, solid);
+}
+
 @fragment
 fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     color.a = max(color.a, draw.ignore_alpha);
+    if draw.see_through.x > 0.0 {
+        color = see_through(color);
+    }
     if draw.radius < 0.0 {
         return color * draw.opacity * clip_coverage(surface_in.position.xy);
     }

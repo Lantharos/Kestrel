@@ -7,22 +7,33 @@ use crate::state::State;
 
 const FADE_SECONDS: f32 = 0.167;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Peeking {
+    Off,
+    Fade,
+    Hide,
+}
+
 pub(crate) struct Peek {
     by: Option<ObjectId>,
     from: f32,
     to: f32,
+    seconds: f32,
     started: Instant,
 }
 
 impl Peek {
     fn opacity(&self, now: Instant) -> f32 {
-        let seconds = now.saturating_duration_since(self.started).as_secs_f32();
-        let progress = curve::bezier(curve::GENTLE, (seconds / FADE_SECONDS).min(1.0));
+        if !self.moving(now) {
+            return self.to;
+        }
+        let elapsed = now.saturating_duration_since(self.started).as_secs_f32();
+        let progress = curve::bezier(curve::GENTLE, elapsed / self.seconds);
         self.from + (self.to - self.from) * progress
     }
 
     pub(crate) fn moving(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started).as_secs_f32() < FADE_SECONDS
+        now.saturating_duration_since(self.started).as_secs_f32() < self.seconds
     }
 
     pub(crate) fn settled(&self, now: Instant) -> bool {
@@ -31,22 +42,23 @@ impl Peek {
 }
 
 impl State {
-    pub(crate) fn peek(&mut self, by: ObjectId, on: bool) {
+    pub(crate) fn peek(&mut self, by: ObjectId, mode: Peeking) {
         let now = Instant::now();
         let shown = self.peek_opacity(now);
-        if !on
-            && self
-                .motions
-                .peek
-                .as_ref()
-                .is_none_or(|peek| peek.by.as_ref() != Some(&by))
-        {
+        let current = self.motions.peek.as_ref();
+        if mode == Peeking::Off && current.is_none_or(|peek| peek.by.as_ref() != Some(&by)) {
             return;
         }
+        let instant = match mode {
+            Peeking::Hide => true,
+            Peeking::Fade => false,
+            Peeking::Off => current.is_some_and(|peek| peek.seconds == 0.0),
+        };
         self.motions.peek = Some(Peek {
-            by: on.then_some(by),
+            by: (mode != Peeking::Off).then_some(by),
             from: shown,
-            to: if on { 0.0 } else { 1.0 },
+            to: if mode == Peeking::Off { 1.0 } else { 0.0 },
+            seconds: if instant { 0.0 } else { FADE_SECONDS },
             started: now,
         });
         self.damaged = true;

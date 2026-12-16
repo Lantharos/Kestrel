@@ -7,7 +7,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::state::State;
 
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(2, ());
 }
 
 impl GlobalDispatch<KestrelWorkspaceManagerV1, ()> for State {
@@ -44,6 +44,12 @@ impl Dispatch<KestrelWorkspaceManagerV1, ()> for State {
                 state.switch_workspace(index as usize, false);
             }
             kestrel_workspace_manager_v1::Request::Step { steps } => state.step_workspace(steps),
+            kestrel_workspace_manager_v1::Request::Slide { position } => {
+                state.slide_to(position as f32);
+            }
+            kestrel_workspace_manager_v1::Request::Settle { index, velocity } => {
+                state.settle_slide(index as usize, velocity as f32);
+            }
             _ => {}
         }
     }

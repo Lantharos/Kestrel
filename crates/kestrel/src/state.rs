@@ -4,7 +4,8 @@ use crate::backend::cursor::Theme;
 use crate::capture::Captures;
 use crate::color::Color;
 use crate::motion::Motions;
-use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, Settings};
+use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeThrough, Settings};
+use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -111,6 +112,8 @@ pub(crate) struct State {
     pub(crate) display_power: DisplayPower,
     pub(crate) workspaces: Workspaces,
     pub(crate) animations: Animations,
+    pub(crate) motion_listeners: Vec<KestrelMotionV1>,
+    pub(crate) see_through: SeeThrough,
     serial: u32,
     started: Instant,
 }
@@ -183,6 +186,8 @@ impl State {
             input_sources,
             edge_tiling: settings.edge_tiling(),
             animations: settings.animations(),
+            motion_listeners: Vec::new(),
+            see_through: settings.see_through(),
             tile_preview: TilePreview::default(),
             flash: Flash::default(),
             settings,
@@ -206,13 +211,21 @@ impl State {
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         self.edge_tiling = self.settings.edge_tiling();
-        self.animations = self.settings.animations();
+        self.set_animations(self.settings.animations());
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;
             self.damaged = true;
         }
         self.glass_choice_changed(self.settings.glass());
+        let see_through = self.settings.see_through();
+        if see_through != self.see_through {
+            self.see_through = see_through;
+            for output in &mut self.outputs {
+                output.damage_all();
+            }
+            self.damaged = true;
+        }
         self.x11_settings_changed();
         let desktop = self.settings.desktop();
         if self

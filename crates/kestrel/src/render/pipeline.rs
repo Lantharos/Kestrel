@@ -26,7 +26,11 @@ pub(crate) struct SurfaceDraw {
     pub(crate) turn: u32,
     pub(crate) spin: [f32; 2],
     pub(crate) clip: [f32; 2],
+    pub(crate) see_through: [f32; 4],
+    pub(crate) sample: [f32; 4],
 }
+
+pub(crate) const SOLID: [f32; 4] = [0.0; 4];
 
 pub(crate) const UPRIGHT: [f32; 2] = [1.0, 0.0];
 pub(crate) const UNCLIPPED: [f32; 2] = [0.0, 0.0];

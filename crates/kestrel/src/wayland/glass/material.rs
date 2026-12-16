@@ -56,10 +56,12 @@ impl State {
         if !self.wallpaper_glass() {
             return Frosting::default();
         }
-        self.surfaces
-            .values()
-            .filter(|surface| surface.blur.as_ref().is_some_and(|blur| !blur.is_empty()))
-            .map(|surface| self.glass_material(surface.glass.as_ref()))
+        self.scene
+            .elements
+            .iter()
+            .filter_map(|element| element.glass.as_ref())
+            .filter(|glass| glass.wallpaper)
+            .map(|glass| glass.material)
             .fold(Frosting::default(), |frosting, material| {
                 frosting.with(material, self.glass_choice.rina_frost)
             })

@@ -64,6 +64,14 @@ pub(crate) struct DrawItem {
     pub(crate) glass: Option<GlassDraw>,
     pub(crate) shape: Option<Shape>,
     pub(crate) shadow: Option<ShadowDraw>,
+    pub(crate) see_through: Option<SeeThroughDraw>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct SeeThroughDraw {
+    pub(crate) opacity: f32,
+    pub(crate) keep_text: bool,
+    pub(crate) sample: [f32; 4],
 }
 
 impl DrawItem {
@@ -76,6 +84,7 @@ impl DrawItem {
             glass: None,
             shape: None,
             shadow: None,
+            see_through: None,
         }
     }
 

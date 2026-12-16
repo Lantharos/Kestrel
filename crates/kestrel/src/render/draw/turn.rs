@@ -5,7 +5,7 @@ use super::{ATTACHMENT, Draw, SAMPLED, SHARED, TargetDraw, access, attachment};
 use crate::rect::Rect;
 use crate::render::DrawItem;
 use crate::render::blur::Level;
-use crate::render::pipeline::{SurfaceDraw, UNCLIPPED, UPRIGHT};
+use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
 
 pub(crate) struct Turn {
     pub(crate) transform: Transform,
@@ -59,6 +59,8 @@ impl Draw<'_> {
             turn: turn.transform.into(),
             spin: UPRIGHT,
             clip: UNCLIPPED,
+            see_through: SOLID,
+            sample: SOLID,
         }));
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         self.barrier(target.image, &attachment(family), &SHARED);

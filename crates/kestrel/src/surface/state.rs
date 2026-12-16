@@ -46,6 +46,7 @@ pub(crate) struct Lens {
 #[derive(Clone, Copy)]
 pub(crate) enum PreviewChange {
     Area(Rect),
+    Clip(Rect),
     Opacity(f32),
     Gone,
 }

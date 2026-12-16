@@ -18,6 +18,7 @@ pub(crate) struct GlassChoice {
     pub(crate) window: Material,
     pub(crate) transient: Material,
     pub(crate) taskbar: Material,
+    pub(crate) see_through: Material,
     pub(crate) rina_frost: f32,
     pub(crate) blurs_wallpaper: bool,
     pub(crate) wallpaper_on_power_saver: bool,
@@ -65,6 +66,7 @@ impl Settings {
             window: material("windows"),
             transient: material("surfaces"),
             taskbar: material("taskbar"),
+            see_through: material("see-through"),
             rina_frost: match value("rina-frost") {
                 Some(Value::F64(frost)) => frost.clamp(0.0, 1.0) as f32,
                 _ => 0.0,

@@ -52,13 +52,19 @@
       <arg name="handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
     </request>
 
+    <enum name="peek">
+      <entry name="off" value="0" summary="windows show again the way they went"/>
+      <entry name="fade" value="1" summary="windows fade out, and back in when peeking stops"/>
+      <entry name="hide" value="2" summary="windows vanish at once, and come back at once"/>
+    </enum>
+
     <request name="peek" since="5">
       <description summary="look through the windows at the desktop">
-        While peeking, every window fades out until it is fully see-through,
-        and fades back in once peeking stops. Windows still take input while
-        they are see-through. Peeking stops when the manager is destroyed.
+        While peeking, every window is fully see-through. Windows still take
+        input while they are see-through. Peeking stops when the manager is
+        destroyed.
       </description>
-      <arg name="on" type="uint" summary="1 to peek, 0 to stop"/>
+      <arg name="mode" type="uint" enum="peek"/>
     </request>
   </interface>
 

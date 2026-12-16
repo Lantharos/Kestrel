@@ -67,10 +67,7 @@ fn projection(velocity: f32) -> f32 {
 }
 
 impl State {
-    pub(crate) fn swipe_began(&mut self, time: u32) {
-        if self.workspaces.swipe.is_some() || self.lock.locked {
-            return;
-        }
+    fn grab_slide(&mut self) -> f32 {
         let epsilon = self.slide_epsilon();
         let active = self.workspaces.active_index() as f32;
         let position = self
@@ -82,6 +79,49 @@ impl State {
         let mut slide = super::Slide::new(position, epsilon);
         slide.follow(position);
         self.workspaces.slide = Some(slide);
+        self.damaged = true;
+        position
+    }
+
+    pub(crate) fn slide_to(&mut self, position: f32) {
+        if self.workspaces.swipe.is_some() || self.lock.locked {
+            return;
+        }
+        if self
+            .workspaces
+            .slide
+            .as_ref()
+            .is_none_or(|slide| !slide.tracking())
+        {
+            self.grab_slide();
+        }
+        let last = (self.workspaces.ids.len() - 1) as f32;
+        if let Some(slide) = &mut self.workspaces.slide {
+            slide.follow(rubberband(position, last));
+        }
+    }
+
+    pub(crate) fn settle_slide(&mut self, index: usize, velocity: f32) {
+        let Some(&target) = self.workspaces.ids.get(index) else {
+            return;
+        };
+        if self.workspaces.swipe.is_some() {
+            return;
+        }
+        let Some(slide) = &mut self.workspaces.slide else {
+            return self.switch_workspace(index, false);
+        };
+        slide.spring_to(index as f32, velocity);
+        self.workspaces.active = target;
+        self.workspaces.dirty = true;
+        self.damaged = true;
+    }
+
+    pub(crate) fn swipe_began(&mut self, time: u32) {
+        if self.workspaces.swipe.is_some() || self.lock.locked {
+            return;
+        }
+        let position = self.grab_slide();
         let mut swipe = Swipe {
             tracked: position,
             initial: position,
@@ -90,7 +130,6 @@ impl State {
         };
         swipe.record(time, 0.0);
         self.workspaces.swipe = Some(swipe);
-        self.damaged = true;
     }
 
     pub(crate) fn swipe_moved(&mut self, time: u32, delta: f32, distance: f32) {

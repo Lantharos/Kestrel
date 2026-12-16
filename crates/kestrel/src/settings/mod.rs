@@ -14,11 +14,13 @@ mod desktop;
 mod glass;
 mod palette;
 mod schemas;
+mod see_through;
 
 pub(crate) use access::Access;
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::{GlassChoice, GlassFeeds};
 pub(crate) use palette::Palette;
+pub(crate) use see_through::SeeThrough;
 
 const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
 const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";

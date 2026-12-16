@@ -15,7 +15,7 @@ use ash::vk;
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
-use crate::render::pipeline::{SurfaceDraw, UNCLIPPED, UPRIGHT};
+use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
 use crate::render::readback::Target;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
@@ -256,16 +256,7 @@ impl<'a> Draw<'a> {
                     self.glass(image, view, glass, &pieces, region);
                 }
             }
-            let texture = self.renderer.textures.get(item.texture);
-            let (view, opaque) = (texture.view, texture.format.opaque);
-            self.texture(
-                view,
-                item.destination,
-                item.source,
-                item.opacity,
-                opaque,
-                item.shape,
-            );
+            self.texture(item);
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
     }
@@ -403,23 +394,22 @@ impl<'a> Draw<'a> {
         }
     }
 
-    pub(super) fn texture(
-        &self,
-        view: vk::ImageView,
-        destination: Area,
-        source: [f32; 4],
-        opacity: f32,
-        opaque: bool,
-        shape: Option<Shape>,
-    ) {
+    pub(super) fn texture(&self, item: &DrawItem) {
+        let texture = self.renderer.textures.get(item.texture);
+        let (view, opaque, shape, see_through) = (
+            texture.view,
+            texture.format.opaque,
+            item.shape,
+            item.see_through,
+        );
         let size = self.output;
         self.bind_source(self.renderer.pipelines.surface, view);
         self.push(bytemuck::bytes_of(&SurfaceDraw {
             output: [size.0 as f32, size.1 as f32],
-            opacity,
+            opacity: item.opacity,
             ignore_alpha: if opaque { 1.0 } else { 0.0 },
-            destination: destination.array(),
-            source,
+            destination: item.destination.array(),
+            source: item.source,
             shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
@@ -427,6 +417,10 @@ impl<'a> Draw<'a> {
             turn: 0,
             spin: UPRIGHT,
             clip: UNCLIPPED,
+            see_through: see_through.map_or(SOLID, |see| {
+                [see.opacity, f32::from(u8::from(see.keep_text)), 0.0, 0.0]
+            }),
+            sample: see_through.map_or(SOLID, |see| see.sample),
         }));
     }
 
