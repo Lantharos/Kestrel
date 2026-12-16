@@ -196,6 +196,7 @@ pub(crate) struct LayerSurface {
     pub(crate) committed: bool,
     pub(crate) mapped: bool,
     pub(crate) passive: bool,
+    pub(crate) over_lock: bool,
 }
 
 #[derive(Default)]

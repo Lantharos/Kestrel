@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_lock_manager_v1" version="2">
+  <interface name="kestrel_lock_manager_v1" version="3">
     <description summary="animate a session lock away">
       A lock screen made with ext_session_lock_v1 can only cover the session
       until it unlocks, so it can't fade itself away to reveal it. Once it
@@ -46,6 +46,20 @@
         A client that holds no session lock, or whose lock isn't locked
         yet, is ignored.
       </description>
+    </request>
+
+    <request name="show_over_lock" since="3">
+      <description summary="keep an overlay shown while the session is locked">
+        Keeps a layer surface on the overlay layer shown above the lock
+        surfaces while the session is locked, such as a screenshot tool that
+        works on the lock screen. Only what the surface draws is shown, never
+        the session behind the lock, and it takes input as it does unlocked.
+
+        Only the desktop shell may do this; a request from another client,
+        or for a surface that isn't on the overlay layer, is ignored.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"
+        summary="the layer surface's wl_surface"/>
     </request>
 
     <event name="abandoned" since="2">

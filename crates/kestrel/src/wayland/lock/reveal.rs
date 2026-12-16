@@ -1,12 +1,12 @@
 use kestrel_protocols::lock::server::kestrel_lock_manager_v1::{self, KestrelLockManagerV1};
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
-use crate::wayland::unconfined;
+use crate::wayland::{ClientState, unconfined};
 
 pub(super) fn create_globals(display: &DisplayHandle) {
-    display.create_global::<State, KestrelLockManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelLockManagerV1, ()>(3, ());
 }
 
 impl GlobalDispatch<KestrelLockManagerV1, ()> for State {
@@ -37,8 +37,15 @@ impl Dispatch<KestrelLockManagerV1, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let kestrel_lock_manager_v1::Request::Reveal = request {
-            state.reveal_session(&client.id());
+        let shell = client
+            .get_data::<ClientState>()
+            .is_some_and(|data| data.trust.shell);
+        match request {
+            kestrel_lock_manager_v1::Request::Reveal => state.reveal_session(&client.id()),
+            kestrel_lock_manager_v1::Request::ShowOverLock { surface } if shell => {
+                state.show_over_lock(&surface.id());
+            }
+            _ => {}
         }
     }
 
