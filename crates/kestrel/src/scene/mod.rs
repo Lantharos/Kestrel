@@ -7,6 +7,7 @@ mod outputs;
 mod planes;
 mod scanout;
 mod slide;
+mod seen;
 mod tile_preview;
 mod window_preview;
 
@@ -58,6 +59,13 @@ pub(crate) struct Element {
 }
 
 impl Element {
+    pub(crate) fn moved(&mut self, motion: Motion) {
+        self.motion = Motion {
+            opacity: self.motion.opacity * motion.opacity,
+            ..motion
+        };
+    }
+
     pub(crate) fn shown(&self) -> Area {
         self.motion.apply(Area::of(self.rect))
     }
@@ -264,7 +272,7 @@ impl State {
             self.push_window(window, frame, elements, window.visible());
             for (index, element) in elements[start..].iter_mut().enumerate() {
                 element.shadow = index == 0;
-                element.motion = motion;
+                element.moved(motion);
                 element.lane = lane;
                 element.dim = dim;
             }
@@ -283,7 +291,7 @@ impl State {
                 }
             }
             for element in &mut elements[popups..] {
-                element.motion = motion;
+                element.moved(motion);
                 element.lane = lane;
             }
         }
@@ -435,7 +443,10 @@ impl State {
                         glass: self.glass_of(surface, rect),
                         look: None,
                         shadow: false,
-                        motion: Motion::default(),
+                        motion: Motion {
+                            opacity: surface.alpha,
+                            ..Motion::default()
+                        },
                         copy: None,
                         lane: None,
                         piece: 0,

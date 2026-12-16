@@ -58,6 +58,8 @@ pub(crate) struct Pending {
     pub(crate) damage: Vec<Rect>,
     pub(crate) buffer_damage: Vec<Rect>,
     pub(crate) input: Option<Option<Region>>,
+    pub(crate) opaque: Option<Option<Region>>,
+    pub(crate) alpha: Option<f32>,
     pub(crate) blur: Option<Option<Region>>,
     pub(crate) corners: Option<Vec<Corner>>,
     pub(crate) outlines: Option<Vec<Outline>>,
@@ -86,6 +88,12 @@ impl Pending {
         self.buffer_damage.extend(newer.buffer_damage);
         if newer.input.is_some() {
             self.input = newer.input;
+        }
+        if newer.opaque.is_some() {
+            self.opaque = newer.opaque;
+        }
+        if newer.alpha.is_some() {
+            self.alpha = newer.alpha;
         }
         if newer.blur.is_some() {
             self.blur = newer.blur;

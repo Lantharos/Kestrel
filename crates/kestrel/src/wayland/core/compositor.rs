@@ -146,6 +146,9 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
             wl_surface::Request::SetInputRegion { region } => {
                 pending.input = Some(region.as_ref().map(region_snapshot));
             }
+            wl_surface::Request::SetOpaqueRegion { region } => {
+                pending.opaque = Some(region.as_ref().map(region_snapshot));
+            }
             wl_surface::Request::SetBufferScale { scale } => {
                 if scale < 1 {
                     resource
