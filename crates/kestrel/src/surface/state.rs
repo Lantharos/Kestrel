@@ -28,6 +28,12 @@ pub(crate) struct Corner {
     pub(crate) round: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Outline {
+    pub(crate) rect: Rect,
+    pub(crate) shade: f32,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum PreviewChange {
     Area(Rect),
@@ -44,6 +50,7 @@ pub(crate) struct Pending {
     pub(crate) input: Option<Option<Region>>,
     pub(crate) blur: Option<Option<Region>>,
     pub(crate) corners: Option<Vec<Corner>>,
+    pub(crate) outlines: Option<Vec<Outline>>,
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
     pub(crate) callbacks: Vec<WlCallback>,
@@ -74,6 +81,9 @@ impl Pending {
         }
         if newer.corners.is_some() {
             self.corners = newer.corners;
+        }
+        if newer.outlines.is_some() {
+            self.outlines = newer.outlines;
         }
         self.window_previews.extend(newer.window_previews);
         if newer.scale.is_some() {

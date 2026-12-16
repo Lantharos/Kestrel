@@ -41,10 +41,16 @@ fn texel(size: (u32, u32), scale: f32) -> [f32; 2] {
     [scale / size.0 as f32, scale / size.1 as f32]
 }
 
-fn bounds(pieces: &[(Rect, Option<Shape>)]) -> Rect {
+pub(super) struct GlassCut {
+    pub(super) rect: Rect,
+    pub(super) shape: Option<Shape>,
+    pub(super) shade: Option<f32>,
+}
+
+fn bounds(pieces: &[GlassCut]) -> Rect {
     pieces
         .iter()
-        .fold(Rect::default(), |all, (rect, _)| all.union(*rect))
+        .fold(Rect::default(), |all, piece| all.union(piece.rect))
 }
 
 impl Draw<'_> {
@@ -182,7 +188,7 @@ impl Draw<'_> {
         image: vk::Image,
         view: vk::ImageView,
         glass: &GlassDraw,
-        pieces: &[(Rect, Option<Shape>)],
+        pieces: &[GlassCut],
         region: Rect,
     ) {
         let size = self.size;
@@ -204,21 +210,32 @@ impl Draw<'_> {
                     .as_ref()
                     .expect("glass frames create blur images first");
                 let (level, level_size) = (blur.levels[0].view, blur.levels[0].size);
+                let [dim, lift, saturation] = glass.shade;
+                let color = [dim, lift, saturation, glass.opacity];
+                let texel = texel(level_size, 0.5);
                 self.bind_source(self.renderer.pipelines.glass, level);
-                for &(rect, shape) in pieces {
-                    self.scissor(rect);
+                for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
+                    self.scissor(piece.rect);
                     self.push(bytemuck::bytes_of(&pass(
                         size,
-                        texel(level_size, 0.5),
-                        rect,
-                        [
-                            glass.shade[0],
-                            glass.shade[1],
-                            glass.shade[2],
-                            glass.opacity,
-                        ],
-                        shape,
+                        texel,
+                        piece.rect,
+                        color,
+                        piece.shape,
                     )));
+                }
+                if pieces.iter().any(|piece| piece.shade.is_some()) {
+                    self.bind_source(self.renderer.pipelines.outline, level);
+                }
+                for piece in pieces {
+                    let Some(shade) = piece.shade else {
+                        continue;
+                    };
+                    self.scissor(piece.rect);
+                    self.push(bytemuck::bytes_of(&BlurPass {
+                        shade,
+                        ..pass(size, texel, piece.rect, color, None)
+                    }));
                 }
             }
             Material::Maris => {
@@ -229,7 +246,8 @@ impl Draw<'_> {
                 let wallpaper = blur.wallpaper_blur.view;
                 let [red, green, blue, alpha] = MARIS_SURFACE;
                 let colour = [red * alpha, green * alpha, blue * alpha, alpha];
-                for &(rect, shape) in pieces {
+                for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
+                    let (rect, shape) = (piece.rect, piece.shape);
                     self.scissor(rect);
                     self.texture(
                         wallpaper,
@@ -265,6 +283,7 @@ fn pass(
         shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
         radius: shape.map_or(-1.0, |shape| shape.radius),
         round: shape.is_some_and(|shape| shape.round).into(),
-        padding: [0.0; 2],
+        shade: 0.0,
+        padding: 0.0,
     }
 }

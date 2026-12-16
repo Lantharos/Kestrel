@@ -176,6 +176,9 @@ impl State {
         if let Some(corners) = pending.corners {
             surface.corners = corners;
         }
+        if let Some(outlines) = pending.outlines {
+            surface.outlines = outlines;
+        }
         for (id, change) in pending.window_previews {
             surface.change_window_preview(&id, change);
         }

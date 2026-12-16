@@ -8,8 +8,9 @@ use kestrel_protocols::glass::server::{
 
 use crate::rect::Rect;
 use crate::render::Material;
+use crate::settings::Scheme;
 use crate::state::State;
-use crate::surface::Corner;
+use crate::surface::{Corner, Outline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GlassRole {
@@ -27,6 +28,7 @@ pub(crate) struct Glass {
     resource: KestrelGlassV1,
     role: GlassRole,
     preference: Preference,
+    pub(crate) scheme: Option<Scheme>,
 }
 
 impl State {
@@ -97,6 +99,7 @@ impl Dispatch<KestrelGlassManagerV1, ()> for State {
                 resource,
                 role: GlassRole::Window,
                 preference: Preference::User,
+                scheme: None,
             });
             state.announce_material(&surface.id());
         }
@@ -119,6 +122,12 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             }
             return;
         }
+        if let kestrel_glass_v1::Request::SetOutlines { outlines } = request {
+            if let Some(known) = state.surfaces.get_mut(surface) {
+                known.pending.outlines = Some(parse_outlines(&outlines));
+            }
+            return;
+        }
         let Some(glass) = state
             .surfaces
             .get_mut(surface)
@@ -132,6 +141,15 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                     Ok(kestrel_glass_v1::Role::Transient) => GlassRole::Transient,
                     _ => GlassRole::Window,
                 };
+            }
+            kestrel_glass_v1::Request::SetScheme { scheme } => {
+                glass.scheme = match scheme.into_result() {
+                    Ok(kestrel_glass_v1::Scheme::Light) => Some(Scheme::Light),
+                    Ok(kestrel_glass_v1::Scheme::Dark) => Some(Scheme::Dark),
+                    _ => None,
+                };
+                state.damaged = true;
+                return;
             }
             kestrel_glass_v1::Request::SetPreference { preference } => {
                 glass.preference = match preference.into_result() {
@@ -164,6 +182,21 @@ fn parse_corners(bytes: &[u8]) -> Vec<Corner> {
                 rect: Rect::new(value(0), value(1), value(2), value(3)),
                 radius: value(4) as f32,
                 round: value(5) == 1,
+            }
+        })
+        .collect()
+}
+
+fn parse_outlines(bytes: &[u8]) -> Vec<Outline> {
+    let (entries, _) = bytes.as_chunks::<20>();
+    entries
+        .iter()
+        .map(|entry| {
+            let (values, _) = entry.as_chunks::<4>();
+            let value = |index: usize| i32::from_ne_bytes(values[index]);
+            Outline {
+                rect: Rect::new(value(0), value(1), value(2), value(3)),
+                shade: value(4) as f32 / 1000.0,
             }
         })
         .collect()

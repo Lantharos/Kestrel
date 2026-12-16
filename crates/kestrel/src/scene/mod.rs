@@ -26,6 +26,13 @@ use crate::state::State;
 use crate::surface::Surface;
 use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, Window};
 
+#[derive(Clone, PartialEq)]
+pub(crate) struct ElementGlass {
+    pub(crate) material: Material,
+    pub(crate) scheme: Option<Scheme>,
+    pub(crate) pieces: Vec<GlassPiece>,
+}
+
 #[derive(Clone)]
 pub(crate) struct Element {
     pub(crate) surface: ObjectId,
@@ -35,7 +42,7 @@ pub(crate) struct Element {
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
     pub(crate) background: bool,
-    pub(crate) glass: Option<(Material, Vec<GlassPiece>)>,
+    pub(crate) glass: Option<ElementGlass>,
     pub(crate) look: Option<Look>,
     pub(crate) shadow: bool,
     pub(crate) motion: Motion,
@@ -284,7 +291,7 @@ impl State {
         }
     }
 
-    fn glass_of(&self, surface: &Surface, rect: Rect) -> Option<(Material, Vec<GlassPiece>)> {
+    fn glass_of(&self, surface: &Surface, rect: Rect) -> Option<ElementGlass> {
         let region = surface.blur.as_ref().filter(|region| !region.is_empty())?;
         let bounds = Rect::new(0, 0, rect.width(), rect.height());
         let rects: Vec<GlassPiece> = region
@@ -299,11 +306,22 @@ impl State {
                     rect: piece.intersect(bounds).translate(rect.x0, rect.y0),
                     radius: corner.map_or(0.0, |corner| corner.radius),
                     round: corner.is_some_and(|corner| corner.round),
+                    shade: None,
                 }
             })
+            .chain(surface.outlines.iter().map(|outline| GlassPiece {
+                rect: outline.rect.intersect(bounds).translate(rect.x0, rect.y0),
+                radius: 0.0,
+                round: false,
+                shade: Some(outline.shade),
+            }))
             .filter(|piece| !piece.rect.is_empty())
             .collect();
-        (!rects.is_empty()).then(|| (self.glass_material(surface.glass.as_ref()), rects))
+        (!rects.is_empty()).then(|| ElementGlass {
+            material: self.glass_material(surface.glass.as_ref()),
+            scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
+            pieces: rects,
+        })
     }
 
     pub(crate) fn push_tree(

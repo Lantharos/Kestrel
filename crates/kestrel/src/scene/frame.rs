@@ -168,7 +168,6 @@ impl State {
         let scale = output.scale as f32;
         let origin = (output.origin.0 as f32, output.origin.1 as f32);
         let bounds = output.rect();
-        let shade = self.scheme.glass_shade();
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
         self.scene
             .elements
@@ -187,17 +186,19 @@ impl State {
                     source: element.source,
                     opacity: element.motion.opacity,
                     background: element.background,
-                    glass: element.glass.as_ref().map(|(material, pieces)| GlassDraw {
-                        material: *material,
-                        pieces: pieces
+                    glass: element.glass.as_ref().map(|glass| GlassDraw {
+                        material: glass.material,
+                        pieces: glass
+                            .pieces
                             .iter()
                             .map(|piece| GlassPiece {
                                 rect: place(element.motion.apply(Area::of(piece.rect))).bounds(),
                                 radius: piece.radius * scale,
                                 round: piece.round,
+                                shade: piece.shade,
                             })
                             .collect(),
-                        shade,
+                        shade: glass.scheme.unwrap_or(self.scheme).glass_shade(),
                         opacity: element.motion.opacity,
                     }),
                     shape: shape.map(|shape| placed_shape(shape, origin, scale)),

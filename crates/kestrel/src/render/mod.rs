@@ -119,6 +119,7 @@ pub(crate) struct GlassPiece {
     pub(crate) rect: Rect,
     pub(crate) radius: f32,
     pub(crate) round: bool,
+    pub(crate) shade: Option<f32>,
 }
 
 pub(crate) struct GlassDraw {

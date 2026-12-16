@@ -17,6 +17,7 @@ use crate::render::pipeline::{SurfaceDraw, UNCLIPPED, UPRIGHT};
 use crate::render::readback::Target;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
+use glass::GlassCut;
 
 pub(crate) struct Access {
     layout: vk::ImageLayout,
@@ -237,7 +238,7 @@ impl<'a> Draw<'a> {
                 self.shadow(shadow);
             }
             if let Some(glass) = &item.glass {
-                let pieces: Vec<(Rect, Option<Shape>)> = glass
+                let pieces: Vec<GlassCut> = glass
                     .pieces
                     .iter()
                     .filter_map(|piece| {
@@ -252,7 +253,11 @@ impl<'a> Draw<'a> {
                         } else {
                             item.shape
                         };
-                        (!rect.is_empty()).then_some((rect, shape))
+                        (!rect.is_empty()).then_some(GlassCut {
+                            rect,
+                            shape,
+                            shade: piece.shade,
+                        })
                     })
                     .collect();
                 if !pieces.is_empty() {

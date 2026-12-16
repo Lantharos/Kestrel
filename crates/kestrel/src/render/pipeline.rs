@@ -40,7 +40,8 @@ pub(crate) struct BlurPass {
     pub(crate) shape: [f32; 4],
     pub(crate) radius: f32,
     pub(crate) round: f32,
-    pub(crate) padding: [f32; 2],
+    pub(crate) shade: f32,
+    pub(crate) padding: f32,
 }
 
 #[repr(C)]
@@ -63,6 +64,7 @@ pub(crate) struct Pipelines {
     pub(crate) down: vk::Pipeline,
     pub(crate) up: vk::Pipeline,
     pub(crate) glass: vk::Pipeline,
+    pub(crate) outline: vk::Pipeline,
     pub(crate) solid: vk::Pipeline,
     pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
@@ -123,6 +125,7 @@ impl Pipelines {
             down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
             up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
             glass: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_glass", true)?,
+            outline: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_outline", true)?,
             solid: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_solid", true)?,
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
@@ -138,6 +141,7 @@ impl Pipelines {
                 self.down,
                 self.up,
                 self.glass,
+                self.outline,
                 self.solid,
                 self.shadow,
             ] {

@@ -7,7 +7,7 @@ use crate::motion::curve;
 use crate::rect::{Area, Rect};
 use crate::render::texture::{ClientFormat, ShmUpload};
 use crate::render::{GlassPiece, Material, TextureId};
-use crate::scene::{Element, Look, Motion};
+use crate::scene::{Element, ElementGlass, Look, Motion};
 use crate::settings::Scheme;
 use crate::state::State;
 
@@ -180,14 +180,16 @@ impl State {
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
             background: false,
-            glass: Some((
-                Material::Luca,
-                vec![GlassPiece {
+            glass: Some(ElementGlass {
+                material: Material::Luca,
+                scheme: None,
+                pieces: vec![GlassPiece {
                     rect,
                     radius: RADIUS,
                     round: false,
+                    shade: None,
                 }],
-            )),
+            }),
             look: Some(Look {
                 frame: rect,
                 radius: RADIUS,

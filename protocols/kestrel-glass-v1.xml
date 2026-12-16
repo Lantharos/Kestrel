@@ -108,6 +108,20 @@
       <arg name="preference" type="uint" enum="preference"/>
     </request>
 
+    <enum name="scheme">
+      <entry name="user" value="0" summary="the colour scheme the person chose"/>
+      <entry name="light" value="1" summary="the light scheme"/>
+      <entry name="dark" value="2" summary="the dark scheme"/>
+    </enum>
+    <request name="set_scheme">
+      <description summary="shade the glass for a colour scheme">
+        Luca glass is shaded for a colour scheme, brightened in the light
+        one and darkened in the dark one. A surface whose content follows
+        another scheme than the person's, such as a taskbar suiting the
+        wallpaper behind it, asks for that scheme here. The default is user.
+      </description>
+      <arg name="scheme" type="uint" enum="scheme"/>
+    </request>
     <enum name="corner_shape">
       <entry name="squircle" value="0" summary="a continuous curve, as Luft draws corners"/>
       <entry name="round" value="1" summary="a quarter circle"/>
@@ -124,6 +138,17 @@
       <arg name="corners" type="array"/>
     </request>
 
+    <request name="set_outlines">
+      <description summary="draw lines of shaded glass">
+        Each entry is five int32 values, x, y, width, height and a shade in
+        thousandths, in surface-local coordinates. Kestrel draws each entry
+        as the surface's glass with its colour multiplied by the shade, so
+        1320 lifts it and 750 dims it. Entries count only while the surface
+        has a blur region. Like the blur region, this is double-buffered and
+        applied on the next wl_surface.commit. The default is no outlines.
+      </description>
+      <arg name="outlines" type="array"/>
+    </request>
     <event name="material">
       <description summary="the material the glass has">
         Sent when the object is created and whenever the material changes.
