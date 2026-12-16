@@ -364,7 +364,9 @@ impl Drm {
                         continue;
                     };
                     let flipped = head.flipped(card)?;
-                    self.log.note(&head.info.name, || head.describe());
+                    if !head.asleep {
+                        self.log.note(&head.info.name, || head.describe());
+                    }
                     events.push(Event::Frame {
                         output: head.key(),
                         time: flip.duration,
