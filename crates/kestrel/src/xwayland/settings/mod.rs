@@ -1,3 +1,4 @@
+mod cursor;
 mod encode;
 mod resources;
 
@@ -139,6 +140,12 @@ impl State {
                 merged.as_bytes(),
             );
         }
+        cursor::follow_root_cursor(
+            wm,
+            &desktop.cursor_theme,
+            desktop.cursor_size * scale,
+            &merged,
+        );
         let _ = wm.connection.flush();
     }
 }

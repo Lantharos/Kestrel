@@ -143,7 +143,7 @@ impl Host {
             main_device: formats.main_device,
             preferred_formats: formats.preferred,
             shape: Some(DEFAULT_SHAPE),
-            painter: CursorPainter::new(),
+            painter: CursorPainter::default(),
             keyboard: Keyboard::new(xkb, group)?,
             _compositor: shared.compositor,
         };

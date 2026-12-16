@@ -182,7 +182,9 @@ impl State {
                 self.seat.position.0.floor() as i32 - hotspot.0 + cursor.offset.0 - base_offset.0,
                 self.seat.position.1.floor() as i32 - hotspot.1 + cursor.offset.1 - base_offset.1,
             );
+            let start = elements.len();
             self.push_tree(surface, origin, elements, false);
+            self.grow_with_pointer(&mut elements[start..]);
         }
         elements.extend(self.software_cursor_element());
     }

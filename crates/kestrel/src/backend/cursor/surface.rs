@@ -49,6 +49,7 @@ pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Op
         return None;
     }
     Some(Picture {
+        nominal: size.0,
         size,
         hotspot: (spot.0.round() as u32, spot.1.round() as u32),
         pixels: shm

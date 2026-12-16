@@ -6,7 +6,6 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
-use crate::backend::cursor::Theme;
 use crate::capture::{Kind, Source};
 use crate::rect::{Area, Rect};
 use crate::render::texture::{ClientFormat, ShmUpload};
@@ -29,6 +28,8 @@ pub(crate) struct Pointer {
 struct Picture {
     shape: u32,
     scale: f64,
+    serial: u32,
+    factor: f64,
     size: (u32, u32),
     hotspot: (u32, u32),
     texture: TextureId,
@@ -224,7 +225,7 @@ impl State {
             }
             Cursor::Shape(_) => {
                 let picture = picture?;
-                let logical = |length: u32| (f64::from(length) / picture.scale).round() as i32;
+                let logical = |length: u32| (f64::from(length) * picture.factor).round() as i32;
                 elements.push(picture_element(
                     picture.texture,
                     Rect::new(
@@ -250,28 +251,25 @@ impl State {
     fn refresh_picture(&mut self, index: usize) {
         let pointer = &self.captures.pointers[index];
         let wanted = match (&self.seat.cursor, self.source_place(&pointer.source)) {
-            (Cursor::Shape(shape), Some((_, scale))) => Some((*shape, scale)),
+            (Cursor::Shape(shape), Some((_, scale))) => {
+                Some((*shape, scale, self.cursor_theme.serial()))
+            }
             _ => None,
         };
         let known = pointer
             .picture
             .as_ref()
-            .map(|picture| (picture.shape, picture.scale));
+            .map(|picture| (picture.shape, picture.scale, picture.serial));
         if known == wanted {
             return;
         }
         if let Some(old) = self.captures.pointers[index].picture.take() {
             self.renderer.textures.remove(old.texture);
         }
-        let Some((shape, scale)) = wanted else {
+        let Some((shape, scale, serial)) = wanted else {
             return;
         };
-        let Some(image) = self
-            .captures
-            .theme
-            .get_or_insert_with(Theme::load)
-            .picture(shape, scale, LIMIT)
-        else {
+        let Some(image) = self.cursor_theme.picture(shape, scale, LIMIT) else {
             return;
         };
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
@@ -282,6 +280,8 @@ impl State {
         self.captures.pointers[index].picture = Some(Picture {
             shape,
             scale,
+            serial,
+            factor: f64::from(self.cursor_theme.size()) / f64::from(image.nominal),
             size: image.size,
             hotspot: image.hotspot,
             texture,

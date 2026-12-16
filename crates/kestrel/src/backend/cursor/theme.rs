@@ -44,32 +44,48 @@ const NAMES: [&str; 36] = [
     "dnd-ask",
     "all-resize",
 ];
-const DEFAULT_SIZE: u32 = 24;
-
 pub(crate) struct Picture {
+    pub(crate) nominal: u32,
     pub(crate) size: (u32, u32),
     pub(crate) hotspot: (u32, u32),
     pub(crate) pixels: Vec<u8>,
 }
 
 pub(crate) struct Theme {
+    name: String,
     theme: CursorTheme,
     size: u32,
     loaded: HashMap<u32, Vec<Image>>,
+    serial: u32,
 }
 
 impl Theme {
-    pub(crate) fn load() -> Self {
-        let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
-        let size = std::env::var("XCURSOR_SIZE")
-            .ok()
-            .and_then(|size| size.parse().ok())
-            .unwrap_or(DEFAULT_SIZE);
+    pub(crate) fn load(name: &str, size: u32) -> Self {
         Self {
-            theme: CursorTheme::load(&name),
+            name: name.to_owned(),
+            theme: CursorTheme::load(name),
             size,
             loaded: HashMap::new(),
+            serial: 0,
         }
+    }
+
+    pub(crate) fn follow(&mut self, name: &str, size: u32) -> bool {
+        if self.name == name && self.size == size {
+            return false;
+        }
+        let serial = self.serial.wrapping_add(1);
+        *self = Self::load(name, size);
+        self.serial = serial;
+        true
+    }
+
+    pub(crate) fn serial(&self) -> u32 {
+        self.serial
+    }
+
+    pub(crate) fn size(&self) -> u32 {
+        self.size
     }
 
     pub(crate) fn picture(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<Picture> {
@@ -86,6 +102,7 @@ impl Theme {
             .filter(|image| image.width <= fits.0 && image.height <= fits.1)
             .min_by_key(|image| image.size.abs_diff(wanted))?;
         Some(Picture {
+            nominal: image.size,
             size: (image.width, image.height),
             hotspot: (image.xhot, image.yhot),
             pixels: image.pixels_rgba.clone(),
@@ -127,6 +144,7 @@ impl Picture {
             bounds,
         );
         Self {
+            nominal: self.nominal,
             size,
             hotspot: (hotspot.0 as u32, hotspot.1 as u32),
             pixels,

@@ -9,10 +9,12 @@ use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use crate::Error;
 use schemas::Schemas;
 
+mod access;
 mod desktop;
 mod glass;
 mod schemas;
 
+pub(crate) use access::Access;
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::GlassChoice;
 

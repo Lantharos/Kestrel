@@ -103,7 +103,8 @@ impl State {
     }
 
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
-        self.seat.position = position;
+        let from = std::mem::replace(&mut self.seat.position, position);
+        self.access_pointer_moved(time, from);
         self.seat.moved_at = time;
         self.cursor_moved = true;
         self.cursor_over_captures();
@@ -222,6 +223,7 @@ impl State {
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if pressed {
             self.activation.pressed();
+            self.access_button();
         }
         if self.dragging() {
             if pressed {

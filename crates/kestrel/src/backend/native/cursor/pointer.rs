@@ -19,13 +19,13 @@ pub(crate) struct Pointer {
     painter: CursorPainter,
     image: Option<Image>,
     generation: u64,
-    drawn: HashMap<u32, (Image, u32, Transform)>,
+    drawn: HashMap<u32, (Image, u32, Transform, u32)>,
 }
 
 impl Pointer {
     pub(crate) fn new() -> Self {
         Self {
-            painter: CursorPainter::new(),
+            painter: CursorPainter::default(),
             image: Some(Image::Shape(DEFAULT_SHAPE)),
             generation: 0,
             drawn: HashMap::new(),
@@ -55,7 +55,10 @@ impl Pointer {
         state: &mut State,
         moved: bool,
     ) -> Result<(), Error> {
-        if state.captures.paint_cursors() || drm.heads().iter().any(|head| head.cursor.is_none()) {
+        if state.captures.paint_cursors()
+            || state.pointer_grown()
+            || drm.heads().iter().any(|head| head.cursor.is_none())
+        {
             show_on_plane(state, false);
             drm.log
                 .note("pointer", || "drawn into the picture".to_owned());
@@ -77,22 +80,23 @@ impl Pointer {
                 continue;
             };
             let inside = output.rect().contains(x, y);
-            let wanted = self
-                .image
-                .filter(|_| inside)
-                .map(|image| (image, output.scale_120(), output.transform));
+            let (scale, transform) = (output.scale, output.transform);
+            let position = plane_position(output, (x, y));
+            let wanted = self.image.filter(|_| inside).map(|image| {
+                (
+                    image,
+                    output.scale_120(),
+                    transform,
+                    state.cursor_theme.serial(),
+                )
+            });
             let mut picture = None;
             if let Some(wanted) = wanted
                 && self.drawn.get(&key) != Some(&wanted)
             {
                 picture = self
-                    .picture(
-                        state,
-                        wanted.0,
-                        output.scale,
-                        oriented(output.transform, fits),
-                    )
-                    .map(|picture| picture.turned(output.transform));
+                    .picture(state, wanted.0, scale, oriented(transform, fits))
+                    .map(|picture| picture.turned(transform));
                 match picture {
                     Some(_) => self.drawn.insert(key, wanted),
                     None => self.drawn.remove(&key),
@@ -100,7 +104,7 @@ impl Pointer {
             }
             let shown = wanted.is_some() && self.drawn.get(&key) == wanted.as_ref();
             on_plane |= shown && matches!(self.image, Some(Image::Surface(_)));
-            let position = shown.then(|| plane_position(output, (x, y)));
+            let position = shown.then_some(position);
             if let Some(position) = position {
                 seen_on = Some((key, position));
             }
@@ -115,13 +119,13 @@ impl Pointer {
 
     fn picture(
         &mut self,
-        state: &State,
+        state: &mut State,
         image: Image,
         scale: f64,
         fits: (u32, u32),
     ) -> Option<Picture> {
         match image {
-            Image::Shape(shape) => self.painter.theme().picture(shape, scale, fits),
+            Image::Shape(shape) => state.cursor_theme.picture(shape, scale, fits),
             Image::Surface(_) => surface_picture(state, scale, fits),
         }
     }

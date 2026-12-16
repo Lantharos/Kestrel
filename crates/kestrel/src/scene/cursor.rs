@@ -12,12 +12,12 @@ pub(crate) struct CursorImage {
     pub(crate) size: (u32, u32),
     pub(crate) hotspot: (u32, u32),
     pub(crate) pixels: Vec<u8>,
-    pub(crate) scale: f64,
 }
 
 pub(crate) struct SoftwareCursor {
     texture: TextureId,
     image: CursorImage,
+    factor: f64,
     uploaded: bool,
 }
 
@@ -33,11 +33,21 @@ impl State {
             self.software_cursor = Some(SoftwareCursor {
                 texture,
                 image,
+                factor: 1.0,
                 uploaded: false,
             });
         }
         self.damaged = true;
         Ok(())
+    }
+
+    pub(crate) fn size_software_cursor(&mut self, factor: f64) {
+        if let Some(cursor) = &mut self.software_cursor
+            && cursor.factor != factor
+        {
+            cursor.factor = factor;
+            self.damaged = true;
+        }
     }
 
     pub(crate) fn software_cursor_texture(&self) -> Option<TextureId> {
@@ -83,7 +93,7 @@ impl State {
             return None;
         }
         let image = &cursor.image;
-        let logical = |length: u32| (f64::from(length) / image.scale).round() as i32;
+        let logical = |length: u32| (f64::from(length) * cursor.factor).round() as i32;
         let rect = Rect::new(
             self.seat.position.0.floor() as i32 - logical(image.hotspot.0),
             self.seat.position.1.floor() as i32 - logical(image.hotspot.1),

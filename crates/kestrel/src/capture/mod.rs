@@ -61,7 +61,6 @@ pub(crate) enum Phase {
 pub(crate) struct Captures {
     pub(crate) sessions: Vec<Session>,
     pub(crate) pointers: Vec<Pointer>,
-    pub(crate) theme: Option<crate::backend::cursor::Theme>,
 }
 
 impl Captures {

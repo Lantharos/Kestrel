@@ -2,27 +2,21 @@ use crate::Error;
 use crate::scene::CursorImage;
 use crate::state::State;
 
-use super::Theme;
-
 const LIMIT: (u32, u32) = (512, 512);
 
+#[derive(Clone, Copy, PartialEq)]
+struct Painted {
+    shape: u32,
+    nominal: u32,
+    serial: u32,
+}
+
+#[derive(Default)]
 pub(crate) struct CursorPainter {
-    theme: Theme,
-    painted: Option<Option<(u32, u32)>>,
+    painted: Option<Option<Painted>>,
 }
 
 impl CursorPainter {
-    pub(crate) fn new() -> Self {
-        Self {
-            theme: Theme::load(),
-            painted: None,
-        }
-    }
-
-    pub(crate) fn theme(&mut self) -> &mut Theme {
-        &mut self.theme
-    }
-
     pub(crate) fn painting(&self) -> bool {
         self.painted.is_some()
     }
@@ -33,19 +27,30 @@ impl CursorPainter {
         shape: Option<u32>,
         moved: bool,
     ) -> Result<(), Error> {
-        let scale = state.largest_scale();
-        let wanted = shape.map(|shape| (shape, (scale * 120.0).round() as u32));
+        let growth = state.pointer_growth();
+        let scale = state.largest_scale() * growth;
+        let serial = state.cursor_theme.serial();
+        let theme_size = f64::from(state.cursor_theme.size());
+        let picture = shape.and_then(|shape| {
+            let picture = state.cursor_theme.picture(shape, scale, LIMIT)?;
+            Some((shape, picture))
+        });
+        let wanted = picture.as_ref().map(|(shape, picture)| Painted {
+            shape: *shape,
+            nominal: picture.nominal,
+            serial,
+        });
         if self.painted != Some(wanted) {
             self.painted = Some(wanted);
-            let image = wanted
-                .and_then(|(shape, _)| self.theme.picture(shape, scale, LIMIT))
-                .map(|picture| CursorImage {
-                    size: picture.size,
-                    hotspot: picture.hotspot,
-                    pixels: picture.pixels,
-                    scale,
-                });
+            let image = picture.map(|(_, picture)| CursorImage {
+                size: picture.size,
+                hotspot: picture.hotspot,
+                pixels: picture.pixels,
+            });
             state.set_software_cursor(image)?;
+        }
+        if let Some(painted) = wanted {
+            state.size_software_cursor(theme_size * growth / f64::from(painted.nominal));
         }
         state.damaged |= moved && state.software_cursor.is_some();
         Ok(())

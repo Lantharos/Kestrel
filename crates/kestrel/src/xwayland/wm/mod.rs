@@ -44,6 +44,7 @@ pub(crate) struct Wm {
     pub(crate) stack: Vec<u32>,
     pub(crate) selections: Selections,
     pub(crate) settings: Published,
+    pub(crate) root_cursor: Option<(String, i32)>,
 }
 
 fn hidden_window(connection: &RustConnection, root: u32) -> Result<u32, Error> {
@@ -159,6 +160,7 @@ impl Wm {
             stack: Vec::new(),
             selections: Selections::default(),
             settings: Published::default(),
+            root_cursor: None,
         })
     }
 

@@ -1,4 +1,6 @@
+use crate::access::Access;
 use crate::activation::Activation;
+use crate::backend::cursor::Theme;
 use crate::capture::Captures;
 use crate::motion::Motions;
 use crate::settings::{GlassChoice, Scheme, Settings};
@@ -78,6 +80,8 @@ pub(crate) struct State {
     pub(crate) cursor_moved: bool,
     pub(crate) cursor_on_plane: bool,
     pub(crate) software_cursor: Option<SoftwareCursor>,
+    pub(crate) cursor_theme: Theme,
+    pub(crate) access: Access,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
     pub(crate) scheme: Scheme,
@@ -108,6 +112,7 @@ impl State {
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         let health = Health::serve()?;
+        let desktop = settings.desktop();
         Ok(Self {
             toplevel_lists: Vec::new(),
             overlaps: Vec::new(),
@@ -149,6 +154,8 @@ impl State {
             cursor_moved: true,
             cursor_on_plane: false,
             software_cursor: None,
+            cursor_theme: Theme::load(&desktop.cursor_theme, desktop.cursor_size as u32),
+            access: Access::new(settings.access())?,
             running: true,
             scheme: settings.scheme(),
             refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
@@ -180,6 +187,14 @@ impl State {
         }
         self.glass_choice_changed(self.settings.glass());
         self.x11_settings_changed();
+        let desktop = self.settings.desktop();
+        if self
+            .cursor_theme
+            .follow(&desktop.cursor_theme, desktop.cursor_size as u32)
+        {
+            self.cursor_moved = true;
+        }
+        self.access_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);
         self.orientation_lock_changed();

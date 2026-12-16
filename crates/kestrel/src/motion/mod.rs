@@ -131,6 +131,7 @@ impl State {
         !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()
             || self.turning().is_some()
+            || self.access_animating()
             || self.motions.now.is_some_and(|now| {
                 self.tile_preview.moving(now)
                     || self

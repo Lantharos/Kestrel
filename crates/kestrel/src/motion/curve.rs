@@ -38,3 +38,6 @@ pub(crate) fn bezier([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
     }
     at(y1, y2, (low + high) / 2.0)
 }
+
+pub(crate) const GLIDE: [f32; 4] = [0.3333, 1.0, 0.6667, 1.0];
+pub(crate) const GENTLE: [f32; 4] = [0.3333, 0.6667, 0.6667, 1.0];

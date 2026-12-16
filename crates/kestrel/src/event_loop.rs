@@ -7,8 +7,8 @@ use crate::Error;
 use crate::backend::{Backend, Choice, Event};
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller, SESSION_INHIBITORS,
-    SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller,
+    SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::Injected;
@@ -52,6 +52,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     }
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
+    state.poller.watch(state.access.fd(), ACCESS)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
         .poller
@@ -72,10 +73,13 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     if let Some((program, arguments)) = command.split_first()
         && !state.recovery.restarted
     {
+        let desktop = state.settings.desktop();
         let mut child = Command::new(program);
         child
             .args(arguments)
             .env("WAYLAND_DISPLAY", &socket)
+            .env("XCURSOR_THEME", desktop.cursor_theme)
+            .env("XCURSOR_SIZE", desktop.cursor_size.to_string())
             .env_remove("WAYLAND_SOCKET");
         match state.xwayland.display() {
             Some(display) => child.env("DISPLAY", display),
@@ -98,6 +102,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 handle_events(&mut state, events)?;
             }
         }
+        state.step_access();
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
         for &key in &keys {
@@ -146,6 +151,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                     deliver_remote(&mut state, &mut backend, released)?;
                 }
                 SETTINGS => state.settings_changed(),
+                ACCESS => state.access_timer_fired(),
                 IDLE => state.idle_timer_fired(),
                 SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),

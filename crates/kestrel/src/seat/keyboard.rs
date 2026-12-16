@@ -87,6 +87,7 @@ impl State {
     }
 
     pub(crate) fn key(&mut self, time: u32, key: u32, pressed: bool) {
+        self.access_key(key, pressed);
         if pressed {
             self.activation.pressed();
             if self.press_shortcut(time, key) {
