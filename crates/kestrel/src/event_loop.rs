@@ -1,6 +1,7 @@
 use std::process::{Child, Command};
 use std::sync::Arc;
 
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use wayland_server::Display;
 
 use crate::Error;
@@ -81,7 +82,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
-    let mut children: Vec<Child> = Vec::new();
+    let mut session: Option<(Child, u64)> = None;
     if let Some((program, arguments)) = command.split_first()
         && !state.recovery.restarted
     {
@@ -97,8 +98,11 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
             Some(display) => child.env("DISPLAY", display),
             None => child.env_remove("DISPLAY"),
         };
-        children.push(child.spawn()?);
+        let child = child.spawn()?;
+        let ended = pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
+        session = Some((child, state.poller.own(ended)?));
     }
+    let session_token = session.as_ref().map(|(_, token)| *token);
 
     while state.running {
         for request in std::mem::take(&mut state.display_requests) {
@@ -163,6 +167,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                     let released = state.take_remote_releases();
                     deliver_remote(&mut state, &mut backend, released)?;
                 }
+                token if Some(token) == session_token => state.running = false,
                 SETTINGS => state.settings_changed(),
                 ACCESS => state.access_timer_fired(),
                 IDLE => state.idle_timer_fired(),
@@ -189,7 +194,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
             }
         }
     }
-    for mut child in children {
+    if let Some((mut child, _)) = session {
         let _ = child.kill();
         let _ = child.wait();
     }
