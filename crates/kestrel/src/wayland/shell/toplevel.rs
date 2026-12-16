@@ -100,6 +100,10 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::SetAppId { app_id } => {
                 state.describe_window(surface, None, Some(Class::of(app_id)))
             }
+            xdg_toplevel::Request::SetParent { parent } => {
+                let parent = parent.and_then(|parent| parent.data::<ObjectId>().cloned());
+                state.set_parent(surface, parent);
+            }
             xdg_toplevel::Request::SetMinimized => state.minimize_window(surface),
             xdg_toplevel::Request::SetMaximized => state.set_maximized(surface, true),
             xdg_toplevel::Request::UnsetMaximized => state.set_maximized(surface, false),
@@ -113,12 +117,6 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::UnsetFullscreen => state.set_fullscreen(surface, false, None),
             xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
                 state.show_window_menu(surface, (x, y))
-            }
-            xdg_toplevel::Request::SetParent { parent } => {
-                let parent = parent.and_then(|parent| parent.data::<ObjectId>().cloned());
-                if let Some(window) = state.windows.window_mut(surface) {
-                    window.parent = parent;
-                }
             }
             _ => {}
         }

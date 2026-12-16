@@ -26,7 +26,9 @@ pub(crate) struct SurfaceDraw {
     pub(crate) turn: u32,
     pub(crate) spin: [f32; 2],
     pub(crate) clip: [f32; 2],
-    pub(crate) see_through: [f32; 4],
+    pub(crate) see_through: [f32; 2],
+    pub(crate) dim: f32,
+    pub(crate) padding: f32,
     pub(crate) sample: [f32; 4],
 }
 

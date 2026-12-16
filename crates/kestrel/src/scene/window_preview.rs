@@ -65,16 +65,16 @@ impl State {
 }
 
 fn unshown(motion: Motion, shown: Rect) -> Rect {
-    let back = |value: i32, origin: f32, offset: f32| {
-        origin + (value as f32 - offset - origin) / motion.scale
+    let back = |value: i32, origin: f32, offset: f32, scale: f32| {
+        origin + (value as f32 - offset - origin) / scale
     };
     let (x0, y0) = (
-        back(shown.x0, motion.origin.0, motion.offset.0).floor() as i32,
-        back(shown.y0, motion.origin.1, motion.offset.1).floor() as i32,
+        back(shown.x0, motion.origin.0, motion.offset.0, motion.scale.0).floor() as i32,
+        back(shown.y0, motion.origin.1, motion.offset.1, motion.scale.1).floor() as i32,
     );
     let (x1, y1) = (
-        back(shown.x1, motion.origin.0, motion.offset.0).ceil() as i32,
-        back(shown.y1, motion.origin.1, motion.offset.1).ceil() as i32,
+        back(shown.x1, motion.origin.0, motion.offset.0, motion.scale.0).ceil() as i32,
+        back(shown.y1, motion.origin.1, motion.offset.1, motion.scale.1).ceil() as i32,
     );
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
@@ -113,7 +113,7 @@ fn fitted(frame: Rect, area: Rect, opacity: f32) -> Motion {
     let x = (area.x0 as f32 + (area.width() as f32 - width * scale) / 2.0).round();
     let y = (area.y0 as f32 + (area.height() as f32 - height * scale) / 2.0).round();
     Motion {
-        scale,
+        scale: (scale, scale),
         origin: (frame.x0 as f32, frame.y0 as f32),
         offset: (x - frame.x0 as f32, y - frame.y0 as f32),
         opacity,

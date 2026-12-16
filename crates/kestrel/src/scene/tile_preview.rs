@@ -206,6 +206,9 @@ impl State {
             },
             copy: None,
             lane: None,
+            piece: 0,
+            shaped: None,
+            dim: 0.0,
         })
     }
 }

@@ -128,7 +128,7 @@ impl State {
         );
         for element in elements {
             element.motion = Motion {
-                scale: growth,
+                scale: (growth, growth),
                 origin,
                 ..Motion::default()
             };

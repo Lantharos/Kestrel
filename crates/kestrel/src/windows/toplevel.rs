@@ -9,8 +9,6 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
-const CASCADE: i32 = 32;
-
 impl State {
     pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
         let has_content = self
@@ -58,20 +56,16 @@ impl State {
 
     fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
         let (_, usable) = self.pointer_output_rects();
-        let Some(output) = self
+        let Some((output, bar)) = self
             .windows
             .window(id)
-            .map(|window| self.window_rects(window).0)
+            .map(|window| (self.window_rects(window).0, window.bar_height()))
         else {
             return;
         };
-        let occupied: Vec<(i32, i32)> = self
-            .windows
-            .stack
-            .iter()
-            .filter(|window| window.mapped)
-            .map(|window| window.position)
-            .collect();
+        let outer = (size.0, size.1 + bar);
+        let placed = self.place_new(id, outer);
+        let maximize = self.wants_auto_maximize(id, outer);
         let Some(index) = self
             .windows
             .stack
@@ -82,7 +76,6 @@ impl State {
         };
         let mut window = self.windows.stack.remove(index);
         window.mapped = true;
-        let bar = window.bar_height();
         window.position = if window.fullscreen {
             (output.x0, output.y0)
         } else if window.maximized {
@@ -93,19 +86,16 @@ impl State {
                 y.clamp(usable.y0 + bar, (usable.y1 - size.1).max(usable.y0 + bar)),
             )
         } else {
-            let mut position = (
-                usable.x0 + (usable.width() - size.0).max(0) / 2,
-                usable.y0 + bar + (usable.height() - size.1 - bar).max(0) / 2,
-            );
-            while occupied.contains(&position) {
-                position = (position.0 + CASCADE, position.1 + CASCADE);
-            }
-            position
+            (placed.0, placed.1 + bar)
         };
         self.windows.stack.push(window);
         self.adopt_window(id);
         self.list_window(id);
         self.animate(id, Kind::Open);
+        self.dim_parent_of(id);
+        if maximize {
+            self.set_maximized(id, true);
+        }
         let away = self.windows.window(id).is_some_and(|window| window.away);
         if !away && self.may_focus_new(id) {
             self.focus(Some(id.clone()));
@@ -131,7 +121,7 @@ impl State {
         let shown = !window.minimized && !window.away;
         window.mapped = false;
         window.minimized = false;
-        self.motions.windows.remove(id);
+        self.forget_motions(id);
         if shown
             && let Some(depth) = self
                 .windows
@@ -145,6 +135,7 @@ impl State {
         self.cancel_alerts_on(id);
         self.unlist_window(id);
         self.recovery.windows_changed();
+        self.dim_parent_of(id);
         let children: Vec<ObjectId> = self
             .windows
             .popups
@@ -179,6 +170,13 @@ impl State {
         if position != window.position {
             window.position = position;
             self.damaged = true;
+        }
+    }
+
+    pub(crate) fn set_parent(&mut self, id: &ObjectId, parent: Option<ObjectId>) {
+        let parent = parent.filter(|parent| parent != id && self.windows.window(parent).is_some());
+        if let Some(window) = self.windows.window_mut(id) {
+            window.parent = parent;
         }
     }
 
@@ -261,6 +259,8 @@ impl State {
             self.configure_window(id);
             return;
         }
+        let start = self.begin_morph(id, None);
+        let window = self.windows.window_mut(id).expect("checked above");
         window.maximized = maximized;
         window.always_on_top &= !maximized;
         if maximized {
@@ -290,6 +290,7 @@ impl State {
         {
             self.configure_window(id);
         }
+        self.finish_morph(id, start);
     }
 
     pub(crate) fn set_fullscreen(&mut self, id: &ObjectId, fullscreen: bool, asked: Option<u32>) {
@@ -302,8 +303,15 @@ impl State {
         let output = target
             .and_then(|key| self.output(key))
             .map_or_else(Rect::default, Output::rect);
+        let flips = window.fullscreen != fullscreen;
+        let changes = flips || window.fullscreen_on != target;
+        let start = if flips {
+            self.begin_morph(id, None)
+        } else {
+            None
+        };
         let window = self.windows.window_mut(id).expect("checked above");
-        if window.fullscreen != fullscreen || window.fullscreen_on != target {
+        if changes {
             if fullscreen {
                 if window.restore.is_none() {
                     window.restore = Some(Rect::new(
@@ -334,6 +342,7 @@ impl State {
         {
             self.configure_window(id);
         }
+        self.finish_morph(id, start);
     }
 
     fn fullscreen_target(&self, window: &Window, asked: Option<u32>) -> Option<u32> {

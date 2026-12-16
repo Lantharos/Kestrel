@@ -28,7 +28,7 @@ impl Peek {
             return self.to;
         }
         let elapsed = now.saturating_duration_since(self.started).as_secs_f32();
-        let progress = curve::bezier(curve::GENTLE, elapsed / self.seconds);
+        let progress = curve::GENTLE.at(elapsed / self.seconds);
         self.from + (self.to - self.from) * progress
     }
 

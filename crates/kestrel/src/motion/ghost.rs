@@ -1,28 +1,32 @@
+use crate::settings::Animations;
+use std::time::Instant;
+
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
-use crate::motion::{Animation, Kind};
+use crate::motion::window::{self, Animation};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Renderer, TextureId};
-use crate::scene::{Element, Look};
+use crate::scene::{Element, Look, Motion};
 use crate::state::State;
 
-pub(crate) struct PendingSnapshot {
+struct PendingPiece {
     texture: TextureId,
     rect: Rect,
     source: [f32; 4],
 }
 
-pub(crate) struct Ghost {
-    pub(crate) root: ObjectId,
+pub(crate) struct Picture {
     pub(crate) look: Look,
-    pub(crate) depth: usize,
-    pub(crate) animation: Animation,
     pub(crate) texture: Option<TextureId>,
-    pending: Vec<PendingSnapshot>,
+    pending: Vec<PendingPiece>,
 }
 
-impl Ghost {
+impl Picture {
+    pub(crate) fn frame(&self) -> Rect {
+        self.look.frame
+    }
+
     pub(crate) fn forget(self, renderer: &mut Renderer) {
         for piece in &self.pending {
             renderer.textures.unpin(piece.texture);
@@ -32,41 +36,79 @@ impl Ghost {
         }
     }
 
-    pub(crate) fn element(&self) -> Option<Element> {
+    fn render(&mut self, renderer: &mut Renderer, scale: f32) -> Result<(), Error> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let frame = self.look.frame;
+        let items: Vec<DrawItem> = self
+            .pending
+            .iter()
+            .map(|piece| {
+                let destination = Area::of(piece.rect.translate(-frame.x0, -frame.y0)).scale(scale);
+                DrawItem::plain(piece.texture, destination, piece.source)
+            })
+            .collect();
+        let size = (
+            (frame.width() as f32 * scale).ceil() as u32,
+            (frame.height() as f32 * scale).ceil() as u32,
+        );
+        self.texture = Some(renderer.snapshot(&items, size)?);
+        for piece in self.pending.drain(..) {
+            renderer.textures.unpin(piece.texture);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Ghost {
+    pub(crate) root: ObjectId,
+    pub(crate) depth: usize,
+    pub(crate) animation: Animation,
+    pub(crate) picture: Picture,
+}
+
+impl Ghost {
+    pub(crate) fn element(&self, now: Option<Instant>) -> Option<Element> {
+        let look = self.picture.look;
         Some(Element {
             surface: self.root.clone(),
             window: None,
-            rect: self.look.frame,
-            texture: self.texture?,
+            rect: look.frame,
+            texture: self.picture.texture?,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
             glass: None,
-            look: Some(self.look),
+            look: Some(look),
             shadow: true,
-            motion: Default::default(),
+            motion: now.map_or_else(Motion::default, |now| {
+                self.animation.motion(look.frame, now)
+            }),
             copy: None,
             lane: None,
+            piece: 0,
+            shaped: None,
+            dim: 0.0,
         })
     }
 }
 
 impl State {
-    pub(crate) fn leave_ghost(&mut self, root: &ObjectId, depth: usize) {
-        let Some(look) = self
+    pub(crate) fn picture_of(&mut self, root: &ObjectId) -> Option<Picture> {
+        let shown =
+            |element: &&Element| element.window.as_ref() == Some(root) && element.copy.is_none();
+        let look = self
             .scene
             .elements
             .iter()
-            .find(|element| element.window.as_ref() == Some(root))
-            .and_then(|element| element.look)
-        else {
-            return;
-        };
-        let pending: Vec<PendingSnapshot> = self
+            .find(shown)
+            .and_then(|element| element.look)?;
+        let pending: Vec<PendingPiece> = self
             .scene
             .elements
             .iter()
-            .filter(|element| element.window.as_ref() == Some(root))
-            .map(|element| PendingSnapshot {
+            .filter(shown)
+            .map(|element| PendingPiece {
                 texture: element.texture,
                 rect: element.rect,
                 source: element.source,
@@ -75,16 +117,27 @@ impl State {
         for piece in &pending {
             self.renderer.textures.pin(piece.texture);
         }
-        self.motions.ghosts.push(Ghost {
-            root: root.clone(),
+        Some(Picture {
             look,
-            depth,
-            animation: Animation {
-                kind: Kind::Close,
-                started: std::time::Instant::now(),
-            },
             texture: None,
             pending,
+        })
+    }
+
+    pub(crate) fn leave_ghost(&mut self, root: &ObjectId, depth: usize) {
+        let Some(picture) = self.picture_of(root) else {
+            return;
+        };
+        let animation = window::close(
+            picture.frame(),
+            self.animations == Animations::Full,
+            Instant::now(),
+        );
+        self.motions.ghosts.push(Ghost {
+            root: root.clone(),
+            depth,
+            animation,
+            picture,
         });
         self.damaged = true;
     }
@@ -93,33 +146,27 @@ impl State {
         self.motions
             .ghosts
             .iter()
-            .any(|ghost| !ghost.pending.is_empty())
+            .map(|ghost| &ghost.picture)
+            .chain(self.motions.morphs.values().map(|morph| &morph.picture))
+            .any(|picture| !picture.pending.is_empty())
     }
 
     pub(crate) fn take_snapshots(&mut self) -> Result<(), Error> {
         let scale = self.largest_scale() as f32;
-        for ghost in &mut self.motions.ghosts {
-            if ghost.pending.is_empty() {
-                continue;
-            }
-            let frame = ghost.look.frame;
-            let items: Vec<DrawItem> = ghost
-                .pending
-                .iter()
-                .map(|piece| {
-                    let destination =
-                        Area::of(piece.rect.translate(-frame.x0, -frame.y0)).scale(scale);
-                    DrawItem::plain(piece.texture, destination, piece.source)
-                })
-                .collect();
-            let size = (
-                (frame.width() as f32 * scale).ceil() as u32,
-                (frame.height() as f32 * scale).ceil() as u32,
-            );
-            ghost.texture = Some(self.renderer.snapshot(&items, size)?);
-            for piece in ghost.pending.drain(..) {
-                self.renderer.textures.unpin(piece.texture);
-            }
+        let renderer = &mut self.renderer;
+        for picture in self
+            .motions
+            .ghosts
+            .iter_mut()
+            .map(|ghost| &mut ghost.picture)
+            .chain(
+                self.motions
+                    .morphs
+                    .values_mut()
+                    .map(|morph| &mut morph.picture),
+            )
+        {
+            picture.render(renderer, scale)?;
         }
         Ok(())
     }

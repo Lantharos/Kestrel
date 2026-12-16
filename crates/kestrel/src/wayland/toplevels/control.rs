@@ -278,6 +278,7 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                 if let Some(window) = state.windows.window_mut(surface) {
                     window.icon = (width > 0 && height > 0)
                         .then(|| (shown_on.id(), Rect::new(x, y, width, height)));
+                    state.icon_placed(surface);
                 }
             }
             _ => {}

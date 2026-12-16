@@ -207,12 +207,22 @@ impl State {
                         || !self.lifted_on(output, &element.surface))
             })
             .map(|element| {
-                let shape = element.look.and_then(|look| look.shape(element.motion));
+                let shape = element
+                    .look
+                    .zip(element.outline())
+                    .and_then(|(look, area)| {
+                        let scale = match element.shaped {
+                            Some(_) => 1.0,
+                            None => element.motion.smaller_scale(),
+                        };
+                        look.shape(area, scale)
+                    });
                 DrawItem {
                     texture: element.texture,
                     destination: place(element.shown()),
                     source: element.source,
                     opacity: element.motion.opacity,
+                    dim: element.dim,
                     glass: element.glass.as_ref().map(|glass| {
                         let scheme = glass.scheme.unwrap_or(self.scheme);
                         let (tint, blend) = self.palette.maris(scheme);

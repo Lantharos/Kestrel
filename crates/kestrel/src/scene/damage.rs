@@ -7,7 +7,13 @@ use crate::render::TextureId;
 use crate::scene::Element;
 use crate::state::State;
 
-type Key<'a> = (&'a ObjectId, TextureId, Option<&'a ObjectId>, Option<usize>);
+type Key<'a> = (
+    &'a ObjectId,
+    TextureId,
+    Option<&'a ObjectId>,
+    Option<usize>,
+    u8,
+);
 
 fn key(element: &Element) -> Key<'_> {
     (
@@ -15,6 +21,7 @@ fn key(element: &Element) -> Key<'_> {
         element.texture,
         element.copy.as_ref(),
         element.lane,
+        element.piece,
     )
 }
 
@@ -34,7 +41,9 @@ impl State {
                     if old.rect != element.rect
                         || old.look != element.look
                         || old.shadow != element.shadow
-                        || old.motion != element.motion =>
+                        || old.motion != element.motion
+                        || old.shaped != element.shaped
+                        || old.dim != element.dim =>
                 {
                     damage.push(old.bounds());
                     damage.push(element.bounds());

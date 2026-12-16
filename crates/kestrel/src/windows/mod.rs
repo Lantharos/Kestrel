@@ -1,10 +1,12 @@
 mod alive;
 mod decoration;
+mod effects;
 mod focus;
 mod grab;
 mod identity;
 mod layer;
 mod lift;
+mod place;
 mod popup;
 mod sheet;
 mod toplevel;
@@ -77,6 +79,8 @@ pub(crate) struct Window {
     pub(crate) away: bool,
     pub(crate) parent: Option<ObjectId>,
     pub(crate) told: Option<(i32, u32)>,
+    pub(crate) x11_dialog: bool,
+    pub(crate) modal: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -128,6 +132,8 @@ impl Window {
             away: false,
             parent: None,
             told: None,
+            x11_dialog: false,
+            modal: false,
         }
     }
 

@@ -113,6 +113,9 @@ impl State {
             motion: Motion::default(),
             copy: None,
             lane: None,
+            piece: 0,
+            shaped: None,
+            dim: 0.0,
         })
     }
 }

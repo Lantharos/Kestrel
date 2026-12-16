@@ -52,7 +52,9 @@ impl Draw<'_> {
             turn: turn.transform.into(),
             spin: [angle.cos(), angle.sin()],
             clip,
-            see_through: SOLID,
+            see_through: [0.0; 2],
+            dim: 0.0,
+            padding: 0.0,
             sample: SOLID,
         };
         self.bind_canvas(canvas.view, turn.tone);

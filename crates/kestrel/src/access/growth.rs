@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::motion::curve::{GENTLE, GLIDE, bezier};
+use crate::motion::curve::{Bezier, GENTLE, GLIDE};
 
 const PEAK: f64 = 4.0;
 const SMALLEST_PEAK: f64 = 1.5;
@@ -14,14 +14,14 @@ struct Ease {
     to: f64,
     started: Instant,
     duration: Duration,
-    curve: [f32; 4],
+    curve: Bezier,
 }
 
 impl Ease {
     fn at(&self, now: Instant) -> f64 {
         let progress =
             now.saturating_duration_since(self.started).as_secs_f32() / self.duration.as_secs_f32();
-        self.from + (self.to - self.from) * f64::from(bezier(self.curve, progress))
+        self.from + (self.to - self.from) * f64::from(self.curve.at(progress))
     }
 
     fn done(&self, now: Instant) -> bool {
@@ -94,7 +94,7 @@ impl Growth {
         &mut self,
         target: f64,
         duration: Duration,
-        curve: [f32; 4],
+        curve: Bezier,
         now: Instant,
         still: bool,
     ) {

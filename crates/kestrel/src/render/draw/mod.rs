@@ -417,10 +417,12 @@ impl<'a> Draw<'a> {
             turn: 0,
             spin: UPRIGHT,
             clip: UNCLIPPED,
-            see_through: see_through.map_or(SOLID, |see| {
-                [see.opacity, f32::from(u8::from(see.keep_text)), 0.0, 0.0]
+            see_through: see_through.map_or([0.0; 2], |see| {
+                [see.opacity, f32::from(u8::from(see.keep_text))]
             }),
             sample: see_through.map_or(SOLID, |see| see.sample),
+            dim: item.dim,
+            padding: 0.0,
         }));
     }
 
