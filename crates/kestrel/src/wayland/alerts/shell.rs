@@ -11,7 +11,7 @@ use super::{Alert, Owner, Stage};
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::{ClientState, unconfined};
-use crate::windows::Sheet;
+use crate::windows::{Sheet, SheetColor};
 
 impl State {
     pub(super) fn present_next(&mut self, owner: &Owner) {
@@ -130,10 +130,17 @@ impl State {
         }
     }
 
-    pub(crate) fn ring_bell(&self, window: String) {
+    pub(crate) fn ring_bell(&mut self, window: Option<ObjectId>) {
+        let window = window.filter(|window| self.windows.window(window).is_some());
+        let identifier = window
+            .as_ref()
+            .and_then(|window| self.windows.window(window))
+            .map(|window| window.listing.identifier.clone())
+            .unwrap_or_default();
         for shell in &self.alerts.shells {
-            shell.bell(window.clone());
+            shell.bell(identifier.clone());
         }
+        self.flash_for_bell(window);
     }
 
     fn add_sheet(
@@ -168,6 +175,7 @@ impl State {
                 resource,
                 top: i32::try_from(top).unwrap_or(i32::MAX),
                 sent: None,
+                color: SheetColor::Wanted,
             });
         }
         self.configure_sheet(&window);
@@ -296,14 +304,17 @@ impl Dispatch<KestrelShellAlertV1, ()> for State {
 
 impl Dispatch<KestrelAlertSheetV1, ()> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &KestrelAlertSheetV1,
-        _: kestrel_alert_sheet_v1::Request,
+        sheet: &KestrelAlertSheetV1,
+        request: kestrel_alert_sheet_v1::Request,
         _: &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let kestrel_alert_sheet_v1::Request::SetTop { top } = request {
+            state.move_sheet(sheet, top);
+        }
     }
 
     fn destroyed(state: &mut Self, _: ClientId, sheet: &KestrelAlertSheetV1, _: &()) {

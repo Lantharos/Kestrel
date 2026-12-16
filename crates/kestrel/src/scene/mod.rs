@@ -1,5 +1,6 @@
 mod cursor;
 mod damage;
+mod flash;
 mod frame;
 mod look;
 mod outputs;
@@ -13,6 +14,7 @@ use std::collections::HashMap;
 use wayland_server::backend::ObjectId;
 
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
+pub(crate) use flash::Flash;
 pub(crate) use frame::CLEAR;
 pub(crate) use look::{Look, Motion};
 pub(crate) use planes::Lifted;
@@ -159,6 +161,7 @@ impl State {
         for root in layers(LAYER_OVERLAY) {
             self.push_root(&root, elements);
         }
+        elements.extend(self.screen_flash());
         for popup in &self.text.popups {
             if let Some(origin) = self.input_popup_origin(popup, elements) {
                 self.push_tree(&popup.surface, origin, elements, false);
@@ -234,6 +237,13 @@ impl State {
             for (index, element) in elements[start..].iter_mut().enumerate() {
                 element.shadow = index == 0;
                 element.motion = motion;
+            }
+            if let Some(mut flash) = self.window_flash(window, frame) {
+                flash.motion = Motion {
+                    opacity: flash.motion.opacity * motion.opacity,
+                    ..motion
+                };
+                elements.push(flash);
             }
             let popups = elements.len();
             for popup in self.windows.popups_of(&window.surface) {

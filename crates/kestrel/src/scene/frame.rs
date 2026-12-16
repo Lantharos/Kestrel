@@ -64,6 +64,7 @@ impl State {
         if ready.is_empty()
             && uploads.is_empty()
             && !self.captures_due()
+            && !self.sheet_samples_due()
             && !self.software_cursor_waiting()
             && !self.renderer.begun()
         {
@@ -111,6 +112,7 @@ impl State {
             output.wallpaper_changed = false;
         }
         self.capture_drawn()?;
+        self.sample_sheets()?;
         let (fence, presentations) = self.renderer.submit()?;
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {
@@ -144,6 +146,7 @@ impl State {
             self.take_snapshots()?;
         }
         self.prepare_tile_preview()?;
+        self.prepare_flash()?;
         let (elements, wallpaper) = self.build_scene();
         if self.wallpaper_changed(&elements[..wallpaper]) {
             for output in &mut self.outputs {
@@ -331,6 +334,7 @@ impl State {
         self.poller.forget(token);
         self.release_finished();
         self.deliver_captures();
+        self.deliver_sheet_samples();
         true
     }
 }

@@ -10,6 +10,7 @@ use wayland_server::backend::ObjectId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 #[derive(Default)]
 pub(crate) struct TokenRequest {
@@ -39,7 +40,7 @@ impl GlobalDispatch<XdgActivationV1, ()> for State {
 impl Dispatch<XdgActivationV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &XdgActivationV1,
         request: xdg_activation_v1::Request,
         _: &(),
@@ -52,7 +53,7 @@ impl Dispatch<XdgActivationV1, ()> for State {
             }
             xdg_activation_v1::Request::Activate { token, surface } => {
                 let surface: ObjectId = surface.id();
-                state.activate_with_token(&token, &surface);
+                state.activate_with_token(&token, &surface, unconfined(client));
             }
             _ => {}
         }

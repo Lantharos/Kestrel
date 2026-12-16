@@ -134,6 +134,7 @@ impl State {
             || self.access_animating()
             || self.motions.now.is_some_and(|now| {
                 self.tile_preview.moving(now)
+                    || self.flash.flashing(now)
                     || self
                         .motions
                         .peek
@@ -160,6 +161,7 @@ impl State {
         let now = Instant::now();
         self.motions.now = Some(now);
         self.tile_preview.advance(now);
+        self.flash.advance(now);
         self.motions
             .windows
             .retain(|_, animation| !animation.finished(now));

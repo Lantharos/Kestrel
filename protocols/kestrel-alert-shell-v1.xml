@@ -212,6 +212,28 @@
       <arg name="serial" type="uint"/>
     </request>
 
+    <request name="set_top">
+      <description summary="start the sheet somewhere else">
+        Moves where the sheet starts, in logical pixels below the top of
+        the window's geometry, such as when a sheet for a different
+        titlebar takes over. A color event and a configure follow.
+      </description>
+      <arg name="top" type="uint"/>
+    </request>
+
+    <event name="color">
+      <description summary="the colour the window shows where the sheet starts">
+        The colour of the window at the middle of its titlebar, or near its
+        top when the sheet starts there, so the sheet can look like part of
+        it. Sent before the first configure and before the configure that
+        follows set_top, unless the shell draws the window's titlebar or
+        the window hasn't drawn anything yet.
+      </description>
+      <arg name="red" type="uint"/>
+      <arg name="green" type="uint"/>
+      <arg name="blue" type="uint"/>
+    </event>
+
     <event name="configure">
       <description summary="the size of the sheet">
         Sent when the sheet is created and whenever the window's size

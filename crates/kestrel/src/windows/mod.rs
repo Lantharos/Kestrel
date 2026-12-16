@@ -24,7 +24,7 @@ pub(crate) use layer::{
     LAYER_TOP, LayerState,
 };
 pub(crate) use popup::Positioner;
-pub(crate) use sheet::Sheet;
+pub(crate) use sheet::{Sheet, SheetColor};
 
 use crate::rect::Rect;
 use crate::state::State;

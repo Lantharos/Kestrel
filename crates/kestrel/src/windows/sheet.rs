@@ -9,6 +9,14 @@ pub(crate) struct Sheet {
     pub(crate) resource: KestrelAlertSheetV1,
     pub(crate) top: i32,
     pub(crate) sent: Option<(u32, u32)>,
+    pub(crate) color: SheetColor,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SheetColor {
+    Wanted,
+    Reading(u32, u64),
+    Known,
 }
 
 impl Windows {
@@ -34,10 +42,20 @@ impl State {
         let Some(frame) = self.windows.frame(window, &self.surfaces) else {
             return;
         };
+        let samples = window.bar_height() == 0
+            && self
+                .surfaces
+                .get(&window.surface)
+                .is_some_and(|surface| surface.content.is_some());
         let wanted = (
             frame.width().max(1) as u32,
             (frame.height() - sheet.top).max(1) as u32,
         );
+        match sheet.color {
+            SheetColor::Wanted if samples => return,
+            SheetColor::Reading(..) => return,
+            _ => {}
+        }
         if sheet.sent == Some(wanted) {
             return;
         }
@@ -47,8 +65,27 @@ impl State {
             .window_mut(id)
             .and_then(|window| window.sheet.as_mut())
             .expect("found above");
+        sheet.color = SheetColor::Known;
         sheet.resource.configure(serial, wanted.0, wanted.1);
         sheet.sent = Some(wanted);
+    }
+
+    pub(crate) fn move_sheet(&mut self, resource: &KestrelAlertSheetV1, top: u32) {
+        let Some(window) = self.windows.stack.iter_mut().find(|window| {
+            window
+                .sheet
+                .as_ref()
+                .is_some_and(|sheet| sheet.resource == *resource)
+        }) else {
+            return;
+        };
+        let id = window.surface.clone();
+        let sheet = window.sheet.as_mut().expect("found above");
+        sheet.top = i32::try_from(top).unwrap_or(i32::MAX);
+        sheet.color = SheetColor::Wanted;
+        sheet.sent = None;
+        self.configure_sheet(&id);
+        self.damaged = true;
     }
 
     pub(crate) fn sheet_focus(&self, id: &ObjectId) -> ObjectId {

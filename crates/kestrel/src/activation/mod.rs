@@ -84,11 +84,22 @@ impl Activation {
 }
 
 impl State {
-    pub(crate) fn activate_with_token(&mut self, token: &str, surface: &ObjectId) {
+    pub(crate) fn activate_with_token(&mut self, token: &str, surface: &ObjectId, shell: bool) {
         self.launch_used(token);
         let launched = self.activation.take(token);
         let root = self.windows.root_of(surface);
         let inputs = self.activation.inputs;
+        if self
+            .windows
+            .layers
+            .iter()
+            .any(|layer| layer.surface == root)
+        {
+            if shell || launched == Some(inputs) {
+                self.focus_layer(&root);
+            }
+            return;
+        }
         let Some(window) = self.windows.window_mut(&root) else {
             return;
         };

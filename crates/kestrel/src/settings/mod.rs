@@ -31,6 +31,8 @@ const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
 const REDUCED_MOTION: &str = "/org/gnome/desktop/a11y/interface/reduced-motion";
 const ORIENTATION_LOCK: &str = "/com/lantharos/kestrel/touchscreen/orientation-lock";
+const VISUAL_BELL: &str = "/org/gnome/desktop/wm/preferences/visual-bell";
+const VISUAL_BELL_TYPE: &str = "/org/gnome/desktop/wm/preferences/visual-bell-type";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -46,6 +48,12 @@ impl Scheme {
             Self::Dark => [0.55, 0.0, 1.0],
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BellFlash {
+    Screen,
+    Window,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +156,16 @@ impl Settings {
             .ok()
             .and_then(|file| file.hash_table().ok()?.get::<bool>(EDGE_TILING).ok())
             .unwrap_or(true)
+    }
+
+    pub(crate) fn bell_flash(&self) -> Option<BellFlash> {
+        let file = File::from_file(&self.database).ok()?;
+        let table = file.hash_table().ok()?;
+        table.get::<bool>(VISUAL_BELL).ok().filter(|on| *on)?;
+        match table.get::<String>(VISUAL_BELL_TYPE).ok().as_deref() {
+            Some("frame-flash") => Some(BellFlash::Window),
+            _ => Some(BellFlash::Screen),
+        }
     }
 
     pub(crate) fn orientation_locked(&self) -> bool {

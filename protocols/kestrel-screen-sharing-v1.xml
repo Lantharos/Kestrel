@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_screen_sharing_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="say when the screen is shared">
+    Lets the program that streams the screen to other apps say when it does,
+    so a shell can keep things such as notification sounds quiet while it
+    goes on.
+  </description>
+
+  <interface name="kestrel_screen_sharing_v1" version="1">
+    <description summary="follow and start screen sharing">
+      Sharing is sent once on bind and again whenever it starts or stops.
+    </description>
+
+    <enum name="error">
+      <entry name="not_allowed" value="0" summary="the client may not capture the screen"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop following sharing">
+        Shares made through this object go on until they are destroyed.
+      </description>
+    </request>
+
+    <request name="share">
+      <description summary="the screen is being shared">
+        The screen counts as shared until the new object is destroyed. Only
+        a client allowed to capture the screen may share it; others get a
+        not_allowed error.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_screen_share_v1"/>
+    </request>
+
+    <event name="sharing">
+      <description summary="whether the screen is shared">
+        Active is 1 while any share is alive, 0 otherwise.
+      </description>
+      <arg name="active" type="uint"/>
+    </event>
+  </interface>
+
+  <interface name="kestrel_screen_share_v1" version="1">
+    <description summary="one stream of the screen"/>
+
+    <request name="destroy" type="destructor">
+      <description summary="the stream ended"/>
+    </request>
+  </interface>
+</protocol>

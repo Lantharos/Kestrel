@@ -1,6 +1,6 @@
 mod activation;
 pub(crate) mod alerts;
-mod capture;
+pub(crate) mod capture;
 mod core;
 mod display;
 mod displays;

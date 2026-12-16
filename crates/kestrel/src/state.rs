@@ -22,13 +22,14 @@ use crate::output::{Layouts, Orientation, Output};
 use crate::poller::Poller;
 use crate::recovery::Recovery;
 use crate::render::{Renderer, TextureId};
-use crate::scene::{Scene, SoftwareCursor, TilePreview};
+use crate::scene::{Flash, Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DmabufFeedback;
 use crate::wayland::alerts::Alerts;
+use crate::wayland::capture::ScreenSharing;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
 use crate::wayland::{DisplayManager, DisplayPower};
@@ -66,6 +67,7 @@ pub(crate) struct State {
     pub(crate) windows: Windows,
     pub(crate) pings: Pings,
     pub(crate) alerts: Alerts,
+    pub(crate) screen_sharing: ScreenSharing,
     pub(crate) lock: Lock,
     pub(crate) seat: Seat,
     pub(crate) text: Text,
@@ -96,6 +98,7 @@ pub(crate) struct State {
     pub(crate) input_sources: InputSources,
     pub(crate) edge_tiling: bool,
     pub(crate) tile_preview: TilePreview,
+    pub(crate) flash: Flash,
     pub(crate) xwayland: Xwayland,
     pub(crate) captures: Captures,
     pub(crate) remote: crate::remote::Remote,
@@ -147,6 +150,7 @@ impl State {
             windows: Windows::default(),
             pings: Pings::new()?,
             alerts: Alerts::default(),
+            screen_sharing: ScreenSharing::default(),
             lock: Lock::default(),
             seat: Seat::default(),
             text: Text::default(),
@@ -176,6 +180,7 @@ impl State {
             input_sources,
             edge_tiling: settings.edge_tiling(),
             tile_preview: TilePreview::default(),
+            flash: Flash::default(),
             settings,
             xwayland: Xwayland::default(),
             captures: Captures::default(),

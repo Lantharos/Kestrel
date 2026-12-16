@@ -27,13 +27,8 @@ impl Dispatch<XdgSystemBellV1, ()> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         if let xdg_system_bell_v1::Request::Ring { surface } = request {
-            let window = surface
-                .and_then(|surface| {
-                    let root = state.windows.root_of(&state.root_surface(&surface.id()));
-                    state.windows.window(&root)
-                })
-                .map(|window| window.listing.identifier.clone())
-                .unwrap_or_default();
+            let window =
+                surface.map(|surface| state.windows.root_of(&state.root_surface(&surface.id())));
             state.ring_bell(window);
         }
     }

@@ -215,3 +215,18 @@ impl State {
         self.damaged = true;
     }
 }
+
+impl State {
+    pub(crate) fn focus_layer(&mut self, id: &ObjectId) {
+        let focusable = self.windows.layers.iter().any(|layer| {
+            layer.surface == *id
+                && layer.mapped
+                && layer.current.layer >= LAYER_TOP
+                && layer.current.keyboard == KEYBOARD_ON_DEMAND
+        });
+        if focusable {
+            self.windows.focused_layer = Some(id.clone());
+            self.refocus();
+        }
+    }
+}

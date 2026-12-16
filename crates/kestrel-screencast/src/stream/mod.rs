@@ -20,10 +20,16 @@ use rustix::time::{
     timerfd_settime,
 };
 
+use kestrel_protocols::screen_sharing::client::{
+    kestrel_screen_share_v1::KestrelScreenShareV1,
+    kestrel_screen_sharing_v1::KestrelScreenSharingV1,
+};
+use wayland_client::delegate_noop;
+
 use crate::Error;
 use crate::stream::buffers::{Allocator, Slot};
 use crate::stream::params::{Chosen, Memory};
-use crate::wayland::capture::{Capture, Constraints, Outcome};
+use crate::wayland::capture::{Capture, Constraints, Events, Outcome};
 use crate::wayland::cursor::CursorImage;
 use crate::wayland::source::{CursorMode, Subject};
 
@@ -31,6 +37,7 @@ const RETRY: Duration = Duration::from_micros(16_667);
 
 struct Streamer {
     capture: Capture,
+    _share: KestrelScreenShareV1,
     cursor: Option<CursorImage>,
     allocator: Allocator,
     constraints: Constraints,
@@ -48,6 +55,9 @@ struct Streamer {
 pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
     let target = subject.target().ok_or(Error::Usage)?;
     let mut capture = Capture::new(&target, subject.cursor == CursorMode::Embedded)?;
+    let sharing: KestrelScreenSharingV1 =
+        capture.globals.bind(&capture.queue.handle(), 1..=1, ())?;
+    let share = sharing.share(&capture.queue.handle(), ());
     let cursor = match subject.cursor {
         CursorMode::Metadata => Some(CursorImage::start(&mut capture)?),
         _ => None,
@@ -66,6 +76,7 @@ pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
     let constraints = capture.constraints().clone();
     let streamer = Rc::new(RefCell::new(Streamer {
         capture,
+        _share: share,
         cursor,
         allocator,
         constraints,
@@ -363,3 +374,6 @@ impl Streamer {
         Ok(())
     }
 }
+
+delegate_noop!(Events: ignore KestrelScreenSharingV1);
+delegate_noop!(Events: KestrelScreenShareV1);

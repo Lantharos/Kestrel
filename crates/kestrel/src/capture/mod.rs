@@ -1,6 +1,7 @@
 mod buffers;
 mod frames;
 mod pointer;
+mod sample;
 
 use wayland_protocols::ext::image_copy_capture::v1::server::{
     ext_image_copy_capture_frame_v1::{ExtImageCopyCaptureFrameV1, FailureReason},
