@@ -3,7 +3,7 @@ use input::event::gesture::{
     GesturePinchEvent, GesturePinchEventTrait, GestureSwipeEvent,
 };
 use input::event::touch::{TouchEventPosition, TouchEventSlot, TouchEventTrait};
-use input::event::{GestureEvent as LibinputGesture, TouchEvent as LibinputTouch};
+use input::event::{EventTrait, GestureEvent as LibinputGesture, TouchEvent as LibinputTouch};
 
 use crate::backend::{Event, Gesture, GestureEvent, TouchEvent};
 
@@ -33,10 +33,11 @@ pub(super) fn translate_touch(event: LibinputTouch, events: &mut Vec<Event>) {
 }
 
 pub(super) fn translate_gesture(event: LibinputGesture, events: &mut Vec<Event>) {
-    let begin = |gesture, event: &dyn GestureEventTrait| GestureEvent::Begin {
+    let begin = |gesture, event: &dyn GestureEventTrait, size| GestureEvent::Begin {
         gesture,
         time: event.time(),
         fingers: event.finger_count() as u32,
+        size,
     };
     let end = |gesture, time, cancelled| GestureEvent::End {
         gesture,
@@ -44,16 +45,21 @@ pub(super) fn translate_gesture(event: LibinputGesture, events: &mut Vec<Event>)
         cancelled,
     };
     events.push(Event::Gesture(match event {
-        LibinputGesture::Swipe(GestureSwipeEvent::Begin(event)) => begin(Gesture::Swipe, &event),
+        LibinputGesture::Swipe(GestureSwipeEvent::Begin(event)) => {
+            begin(Gesture::Swipe, &event, event.device().size())
+        }
         LibinputGesture::Swipe(GestureSwipeEvent::Update(event)) => GestureEvent::Swipe {
             time: event.time(),
             dx: event.dx(),
             dy: event.dy(),
+            raw: (event.dx_unaccelerated(), event.dy_unaccelerated()),
         },
         LibinputGesture::Swipe(GestureSwipeEvent::End(event)) => {
             end(Gesture::Swipe, event.time(), event.cancelled())
         }
-        LibinputGesture::Pinch(GesturePinchEvent::Begin(event)) => begin(Gesture::Pinch, &event),
+        LibinputGesture::Pinch(GesturePinchEvent::Begin(event)) => {
+            begin(Gesture::Pinch, &event, None)
+        }
         LibinputGesture::Pinch(GesturePinchEvent::Update(event)) => GestureEvent::Pinch {
             time: event.time(),
             dx: event.dx(),
@@ -64,7 +70,7 @@ pub(super) fn translate_gesture(event: LibinputGesture, events: &mut Vec<Event>)
         LibinputGesture::Pinch(GesturePinchEvent::End(event)) => {
             end(Gesture::Pinch, event.time(), event.cancelled())
         }
-        LibinputGesture::Hold(GestureHoldEvent::Begin(event)) => begin(Gesture::Hold, &event),
+        LibinputGesture::Hold(GestureHoldEvent::Begin(event)) => begin(Gesture::Hold, &event, None),
         LibinputGesture::Hold(GestureHoldEvent::End(event)) => {
             end(Gesture::Hold, event.time(), event.cancelled())
         }

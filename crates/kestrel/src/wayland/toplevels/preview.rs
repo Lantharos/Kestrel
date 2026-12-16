@@ -93,6 +93,12 @@ impl Dispatch<KestrelWindowPreviewV1, ObjectId> for State {
                 width,
                 height,
             } => PreviewChange::Area(Rect::new(x, y, width.max(0), height.max(0))),
+            kestrel_window_preview_v1::Request::SetClip {
+                x,
+                y,
+                width,
+                height,
+            } => PreviewChange::Clip(Rect::new(x, y, width.max(0), height.max(0))),
             kestrel_window_preview_v1::Request::SetOpacity { opacity } => {
                 PreviewChange::Opacity(opacity.clamp(0.0, 1.0) as f32)
             }

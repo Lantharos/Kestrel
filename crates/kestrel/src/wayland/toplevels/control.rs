@@ -1,11 +1,14 @@
 use wayland_server::backend::{ClientId, ObjectId};
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
 
 use kestrel_protocols::toplevel_control::server::{
     kestrel_toplevel_control_manager_v1::{self, KestrelToplevelControlManagerV1},
     kestrel_toplevel_control_v1::{self, KestrelToplevelControlV1},
 };
 
+use crate::motion::Peeking;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Shows;
@@ -164,11 +167,16 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     ) {
         let (id, handle) = match request {
             kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } => (id, handle),
-            kestrel_toplevel_control_manager_v1::Request::Peek { on } => {
-                return state.peek(manager.id(), on != 0);
+            kestrel_toplevel_control_manager_v1::Request::Peek { mode } => {
+                let mode = match mode {
+                    WEnum::Value(kestrel_toplevel_control_manager_v1::Peek::Fade) => Peeking::Fade,
+                    WEnum::Value(kestrel_toplevel_control_manager_v1::Peek::Hide) => Peeking::Hide,
+                    _ => Peeking::Off,
+                };
+                return state.peek(manager.id(), mode);
             }
             kestrel_toplevel_control_manager_v1::Request::Destroy => {
-                return state.peek(manager.id(), false);
+                return state.peek(manager.id(), Peeking::Off);
             }
             _ => return,
         };
@@ -211,7 +219,7 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     }
 
     fn destroyed(state: &mut Self, _: ClientId, manager: &KestrelToplevelControlManagerV1, _: &()) {
-        state.peek(manager.id(), false);
+        state.peek(manager.id(), Peeking::Off);
     }
 }
 

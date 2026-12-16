@@ -6,6 +6,7 @@ mod keyboard;
 mod pen;
 mod pointer;
 mod sources;
+mod swipe;
 mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
@@ -15,6 +16,7 @@ pub(crate) use idle::Idle;
 pub(crate) use pen::Pens;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
+pub(crate) use swipe::ShellSwipe;
 pub(crate) use touch::Touch;
 
 use std::os::fd::{BorrowedFd, OwnedFd};

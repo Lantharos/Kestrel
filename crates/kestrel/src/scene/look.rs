@@ -1,8 +1,10 @@
 use crate::rect::{Area, Rect};
-use crate::render::{ShadowDraw, Shape};
+use crate::render::{SeeThroughDraw, ShadowDraw, Shape};
+use crate::scene::Element;
 
 const RADIUS: f32 = 15.0;
 const OUTLINE: f32 = 1.0;
+const SAMPLE_MARGIN: i32 = 6;
 const FOCUSED_SHADOW: (f32, f32, f32) = (24.0, 8.0, 0.59);
 const SHADOW: (f32, f32, f32) = (14.0, 4.0, 0.35);
 
@@ -13,6 +15,13 @@ pub(crate) struct Look {
     pub(crate) outline: bool,
     pub(crate) shadow: bool,
     pub(crate) focused: bool,
+    pub(crate) see_through: Option<SeeThroughLook>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct SeeThroughLook {
+    pub(crate) opacity: f32,
+    pub(crate) keep_text: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,6 +62,7 @@ impl Look {
             outline: true,
             shadow: !plain,
             focused,
+            see_through: None,
         }
     }
 
@@ -62,6 +72,28 @@ impl Look {
             radius: self.radius * motion.scale,
             outline: if self.outline { OUTLINE } else { 0.0 },
             round: false,
+        })
+    }
+
+    pub(crate) fn see_through_draw(self, element: &Element) -> Option<SeeThroughDraw> {
+        let look = self.see_through?;
+        let rect = element.rect;
+        let sampled = self.frame.intersect(rect);
+        let [x, y, width, height] = element.source;
+        let at = |value: i32, start: i32, size: i32| {
+            ((value - start) as f32 / size as f32).clamp(0.0, 1.0)
+        };
+        let u = |value| x + at(value, rect.x0, rect.width()) * width;
+        let v = |value| y + at(value, rect.y0, rect.height()) * height;
+        Some(SeeThroughDraw {
+            opacity: look.opacity,
+            keep_text: look.keep_text,
+            sample: [
+                u(sampled.x0 + SAMPLE_MARGIN),
+                v(sampled.y0 + SAMPLE_MARGIN),
+                u(sampled.x1 - SAMPLE_MARGIN),
+                v(sampled.y1 - SAMPLE_MARGIN),
+            ],
         })
     }
 

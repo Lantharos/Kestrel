@@ -2,7 +2,7 @@ use super::{Draw, SAMPLED, SHARED, TargetDraw, attachment};
 use crate::rect::Rect;
 use crate::render::blur::Level;
 use crate::render::draw::Turn;
-use crate::render::pipeline::SurfaceDraw;
+use crate::render::pipeline::{SOLID, SurfaceDraw};
 use crate::render::texture::TextureId;
 
 const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -52,6 +52,8 @@ impl Draw<'_> {
             turn: turn.transform.into(),
             spin: [angle.cos(), angle.sin()],
             clip,
+            see_through: SOLID,
+            sample: SOLID,
         };
         self.bind_canvas(canvas.view, turn.tone);
         let canvas_size = (screen.0 * spin.scale, screen.1 * spin.scale);

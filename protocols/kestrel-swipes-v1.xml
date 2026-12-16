@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_swipes_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+  <interface name="kestrel_swipe_manager_v1" version="1">
+    <description summary="touchpad swipes for the shell">
+      A shell takes swipes of several fingers on a touchpad to move between
+      workspaces or open views of its own. Kestrel tells a swipe apart by
+      its fingers and the axis it starts along, once the fingers have moved
+      far enough to know.
+    </description>
+
+    <enum name="axis">
+      <entry name="horizontal" value="0"/>
+      <entry name="vertical" value="1"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Swipes made through the manager stay.
+      </description>
+    </request>
+
+    <request name="get_swipe">
+      <description summary="take swipes of a kind">
+        From now on, touchpad swipes with this many fingers that start
+        along this axis go to the swipe object instead of the window under
+        the pointer, until the object is destroyed.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_swipe_v1"/>
+      <arg name="fingers" type="uint"/>
+      <arg name="axis" type="uint" enum="axis"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_swipe_v1" version="1">
+    <description summary="swipes of one kind">
+      Progress is how far the fingers have travelled along the axis since
+      the swipe began, right or down being positive, measured in a
+      distance that suits the touchpad: about two thirds of its width or
+      height. Velocity is progress per second over the last moments of the
+      swipe.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop taking these swipes">
+        A swipe going on is cancelled.
+      </description>
+    </request>
+
+    <event name="begin">
+      <description summary="a swipe began"/>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+    </event>
+
+    <event name="update">
+      <description summary="the fingers moved"/>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+      <arg name="progress" type="fixed"/>
+    </event>
+
+    <event name="end">
+      <description summary="the fingers lifted"/>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+      <arg name="progress" type="fixed"/>
+      <arg name="velocity" type="fixed"/>
+    </event>
+
+    <event name="cancel">
+      <description summary="the swipe stopped without finishing">
+        Sent when the touchpad cancels the swipe or another finger lands.
+      </description>
+      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
+    </event>
+  </interface>
+</protocol>

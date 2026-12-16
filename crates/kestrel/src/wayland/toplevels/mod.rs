@@ -37,7 +37,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, KestrelToplevelControlManagerV1, ()>(9, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
-    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(3, ());
     display.create_global::<State, KestrelWindowManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowOverlapManagerV1, ()>(1, ());
 }

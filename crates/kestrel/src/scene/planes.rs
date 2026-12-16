@@ -32,9 +32,9 @@ fn plain(element: &Element) -> bool {
     element.motion.opacity >= 1.0
         && element.glass.is_none()
         && element.shown() == Area::of(element.rect)
-        && element
-            .look
-            .is_none_or(|look| look.shape(element.motion).is_none() && !element.shadow)
+        && element.look.is_none_or(|look| {
+            look.shape(element.motion).is_none() && !element.shadow && look.see_through.is_none()
+        })
 }
 
 fn physical(output: &Output, rect: Rect) -> Rect {

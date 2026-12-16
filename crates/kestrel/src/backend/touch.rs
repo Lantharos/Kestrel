@@ -31,11 +31,13 @@ pub(crate) enum GestureEvent {
         gesture: Gesture,
         time: u32,
         fingers: u32,
+        size: Option<(f64, f64)>,
     },
     Swipe {
         time: u32,
         dx: f64,
         dy: f64,
+        raw: (f64, f64),
     },
     Pinch {
         time: u32,

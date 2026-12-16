@@ -77,16 +77,7 @@ impl Draw<'_> {
             Some([0.0; 4]),
         );
         for item in items {
-            let texture = self.renderer.textures.get(item.texture);
-            let (view, opaque) = (texture.view, texture.format.opaque);
-            self.texture(
-                view,
-                item.destination,
-                item.source,
-                item.opacity,
-                opaque,
-                item.shape,
-            );
+            self.texture(item);
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         self.barrier(image, drawn, after);

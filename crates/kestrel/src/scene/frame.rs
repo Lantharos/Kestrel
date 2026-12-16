@@ -198,7 +198,8 @@ impl State {
             .elements
             .iter()
             .filter(|element| {
-                !element.bounds().intersect(bounds).is_empty()
+                element.motion.opacity > 0.0
+                    && !element.bounds().intersect(bounds).is_empty()
                     && (element.lane.is_none() || main == Some(output.key()))
                     && (lifted_too
                         || element.copy.is_some()
@@ -254,6 +255,7 @@ impl State {
                         .filter(|_| element.shadow)
                         .and_then(|look| look.shadow(element.motion))
                         .map(|shadow| placed_shadow(shadow, origin, scale)),
+                    see_through: element.look.and_then(|look| look.see_through_draw(element)),
                 }
             })
             .collect()

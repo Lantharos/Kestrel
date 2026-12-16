@@ -22,7 +22,7 @@
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
-  <interface name="kestrel_workspace_manager_v1" version="1">
+  <interface name="kestrel_workspace_manager_v1" version="2">
     <description summary="the workspaces of the main display">
       Workspaces are sets of windows on the main display that the person
       switches between. Windows on other displays and windows kept on every
@@ -52,6 +52,25 @@
         the switching keys do, and sends pointed.
       </description>
       <arg name="steps" type="int"/>
+    </request>
+
+    <request name="slide" since="2">
+      <description summary="hold the workspaces part of the way over">
+        Shows the workspaces slid to a position between them, such as while
+        the person swipes: 0 is the first workspace, 1 the second. Past the
+        first or the last the slide gives way less and less. Ends with
+        settle.
+      </description>
+      <arg name="position" type="fixed"/>
+    </request>
+
+    <request name="settle" since="2">
+      <description summary="let a slide come to rest">
+        Makes the workspace at the index active and springs the slide over
+        to it, starting at the velocity in workspaces per second.
+      </description>
+      <arg name="index" type="uint"/>
+      <arg name="velocity" type="fixed"/>
     </request>
 
     <event name="workspaces">

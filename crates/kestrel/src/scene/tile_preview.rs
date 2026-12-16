@@ -197,6 +197,7 @@ impl State {
                 outline: false,
                 shadow: false,
                 focused: false,
+                see_through: None,
             }),
             shadow: false,
             motion: Motion {

@@ -50,7 +50,59 @@ impl State {
             element.motion = motion;
             element.copy = Some(preview.id.clone());
         }
+        if let Some(clip) = preview.clip {
+            let kept = unshown(motion, clip.translate(origin.0, origin.1));
+            let mut index = start;
+            while index < elements.len() {
+                if crop(&mut elements[index], kept) {
+                    index += 1;
+                } else {
+                    elements.remove(index);
+                }
+            }
+        }
     }
+}
+
+fn unshown(motion: Motion, shown: Rect) -> Rect {
+    let back = |value: i32, origin: f32, offset: f32| {
+        origin + (value as f32 - offset - origin) / motion.scale
+    };
+    let (x0, y0) = (
+        back(shown.x0, motion.origin.0, motion.offset.0).floor() as i32,
+        back(shown.y0, motion.origin.1, motion.offset.1).floor() as i32,
+    );
+    let (x1, y1) = (
+        back(shown.x1, motion.origin.0, motion.offset.0).ceil() as i32,
+        back(shown.y1, motion.origin.1, motion.offset.1).ceil() as i32,
+    );
+    Rect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
+fn crop(element: &mut Element, kept: Rect) -> bool {
+    let rect = element.rect;
+    let cropped = rect.intersect(kept);
+    if cropped.is_empty() {
+        return false;
+    }
+    if cropped != rect {
+        let [x, y, width, height] = element.source;
+        let (w, h) = (rect.width() as f32, rect.height() as f32);
+        element.source = [
+            x + (cropped.x0 - rect.x0) as f32 / w * width,
+            y + (cropped.y0 - rect.y0) as f32 / h * height,
+            width * cropped.width() as f32 / w,
+            height * cropped.height() as f32 / h,
+        ];
+        element.rect = cropped;
+        if let Some(glass) = &mut element.glass {
+            for piece in &mut glass.pieces {
+                piece.rect = piece.rect.intersect(cropped);
+            }
+            glass.pieces.retain(|piece| !piece.rect.is_empty());
+        }
+    }
+    true
 }
 
 fn fitted(frame: Rect, area: Rect, opacity: f32) -> Motion {

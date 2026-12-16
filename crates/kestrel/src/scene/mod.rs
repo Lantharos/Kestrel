@@ -17,7 +17,7 @@ use wayland_server::backend::ObjectId;
 pub(crate) use cursor::{CursorImage, SoftwareCursor};
 pub(crate) use flash::Flash;
 pub(crate) use frame::CLEAR;
-pub(crate) use look::{Look, Motion};
+pub(crate) use look::{Look, Motion, SeeThroughLook};
 pub(crate) use planes::Lifted;
 pub(crate) use tile_preview::TilePreview;
 
@@ -292,11 +292,16 @@ impl State {
         elements: &mut Vec<Element>,
         input: bool,
     ) {
-        let look = Look::window(
+        let mut look = Look::window(
             frame,
             window.fullscreen || window.maximized,
             window.activated,
         );
+        let see_through = self.see_through.chosen(&window.listing.app_id);
+        look.see_through = see_through.then_some(SeeThroughLook {
+            opacity: self.see_through.opacity,
+            keep_text: self.see_through.keep_text,
+        });
         let start = elements.len();
         if let Some(bar) = &window.bar
             && window.bar_height() > 0
@@ -315,6 +320,26 @@ impl State {
         for element in &mut elements[start..] {
             element.window = Some(window.surface.clone());
             element.look = Some(look);
+        }
+        if see_through && let Some(first) = elements.get_mut(start) {
+            let piece = GlassPiece {
+                rect: frame,
+                radius: look.radius,
+                round: false,
+                shade: None,
+            };
+            match &mut first.glass {
+                Some(glass) => glass.pieces.insert(0, piece),
+                None => {
+                    first.glass = Some(ElementGlass {
+                        material: self.glass_choice.see_through,
+                        wallpaper: self.power_saver && self.glass_choice.wallpaper_on_power_saver,
+                        scheme: None,
+                        pieces: vec![piece],
+                        lenses: Vec::new(),
+                    })
+                }
+            }
         }
     }
 

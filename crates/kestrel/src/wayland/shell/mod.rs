@@ -1,6 +1,7 @@
 mod decoration;
 mod layer;
 mod popup;
+mod swipes;
 mod toplevel;
 
 use std::sync::Mutex;
@@ -23,6 +24,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
     display.create_global::<State, ZwlrLayerShellV1, _>(5, permitted.clone());
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
+    swipes::create_global(display);
 }
 
 pub(crate) fn raw<T: Into<u32>>(value: WEnum<T>) -> u32 {

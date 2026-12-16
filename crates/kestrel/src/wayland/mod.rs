@@ -7,6 +7,7 @@ mod displays;
 pub(crate) mod glass;
 mod idle;
 mod lock;
+mod motion;
 pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
@@ -48,6 +49,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     glass::create_globals(display);
     idle::create_globals(display);
     lock::create_globals(display);
+    motion::create_global(display);
     toplevels::create_globals(display, permitted);
     shortcuts::create_globals(display);
     text::create_globals(display);
