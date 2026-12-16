@@ -165,6 +165,7 @@ impl State {
         }
         self.scene.elements = elements;
         self.scene.wallpaper = wallpaper;
+        self.scene_changed_under_pointer(&damage);
         self.scene.frosting = self.frosting();
         self.tell_input_popups();
         self.update_surface_outputs();
