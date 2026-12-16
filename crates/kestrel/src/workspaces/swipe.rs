@@ -98,6 +98,7 @@ impl State {
         let last = (self.workspaces.ids.len() - 1) as f32;
         if let Some(slide) = &mut self.workspaces.slide {
             slide.follow(rubberband(position, last));
+            self.damaged = true;
         }
     }
 
