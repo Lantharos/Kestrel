@@ -31,7 +31,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png | folder> | stream | remote"
+                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png | folder> | stream | record | remote"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
@@ -82,7 +82,8 @@ fn main() -> ExitCode {
         Some((subject, [mode, path])) if mode == "screenshot" => {
             screenshot::save(&subject, &PathBuf::from(path))
         }
-        Some((subject, [mode])) if mode == "stream" => stream::run(&subject),
+        Some((subject, [mode])) if mode == "stream" => stream::run(&subject, true),
+        Some((subject, [mode])) if mode == "record" => stream::run(&subject, false),
         Some((subject, [mode])) if mode == "remote" => remote::run(&subject),
         _ => Err(Error::Usage),
     };

@@ -26,7 +26,8 @@
   <description summary="say when the screen is shared">
     Lets the program that streams the screen to other apps say when it does,
     so a shell can keep things such as notification sounds quiet while it
-    goes on.
+    goes on. Recording the screen to a file is not sharing it and takes no
+    share.
   </description>
 
   <interface name="kestrel_screen_sharing_v1" version="1">

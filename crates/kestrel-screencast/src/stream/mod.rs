@@ -37,7 +37,7 @@ const RETRY: Duration = Duration::from_micros(16_667);
 
 struct Streamer {
     capture: Capture,
-    _share: KestrelScreenShareV1,
+    _share: Option<KestrelScreenShareV1>,
     cursor: Option<CursorImage>,
     allocator: Allocator,
     constraints: Constraints,
@@ -52,12 +52,16 @@ struct Streamer {
     delivered: bool,
 }
 
-pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
+pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
     let target = subject.target().ok_or(Error::Usage)?;
     let mut capture = Capture::new(&target, subject.cursor == CursorMode::Embedded)?;
-    let sharing: KestrelScreenSharingV1 =
-        capture.globals.bind(&capture.queue.handle(), 1..=1, ())?;
-    let share = sharing.share(&capture.queue.handle(), ());
+    let share = if shared {
+        let sharing: KestrelScreenSharingV1 =
+            capture.globals.bind(&capture.queue.handle(), 1..=1, ())?;
+        Some(sharing.share(&capture.queue.handle(), ()))
+    } else {
+        None
+    };
     let cursor = match subject.cursor {
         CursorMode::Metadata => Some(CursorImage::start(&mut capture)?),
         _ => None,
