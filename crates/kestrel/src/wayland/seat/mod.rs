@@ -6,13 +6,14 @@ mod primary;
 mod relative;
 mod selection;
 mod sources;
+mod tablet;
 mod warp;
 
 pub(crate) use data_device::{OfferData, SourceData};
 
 use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_server::protocol::{
-    wl_data_device_manager, wl_keyboard, wl_pointer, wl_seat, wl_touch,
+    wl_data_device_manager, wl_keyboard, wl_pointer, wl_seat, wl_surface::WlSurface, wl_touch,
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
@@ -31,6 +32,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     constraints::create_global(display);
     relative::create_global(display);
     warp::create_global(display);
+    tablet::create_global(display);
 }
 
 impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
@@ -134,28 +136,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
             .pointer_focus
             .as_ref()
             .is_some_and(|focus| focus.same_client_as(&pointer.id()));
-        if !focused {
-            return;
-        }
-        let Some(surface) = surface else {
-            state.set_cursor(Cursor::Hidden);
-            return;
-        };
-        let Some(cursor) = state.surfaces.get_mut(&surface.id()) else {
-            return;
-        };
-        if !matches!(cursor.role, Role::None | Role::Cursor) {
+        if focused && !state.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer) {
             pointer.post_error(wl_pointer::Error::Role, "the surface already has a role");
-            return;
         }
-        cursor.role = Role::Cursor;
-        let base_offset = cursor.offset;
-        let scale = x11_scale_for(pointer, state.xwayland.scale);
-        state.set_cursor(Cursor::Surface {
-            surface: surface.id(),
-            hotspot: (hotspot_x / scale, hotspot_y / scale),
-            base_offset,
-        });
     }
 
     fn destroyed(
@@ -187,5 +170,34 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         _: &(),
     ) {
         state.seat.keyboards.retain(|known| known != keyboard);
+    }
+}
+
+impl State {
+    pub(crate) fn use_cursor_surface(
+        &mut self,
+        surface: Option<WlSurface>,
+        (hotspot_x, hotspot_y): (i32, i32),
+        device: &impl Resource,
+    ) -> bool {
+        let Some(surface) = surface else {
+            self.set_cursor(Cursor::Hidden);
+            return true;
+        };
+        let Some(cursor) = self.surfaces.get_mut(&surface.id()) else {
+            return true;
+        };
+        if !matches!(cursor.role, Role::None | Role::Cursor) {
+            return false;
+        }
+        cursor.role = Role::Cursor;
+        let base_offset = cursor.offset;
+        let scale = x11_scale_for(device, self.xwayland.scale);
+        self.set_cursor(Cursor::Surface {
+            surface: surface.id(),
+            hotspot: (hotspot_x / scale, hotspot_y / scale),
+            base_offset,
+        });
+        true
     }
 }

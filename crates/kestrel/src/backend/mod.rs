@@ -4,11 +4,13 @@ mod headless;
 pub(crate) mod host;
 mod keyboard;
 mod native;
+mod pen;
 mod planes;
 mod touch;
 
 pub(crate) use event::{DisplayMode, DisplayRequest, Event, OutputInfo};
 pub(crate) use keyboard::Xkb;
+pub(crate) use pen::{PenEvent, PenTool};
 pub(crate) use planes::{Placed, Placement};
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 

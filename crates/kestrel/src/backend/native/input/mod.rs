@@ -1,3 +1,4 @@
+mod pen;
 mod posture;
 mod touch;
 
@@ -112,6 +113,7 @@ impl Input {
                 }
                 input::Event::Pointer(pointer) => translate_pointer(pointer, events),
                 input::Event::Touch(event) => touch::translate_touch(event, events),
+                input::Event::Tablet(event) => pen::translate_pen(event, events),
                 input::Event::Gesture(event) => touch::translate_gesture(event, events),
                 input::Event::Switch(SwitchEvent::Toggle(toggle)) => self.posture.switched(&toggle),
                 _ => {}

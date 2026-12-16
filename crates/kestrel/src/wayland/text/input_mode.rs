@@ -8,6 +8,24 @@ use crate::state::State;
 use crate::wayland::unconfined;
 
 const POSTURE_SINCE: u32 = 2;
+const PEN_SINCE: u32 = 3;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Pointing {
+    #[default]
+    Pointer,
+    Touch,
+    Pen,
+}
+
+impl Pointing {
+    fn send(self, mode: &KestrelInputModeV1) {
+        mode.touch(u32::from(self == Self::Touch));
+        if mode.version() >= PEN_SINCE {
+            mode.pen(u32::from(self == Self::Pen));
+        }
+    }
+}
 
 pub(crate) struct Posture {
     tablet: bool,
@@ -61,7 +79,7 @@ impl Dispatch<KestrelInputModeManagerV1, ()> for State {
     ) {
         if let kestrel_input_mode_manager_v1::Request::GetInputMode { id } = request {
             let mode = data_init.init(id, ());
-            mode.touch(u32::from(state.text.touch));
+            state.text.pointing.send(&mode);
             state.text.posture.send(&mode);
             state.text.input_modes.push(mode);
         }
@@ -94,13 +112,13 @@ impl Dispatch<KestrelInputModeV1, ()> for State {
 }
 
 impl State {
-    pub(crate) fn set_touch_mode(&mut self, touch: bool) {
-        if self.text.touch == touch {
+    pub(crate) fn set_pointing(&mut self, pointing: Pointing) {
+        if self.text.pointing == pointing {
             return;
         }
-        self.text.touch = touch;
+        self.text.pointing = pointing;
         for mode in &self.text.input_modes {
-            mode.touch(u32::from(touch));
+            pointing.send(mode);
         }
     }
 

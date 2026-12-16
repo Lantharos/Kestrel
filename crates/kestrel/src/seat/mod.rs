@@ -3,6 +3,7 @@ mod drag;
 mod gesture;
 mod idle;
 mod keyboard;
+mod pen;
 mod pointer;
 mod sources;
 mod touch;
@@ -11,6 +12,7 @@ pub(crate) use constraint::{Bound, Constraint, Motion};
 pub(crate) use drag::Drag;
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
+pub(crate) use pen::Pens;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
 pub(crate) use touch::Touch;
@@ -114,6 +116,7 @@ pub(crate) struct Seat {
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
     pub(crate) touch: Touch,
+    pub(crate) pens: Pens,
     pub(crate) gestures: Gestures,
     pub(crate) keyboards: Vec<WlKeyboard>,
     pub(crate) position: (f64, f64),
@@ -146,6 +149,7 @@ impl Default for Seat {
             seats: Vec::new(),
             pointers: Vec::new(),
             touch: Touch::default(),
+            pens: Pens::default(),
             gestures: Gestures::default(),
             keyboards: Vec::new(),
             position: (0.0, 0.0),

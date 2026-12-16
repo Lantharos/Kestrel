@@ -21,6 +21,7 @@ use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::trust::{Permitted, Trust};
+use crate::wayland::text::Pointing;
 use crate::wayland::{self, ClientState, Listener};
 use crate::xwayland::Xwayland;
 
@@ -241,8 +242,8 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         if is_input(&event) {
             state.idle.input();
         }
-        if let Some(touch) = touch_mode(&event) {
-            state.set_touch_mode(touch);
+        if let Some(pointing) = pointing(&event) {
+            state.set_pointing(pointing);
         }
         match event {
             Event::OutputAdded(info) => state.add_output(info)?,
@@ -313,6 +314,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::Touch(event) => state.touch(event),
             Event::TouchAt(event) => state.touch_at(event),
             Event::Touchscreen(available) => state.touchscreen_changed(available),
+            Event::Pen(event) => state.pen(event),
             Event::Posture { tablet, keyboard } => state.set_posture(tablet, keyboard),
             Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
@@ -335,16 +337,17 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
     Ok(())
 }
 
-fn touch_mode(event: &Event) -> Option<bool> {
+fn pointing(event: &Event) -> Option<Pointing> {
     match event {
-        Event::Touch(_) | Event::TouchAt(_) => Some(true),
+        Event::Touch(_) | Event::TouchAt(_) => Some(Pointing::Touch),
+        Event::Pen(_) => Some(Pointing::Pen),
         Event::PointerMotion { .. }
         | Event::PointerRelative { .. }
         | Event::PointerAbsolute { .. }
         | Event::PointerAt { .. }
         | Event::PointerButton { .. }
         | Event::Axis { .. }
-        | Event::Gesture(_) => Some(false),
+        | Event::Gesture(_) => Some(Pointing::Pointer),
         _ => None,
     }
 }
@@ -368,6 +371,7 @@ fn is_input(event: &Event) -> bool {
             | Event::Key { .. }
             | Event::Touch(_)
             | Event::TouchAt(_)
+            | Event::Pen(_)
             | Event::Gesture(_)
     )
 }

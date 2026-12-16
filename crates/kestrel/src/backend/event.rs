@@ -1,7 +1,7 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
-use crate::backend::{GestureEvent, TouchEvent};
+use crate::backend::{GestureEvent, PenEvent, TouchEvent};
 use crate::color::ColordDevice;
 use crate::seat::Motion;
 use crate::surface::Shown;
@@ -112,6 +112,7 @@ pub(crate) enum Event {
     Touch(TouchEvent),
     TouchAt(TouchEvent),
     Touchscreen(bool),
+    Pen(PenEvent),
     Posture {
         tablet: bool,
         keyboard: bool,

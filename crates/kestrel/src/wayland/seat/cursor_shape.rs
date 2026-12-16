@@ -60,11 +60,10 @@ impl Dispatch<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1, ObjectId> for St
         _: &mut DataInit<'_, Self>,
     ) {
         if let wp_cursor_shape_device_v1::Request::SetShape { shape, .. } = request
-            && state
-                .seat
-                .pointer_focus
-                .as_ref()
-                .is_some_and(|focus| focus.same_client_as(pointer))
+            && [state.seat.pointer_focus.as_ref(), state.seat.pens.hovered()]
+                .into_iter()
+                .flatten()
+                .any(|focus| focus.same_client_as(pointer))
         {
             state.set_cursor(Cursor::Shape(raw(shape)));
         }

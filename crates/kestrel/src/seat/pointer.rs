@@ -77,7 +77,7 @@ impl State {
         );
     }
 
-    fn absolute_motion(&mut self, time: u32, position: (f64, f64)) {
+    pub(crate) fn absolute_motion(&mut self, time: u32, position: (f64, f64)) {
         let last = self.seat.host_position.replace(position);
         if !self.pointer_constrained() {
             return self.pointer_moved(time, position);

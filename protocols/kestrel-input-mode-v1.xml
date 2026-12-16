@@ -25,13 +25,13 @@
 
   <description summary="how the seat is used">
     Lets a shell or a desktop service follow whether the person last pointed
-    with a touchscreen or with a mouse or touchpad, such as to show an
+    with a touchscreen, a pen or a mouse or touchpad, such as to show an
     on-screen keyboard only when a text field is focused by touch, whether
     the computer is used as a tablet and whether it has a keyboard to type
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="2">
+  <interface name="kestrel_input_mode_manager_v1" version="3">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="2">
+  <interface name="kestrel_input_mode_v1" version="3">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -69,6 +69,15 @@
         only while the computer isn't used as a tablet.
       </description>
       <arg name="attached" type="uint" summary="1 while a keyboard can be used, 0 otherwise"/>
+    </event>
+
+    <event name="pen" since="3">
+      <description summary="the seat moved to or from a pen">
+        Sent once when the object is created and again whenever it changes.
+        Bringing a pen to a drawing tablet or a screen turns pen mode on;
+        pointing with a mouse, touchpad or finger turns it off.
+      </description>
+      <arg name="pen" type="uint" summary="1 in pen mode, 0 otherwise"/>
     </event>
   </interface>
 </protocol>
