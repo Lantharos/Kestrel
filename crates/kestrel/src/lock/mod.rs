@@ -11,6 +11,7 @@ const ABANDONED: u32 = 2;
 
 use crate::backend::TouchEvent;
 use crate::state::State;
+use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_OVERLAY, LayerSurface};
 
 #[derive(Default)]
 pub(crate) struct Lock {
@@ -112,6 +113,27 @@ impl State {
         self.lock.managers.retain(|watching| watching != manager);
     }
 
+    pub(crate) fn show_over_lock(&mut self, surface: &ObjectId) {
+        if let Some(layer) = self
+            .windows
+            .layers
+            .iter_mut()
+            .find(|layer| layer.surface == *surface && layer.current.layer == LAYER_OVERLAY)
+        {
+            layer.over_lock = true;
+            if self.lock.locked {
+                self.lock_changed();
+            }
+        }
+    }
+
+    pub(crate) fn over_lock(&self) -> impl Iterator<Item = &LayerSurface> {
+        self.windows
+            .layers
+            .iter()
+            .filter(|layer| layer.over_lock && layer.mapped && layer.current.layer == LAYER_OVERLAY)
+    }
+
     pub(crate) fn reveal_session(&mut self, client: &ClientId) {
         let holder = self
             .lock
@@ -157,8 +179,14 @@ impl State {
             let output = self.output_at(self.seat.position)?.key();
             shown().find(|surface| surface.output == Some(output))
         };
-        current
-            .cloned()
+        let over_lock = || {
+            self.over_lock()
+                .filter(|layer| layer.current.keyboard == KEYBOARD_EXCLUSIVE)
+                .last()
+                .map(|layer| layer.surface.clone())
+        };
+        over_lock()
+            .or_else(|| current.cloned())
             .or_else(|| under_pointer().map(|surface| surface.surface.clone()))
             .or_else(|| shown().next().map(|surface| surface.surface.clone()))
     }

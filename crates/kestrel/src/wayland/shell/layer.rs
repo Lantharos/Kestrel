@@ -98,6 +98,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             committed: false,
             mapped: false,
             passive,
+            over_lock: false,
         });
     }
 }

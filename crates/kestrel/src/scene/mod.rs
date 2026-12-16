@@ -126,6 +126,9 @@ impl State {
                     self.push_tree(&surface.surface, origin, &mut elements, true);
                 }
             }
+            for layer in self.over_lock() {
+                self.push_root(&layer.surface, &mut elements);
+            }
         }
         self.push_cursor(&mut elements);
         (elements, wallpaper)

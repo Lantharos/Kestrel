@@ -200,7 +200,8 @@ impl State {
             return false;
         };
         if self.lock.locked {
-            return self.lock.surface(&id).is_some_and(|surface| surface.mapped);
+            return self.lock.surface(&id).is_some_and(|surface| surface.mapped)
+                || self.over_lock().any(|layer| layer.surface == id);
         }
         match surface.role {
             Role::Toplevel => self.windows.window(&id).is_some_and(|w| w.visible()),

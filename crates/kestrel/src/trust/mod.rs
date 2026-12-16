@@ -15,6 +15,7 @@ pub(crate) struct Trust {
     pub(crate) sandbox: Sandbox,
     pub(crate) confined: bool,
     pub(crate) capture: bool,
+    pub(crate) shell: bool,
 }
 
 impl Trust {
@@ -23,6 +24,7 @@ impl Trust {
             sandbox: Sandbox::Outside,
             confined: false,
             capture: false,
+            shell: false,
         }
     }
 
@@ -31,8 +33,10 @@ impl Trust {
             return Self::of_sandbox(Sandbox::unknown(), permitted);
         };
         let trust = Self::of_sandbox(Sandbox::of_process(pidfd.as_fd()), permitted);
+        let outside = trust.sandbox == Sandbox::Outside;
         Self {
-            capture: trust.sandbox == Sandbox::Outside && program::may_capture(pidfd.as_fd()),
+            capture: outside && program::may_capture(pidfd.as_fd()),
+            shell: outside && program::is_shell(pidfd.as_fd()),
             ..trust
         }
     }
@@ -49,6 +53,7 @@ impl Trust {
             confined: sandbox != Sandbox::Outside && !full_access,
             sandbox,
             capture: false,
+            shell: false,
         }
     }
 
