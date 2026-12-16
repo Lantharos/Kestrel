@@ -82,6 +82,9 @@ impl State {
             managers: std::mem::take(&mut self.lock.managers),
             ..Lock::default()
         };
+        for layer in &mut self.windows.layers {
+            layer.over_lock = false;
+        }
         self.recovery.note_locked(false);
         self.input_sources.unlock();
         self.lock_changed();
@@ -114,16 +117,17 @@ impl State {
     }
 
     pub(crate) fn show_over_lock(&mut self, surface: &ObjectId) {
-        if let Some(layer) = self
-            .windows
-            .layers
-            .iter_mut()
-            .find(|layer| layer.surface == *surface && layer.current.layer == LAYER_OVERLAY)
+        if self.lock.locked
+            && !self.lock.revealed
+            && let Some(layer) = self
+                .windows
+                .layers
+                .iter_mut()
+                .find(|layer| layer.surface == *surface && layer.current.layer == LAYER_OVERLAY)
         {
             layer.over_lock = true;
-            if self.lock.locked {
-                self.lock_changed();
-            }
+            self.damaged = true;
+            self.refocus();
         }
     }
 

@@ -29,14 +29,14 @@ impl Region {
     }
 
     pub(crate) fn covers(&self, rect: Rect) -> bool {
-        self.rects
-            .iter()
-            .fold(vec![rect], |left, cut| {
-                left.into_iter()
-                    .flat_map(|piece| piece.subtract(*cut))
-                    .collect()
-            })
-            .is_empty()
+        let mut area = 0;
+        for cut in &self.rects {
+            let piece = cut.intersect(rect);
+            if !piece.is_empty() {
+                area += i64::from(piece.width()) * i64::from(piece.height());
+            }
+        }
+        area == i64::from(rect.width()) * i64::from(rect.height())
     }
 
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {

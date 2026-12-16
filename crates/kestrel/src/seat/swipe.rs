@@ -74,6 +74,9 @@ impl Taken {
 
 impl State {
     pub(super) fn shell_swipe_begins(&mut self, fingers: u32, size: Option<(f64, f64)>) -> bool {
+        if self.lock.locked {
+            return false;
+        }
         let gestures = &mut self.seat.gestures;
         if !gestures.shell.iter().any(|swipe| swipe.fingers == fingers) {
             return false;

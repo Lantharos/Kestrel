@@ -55,7 +55,7 @@
         works on the lock screen. Only what the surface draws is shown, never
         the session behind the lock, and it takes input as it does unlocked.
 
-        Only the desktop shell may do this; a request from another client,
+        Only the desktop shell may do this during a lock. Unlocking clears the request. A request from another client,
         or for a surface that isn't on the overlay layer, is ignored.
       </description>
       <arg name="surface" type="object" interface="wl_surface"

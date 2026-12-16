@@ -1,42 +1,54 @@
 use wayland_server::backend::ObjectId;
 
-use crate::rect::{Area, Rect};
+use crate::rect::Area;
 use crate::scene::Element;
 use crate::state::State;
 use crate::surface::Region;
 
 impl State {
-    pub(super) fn seen_on(&self, output: u32) -> Vec<ObjectId> {
-        let Some(shown) = self.output(output) else {
-            return Vec::new();
-        };
+    pub(super) fn awaiting_frame(&self, output: u32) -> impl Iterator<Item = &ObjectId> {
+        let shown = self.output(output);
         let mut covered = Region::default();
-        let mut seen = Vec::new();
-        for (index, element) in self.scene.elements.iter().enumerate().rev() {
-            if !self.shown_on(&element.surface, output) {
-                continue;
-            }
-            let reach = if index < self.scene.wallpaper {
-                shown.usable
-            } else {
-                shown.rect()
-            };
-            let area = element.bounds().intersect(reach);
-            let outside = self
-                .surfaces
-                .get(&element.surface)
-                .is_some_and(|surface| surface.outputs.is_empty());
-            if outside || !area.is_empty() && !covered.covers(area) {
-                seen.push(element.surface.clone());
-            }
-            for rect in self.opaque_part(element) {
-                covered.add(rect);
-            }
-        }
-        seen
+        let first = self
+            .scene
+            .elements
+            .iter()
+            .position(|element| {
+                self.surfaces
+                    .get(&element.surface)
+                    .is_some_and(|surface| !surface.callbacks.is_empty())
+            })
+            .unwrap_or(self.scene.elements.len());
+        self.scene
+            .elements
+            .iter()
+            .enumerate()
+            .skip(first)
+            .rev()
+            .filter_map(move |(index, element)| {
+                let screen = shown?;
+                let surface = self.surfaces.get(&element.surface)?;
+                if !self.shown_on(&element.surface, output) {
+                    return None;
+                }
+                let visible = !surface.callbacks.is_empty()
+                    && (surface.outputs.is_empty() || {
+                        let reach = if index < self.scene.wallpaper {
+                            screen.usable
+                        } else {
+                            screen.rect()
+                        };
+                        let area = element.bounds().intersect(reach);
+                        !area.is_empty() && !covered.covers(area)
+                    });
+                if index > first {
+                    self.cover_opaque(element, &mut covered);
+                }
+                visible.then_some(&element.surface)
+            })
     }
 
-    fn opaque_part(&self, element: &Element) -> Vec<Rect> {
+    fn cover_opaque(&self, element: &Element, covered: &mut Region) {
         let plain = element.motion.opacity >= 1.0
             && element.shown() == Area::of(element.rect)
             && element
@@ -47,24 +59,21 @@ impl State {
             .get(&element.surface)
             .filter(|_| plain && element.copy.is_none())
         else {
-            return Vec::new();
+            return;
         };
         let whole = surface.content.is_some_and(|content| {
             content.texture == element.texture
                 && self.renderer.textures.get(content.texture).format.opaque
         });
         if whole {
-            return vec![element.rect];
+            covered.add(element.rect);
+            return;
         }
-        surface
-            .opaque
-            .iter()
-            .flat_map(Region::rects)
-            .map(|rect| {
+        for rect in surface.opaque.iter().flat_map(Region::rects) {
+            covered.add(
                 rect.translate(element.rect.x0, element.rect.y0)
-                    .intersect(element.rect)
-            })
-            .filter(|rect| !rect.is_empty())
-            .collect()
+                    .intersect(element.rect),
+            );
+        }
     }
 }

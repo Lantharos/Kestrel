@@ -111,8 +111,8 @@ impl State {
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
         let time = time.as_millis() as u32;
         let seen: Vec<ObjectId> = self
-            .seen_on(output)
-            .into_iter()
+            .awaiting_frame(output)
+            .cloned()
             .chain(self.cursor_surface_on(output))
             .collect();
         for id in seen {
@@ -134,11 +134,7 @@ impl State {
                 .cursor_surface_on(output)
                 .and_then(|id| self.surfaces.get(&id))
                 .is_some_and(|surface| !surface.callbacks.is_empty())
-            || self.seen_on(output).iter().any(|surface| {
-                self.surfaces
-                    .get(surface)
-                    .is_some_and(|surface| !surface.callbacks.is_empty())
-            })
+            || self.awaiting_frame(output).next().is_some()
             || self.surfaces.iter().any(|(id, surface)| {
                 (surface.timing.barrier
                     || surface
