@@ -68,6 +68,10 @@ impl CursorPlane {
         Ok(())
     }
 
+    pub(crate) fn shown(&self) -> bool {
+        self.shown
+    }
+
     pub(crate) fn place(&mut self, position: Option<(i32, i32)>) -> bool {
         let position = position.map(|(x, y)| (x - self.hotspot.0, y - self.hotspot.1));
         let changed = position != self.position;

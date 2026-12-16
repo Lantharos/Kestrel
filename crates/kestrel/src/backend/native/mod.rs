@@ -13,6 +13,7 @@ use libseat::SeatEvent;
 
 use crate::Error;
 use crate::backend::Xkb;
+use crate::backend::keyboard::KeyAction;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
@@ -20,7 +21,7 @@ use crate::render::texture::DmabufParams;
 use crate::state::{CursorRequest, State};
 use cursor::Pointer;
 use drm::Drm;
-use input::{Action, Input};
+use input::Input;
 use master::MasterWait;
 use session::Session;
 
@@ -110,8 +111,10 @@ impl Native {
     }
 
     fn dispatch_input(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
-        if let Some(Action::SwitchSession(target)) = self.input.dispatch(events)? {
-            self.session.borrow_mut().switch_to(target);
+        match self.input.dispatch(events)? {
+            Some(KeyAction::SwitchSession(target)) => self.session.borrow_mut().switch_to(target),
+            Some(KeyAction::Terminate) => events.push(Event::Close),
+            None => {}
         }
         Ok(())
     }

@@ -10,6 +10,21 @@ const EVDEV_OFFSET: u32 = 8;
 const FIRST_VT_KEYSYM: u32 = xkb::keysyms::KEY_XF86Switch_VT_1;
 const LAST_VT_KEYSYM: u32 = xkb::keysyms::KEY_XF86Switch_VT_12;
 
+pub(crate) enum KeyAction {
+    SwitchSession(i32),
+    Terminate,
+}
+
+fn action_of(sym: u32) -> Option<KeyAction> {
+    match sym {
+        FIRST_VT_KEYSYM..=LAST_VT_KEYSYM => {
+            Some(KeyAction::SwitchSession((sym - FIRST_VT_KEYSYM + 1) as i32))
+        }
+        xkb::keysyms::KEY_Terminate_Server => Some(KeyAction::Terminate),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Xkb {
     pub(crate) layouts: Vec<String>,
@@ -125,12 +140,11 @@ impl Keyboard {
         key: u32,
         pressed: bool,
         events: &mut Vec<Event>,
-    ) -> Option<i32> {
+    ) -> Option<KeyAction> {
         let code = xkb::Keycode::new(key + EVDEV_OFFSET);
-        let switch_to = pressed
-            .then(|| self.state.key_get_one_sym(code).raw())
-            .filter(|sym| (FIRST_VT_KEYSYM..=LAST_VT_KEYSYM).contains(sym))
-            .map(|sym| (sym - FIRST_VT_KEYSYM + 1) as i32);
+        let action = pressed
+            .then(|| action_of(self.state.key_get_one_sym(code).raw()))
+            .flatten();
         self.state.update_key(
             code,
             if pressed {
@@ -139,9 +153,9 @@ impl Keyboard {
                 xkb::KeyDirection::Up
             },
         );
-        if switch_to.is_some() {
+        if action.is_some() {
             self.swallowed.push(key);
-            return switch_to;
+            return action;
         }
         if !pressed && let Some(index) = self.swallowed.iter().position(|&held| held == key) {
             self.swallowed.swap_remove(index);

@@ -15,7 +15,7 @@ use input::{DeviceCapability, Libinput, LibinputInterface};
 use crate::Error;
 use crate::backend::Event;
 use crate::backend::Xkb;
-use crate::backend::keyboard::Keyboard;
+use crate::backend::keyboard::{KeyAction, Keyboard};
 use crate::backend::native::session::Session;
 use crate::seat::Motion;
 use posture::Posture;
@@ -47,10 +47,6 @@ pub(crate) struct Input {
     posture: Posture,
 }
 
-pub(crate) enum Action {
-    SwitchSession(i32),
-}
-
 impl Input {
     pub(crate) fn new(session: Rc<RefCell<Session>>, xkb: &Xkb, group: u32) -> Result<Self, Error> {
         let mut libinput = Libinput::new_with_udev(Interface(session));
@@ -79,7 +75,7 @@ impl Input {
         }
     }
 
-    pub(crate) fn dispatch(&mut self, events: &mut Vec<Event>) -> Result<Option<Action>, Error> {
+    pub(crate) fn dispatch(&mut self, events: &mut Vec<Event>) -> Result<Option<KeyAction>, Error> {
         self.libinput.dispatch()?;
         let mut action = None;
         for event in &mut self.libinput {
@@ -105,13 +101,13 @@ impl Input {
                     }
                 }
                 input::Event::Keyboard(KeyboardEvent::Key(key)) => {
-                    if let Some(session) = self.keyboard.key(
+                    if let Some(taken) = self.keyboard.key(
                         key.time(),
                         key.key(),
                         key.key_state() == KeyState::Pressed,
                         events,
                     ) {
-                        action = Some(Action::SwitchSession(session));
+                        action = Some(taken);
                     }
                 }
                 input::Event::Pointer(pointer) => translate_pointer(pointer, events),

@@ -5,6 +5,7 @@ mod formats;
 mod head;
 mod overlay;
 mod probe;
+mod report;
 mod scanout;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -25,6 +26,7 @@ use crate::surface::Shown;
 use device::Card;
 use head::{Head, Presented};
 use probe::Probe;
+use report::PlaneLog;
 
 const DEFAULT_CURSOR_SIZE: u64 = 64;
 
@@ -35,6 +37,7 @@ pub(crate) struct Drm {
     disabled: Vec<connector::Handle>,
     pending: Vec<Event>,
     cursor_size: (u32, u32),
+    pub(crate) log: PlaneLog,
 }
 
 impl Drm {
@@ -55,6 +58,7 @@ impl Drm {
             disabled: Vec::new(),
             pending: Vec::new(),
             cursor_size,
+            log: PlaneLog::default(),
         })
     }
 
@@ -93,6 +97,7 @@ impl Drm {
                 kept.push(head);
             } else {
                 events.push(Event::OutputRemoved(head.key()));
+                self.log.note(&head.info.name, || "unplugged".to_owned());
                 head.destroy(&self.card);
             }
         }
@@ -185,6 +190,7 @@ impl Drm {
             return Ok(());
         };
         let head = self.heads.remove(index);
+        self.log.note(&head.info.name, || "turned off".to_owned());
         self.disabled.push(head.connector);
         head.destroy(&self.card);
         events.push(Event::OutputDisabled(key));
@@ -323,6 +329,7 @@ impl Drm {
                         continue;
                     };
                     let flipped = head.flipped(card)?;
+                    self.log.note(&head.info.name, || head.describe());
                     events.push(Event::Frame {
                         output: head.key(),
                         time: flip.duration,

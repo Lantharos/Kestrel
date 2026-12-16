@@ -57,6 +57,8 @@ impl Pointer {
     ) -> Result<(), Error> {
         if state.captures.paint_cursors() || drm.heads().iter().any(|head| head.cursor.is_none()) {
             show_on_plane(state, false);
+            drm.log
+                .note("pointer", || "drawn into the picture".to_owned());
             return self.paint(drm, state, moved);
         }
         if self.painter.stop(state)? {
@@ -64,6 +66,7 @@ impl Pointer {
         }
         let (x, y) = state.seat.position;
         let mut on_plane = false;
+        let mut seen_on = None;
         let heads: Vec<(u32, (u32, u32))> = drm
             .heads()
             .iter()
@@ -98,9 +101,15 @@ impl Pointer {
             let shown = wanted.is_some() && self.drawn.get(&key) == wanted.as_ref();
             on_plane |= shown && matches!(self.image, Some(Image::Surface(_)));
             let position = shown.then(|| plane_position(output, (x, y)));
+            if let Some(position) = position {
+                seen_on = Some((key, position));
+            }
             drm.set_cursor(key, picture.as_ref(), position)?;
         }
         show_on_plane(state, on_plane);
+        let image = self.image;
+        drm.log
+            .note_with("pointer", || describe(state, image, seen_on));
         Ok(())
     }
 
@@ -144,6 +153,25 @@ fn plane_position(output: &Output, (x, y): (f64, f64)) -> (i32, i32) {
         (f64::from(canvas.0), f64::from(canvas.1)),
     );
     (x.floor() as i32, y.floor() as i32)
+}
+
+fn describe(
+    state: &State,
+    image: Option<Image>,
+    seen_on: Option<(u32, (i32, i32))>,
+) -> (String, String) {
+    let Some((key, (x, y))) = seen_on else {
+        return ("not on any cursor plane".to_owned(), String::new());
+    };
+    let kind = match image {
+        Some(Image::Surface(_)) => "app cursor",
+        _ => "theme cursor",
+    };
+    let name = state.output(key).map_or("", |output| &output.info.name);
+    (
+        format!("{kind} on the cursor plane of {name}"),
+        format!(" at {x},{y}"),
+    )
 }
 
 fn show_on_plane(state: &mut State, on_plane: bool) {
