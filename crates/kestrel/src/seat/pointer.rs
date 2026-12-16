@@ -129,6 +129,16 @@ impl State {
         }
     }
 
+    pub(crate) fn scene_changed_under_pointer(&mut self, damage: &[Rect]) {
+        let (x, y) = self.seat.position;
+        if self.seat.buttons == 0
+            && !self.dragging()
+            && damage.iter().any(|rect| rect.contains(x, y))
+        {
+            self.refocus_pointer();
+        }
+    }
+
     fn send_pointer_position(&mut self) {
         if self.seat.buttons == 0 {
             self.refocus_pointer();
