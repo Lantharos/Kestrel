@@ -37,9 +37,9 @@ impl Correction {
 
     pub(crate) fn describe(&self) -> String {
         let profile = if self.calibrated() {
-            "the profile's calibration"
+            "calibrated by its colour profile"
         } else {
-            "no profile"
+            "no calibration curve"
         };
         format!(
             "white point {:.0} K, {profile}",
