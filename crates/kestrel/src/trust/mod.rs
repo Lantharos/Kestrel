@@ -5,7 +5,7 @@ mod sandbox;
 
 use std::os::fd::AsFd;
 
-use luft_identity::permissions::{BACKGROUND_CLIPBOARD, FULL_ACCESS};
+use luft_identity::permissions::{BACKGROUND_CLIPBOARD, FULL_ACCESS, WINDOW_CAPTURE};
 
 pub(crate) use context::{SecurityContexts, create_global};
 pub(crate) use permitted::Permitted;
@@ -50,6 +50,14 @@ impl Trust {
             sandbox,
             capture: false,
         }
+    }
+
+    pub(crate) fn may_record_windows(&self, permitted: &Permitted) -> bool {
+        !self.confined
+            || self
+                .sandbox
+                .app_id()
+                .is_some_and(|app| permitted.allows(&WINDOW_CAPTURE, app))
     }
 
     pub(crate) fn may_share_clipboard(&self, permitted: &Permitted) -> bool {

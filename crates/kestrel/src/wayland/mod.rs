@@ -42,12 +42,12 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     activation::create_globals(display);
     alerts::create_globals(display);
     capture::create_globals(display, permitted);
-    shell::create_globals(display);
+    shell::create_globals(display, permitted);
     seat::create_globals(display);
     glass::create_globals(display);
     idle::create_globals(display);
     lock::create_globals(display);
-    toplevels::create_globals(display);
+    toplevels::create_globals(display, permitted);
     shortcuts::create_globals(display);
     text::create_globals(display);
     displays::create_global(display);

@@ -7,31 +7,33 @@ use wayland_server::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Role;
+use crate::trust::Permitted;
+use crate::wayland::capture::records_windows;
 use crate::wayland::shell::raw;
 use crate::wayland::unconfined;
-use crate::windows::{LayerState, LayerSurface};
+use crate::windows::{LAYER_OVERLAY, LayerState, LayerSurface};
 
-impl GlobalDispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
+impl GlobalDispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, Permitted> for State {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
-        _: &(),
+        _: &Permitted,
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
     }
 
-    fn can_view(client: Client, _: &()) -> bool {
-        unconfined(&client)
+    fn can_view(client: Client, permitted: &Permitted) -> bool {
+        records_windows(&client, permitted)
     }
 }
 
 impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         shell: &zwlr_layer_shell_v1::ZwlrLayerShellV1,
         request: zwlr_layer_shell_v1::Request,
         _: &(),
@@ -59,8 +61,16 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             return;
         }
         let layer = raw(layer);
-        if layer > crate::windows::LAYER_OVERLAY {
+        let passive = !unconfined(client);
+        if layer > LAYER_OVERLAY || (passive && layer != LAYER_OVERLAY) {
             shell.post_error(zwlr_layer_shell_v1::Error::InvalidLayer, "unknown layer");
+            return;
+        }
+        if !records_windows(client, &state.permitted) {
+            shell.post_error(
+                zwlr_layer_shell_v1::Error::InvalidLayer,
+                "overlays aren't allowed",
+            );
             return;
         }
         wl_surface.role = Role::Layer;
@@ -87,6 +97,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             configured_size: None,
             committed: false,
             mapped: false,
+            passive,
         });
     }
 }
@@ -102,7 +113,18 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         use zwlr_layer_surface_v1::Request;
+        let passive = state
+            .windows
+            .layer_mut(surface)
+            .is_some_and(|layer| layer.passive);
         if let Request::GetPopup { popup } = request {
+            if passive {
+                resource.post_error(
+                    zwlr_layer_shell_v1::Error::Role,
+                    "overlays can't have popups",
+                );
+                return;
+            }
             let Some(child) = popup.data::<ObjectId>() else {
                 return;
             };
@@ -123,7 +145,7 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
                     WEnum::Unknown(bits) => bits,
                 }
             }
-            Request::SetExclusiveZone { zone } => pending.exclusive_zone = zone,
+            Request::SetExclusiveZone { zone } if !passive => pending.exclusive_zone = zone,
             Request::SetExclusiveEdge { edge } => {
                 pending.exclusive_edge = match edge {
                     WEnum::Value(edge) => edge.bits(),
@@ -138,10 +160,10 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
             } => pending.margin = [top, right, bottom, left],
             Request::SetKeyboardInteractivity {
                 keyboard_interactivity,
-            } => pending.keyboard = raw(keyboard_interactivity),
+            } if !passive => pending.keyboard = raw(keyboard_interactivity),
             Request::SetLayer { layer } => {
                 let layer = raw(layer);
-                if layer > crate::windows::LAYER_OVERLAY {
+                if layer > LAYER_OVERLAY || (passive && layer != LAYER_OVERLAY) {
                     resource.post_error(zwlr_layer_shell_v1::Error::InvalidLayer, "unknown layer");
                     return;
                 }

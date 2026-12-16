@@ -1,8 +1,10 @@
 mod buffers;
 mod frames;
 mod pointer;
+mod recordings;
 mod sample;
 
+use kestrel_protocols::window_recordings::server::kestrel_window_recordings_v1::KestrelWindowRecordingsV1;
 use wayland_protocols::ext::image_copy_capture::v1::server::{
     ext_image_copy_capture_frame_v1::{ExtImageCopyCaptureFrameV1, FailureReason},
     ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1,
@@ -12,6 +14,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_shm::Format;
 
 pub(crate) use pointer::Pointer;
+pub(crate) use recordings::Recording;
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -55,6 +58,7 @@ pub(crate) struct Session {
     pub(crate) stopped: bool,
     pub(crate) paints_cursor: bool,
     pub(crate) cursor_inside: bool,
+    pub(crate) recording: Option<Recording>,
 }
 
 pub(crate) struct Frame {
@@ -76,6 +80,7 @@ pub(crate) enum Phase {
 pub(crate) struct Captures {
     pub(crate) sessions: Vec<Session>,
     pub(crate) pointers: Vec<Pointer>,
+    pub(crate) watchers: Vec<KestrelWindowRecordingsV1>,
 }
 
 impl Captures {
@@ -102,6 +107,19 @@ impl Captures {
 }
 
 impl Session {
+    fn stop(&mut self) -> bool {
+        if self.stopped {
+            return false;
+        }
+        self.stopped = true;
+        Recording::end(self);
+        self.resource.stopped();
+        if let Some(frame) = self.frame.take() {
+            frame.resource.failed(FailureReason::Stopped);
+        }
+        self.paints_cursor
+    }
+
     fn format(&self) -> Format {
         match (&self.source, self.kind) {
             (Source::Output(_) | Source::Area(..), Kind::Picture) => Format::Xrgb8888,
@@ -117,6 +135,7 @@ impl State {
         source: Source,
         kind: Kind,
         paints_cursor: bool,
+        recorder: Option<String>,
     ) {
         let mut session = Session {
             resource,
@@ -131,6 +150,7 @@ impl State {
             stopped: false,
             paints_cursor,
             cursor_inside: false,
+            recording: recorder.map(Recording::new),
         };
         let Some(size) = self.capture_size(&session) else {
             session.resource.stopped();
@@ -138,6 +158,7 @@ impl State {
         };
         session.size = size;
         self.announce_constraints(&session);
+        self.announce_recording(&mut session);
         self.captures.sessions.push(session);
         self.cursor_moved |= paints_cursor;
     }
@@ -151,7 +172,8 @@ impl State {
         else {
             return;
         };
-        let session = self.captures.sessions.remove(index);
+        let mut session = self.captures.sessions.remove(index);
+        Recording::end(&mut session);
         self.cursor_moved |= session.paints_cursor;
         let imported = session.imports.iter().map(|&(_, id)| id);
         for id in session
@@ -166,14 +188,8 @@ impl State {
 
     pub(crate) fn stop_captures(&mut self, source: &Source) {
         for session in &mut self.captures.sessions {
-            if !session.source.within(source) || session.stopped {
-                continue;
-            }
-            session.stopped = true;
-            self.cursor_moved |= session.paints_cursor;
-            session.resource.stopped();
-            if let Some(frame) = session.frame.take() {
-                frame.resource.failed(FailureReason::Stopped);
+            if session.source.within(source) {
+                self.cursor_moved |= session.stop();
             }
         }
         self.stop_pointers(source);

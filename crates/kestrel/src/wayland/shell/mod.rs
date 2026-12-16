@@ -16,11 +16,12 @@ use wayland_server::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Role;
+use crate::trust::Permitted;
 use crate::windows::Positioner;
 
-pub(crate) fn create_globals(display: &DisplayHandle) {
+pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
-    display.create_global::<State, ZwlrLayerShellV1, ()>(5, ());
+    display.create_global::<State, ZwlrLayerShellV1, _>(5, permitted.clone());
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
 }
 

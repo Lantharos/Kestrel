@@ -185,6 +185,7 @@ pub(crate) struct LayerSurface {
     pub(crate) configured_size: Option<(i32, i32)>,
     pub(crate) committed: bool,
     pub(crate) mapped: bool,
+    pub(crate) passive: bool,
 }
 
 #[derive(Default)]

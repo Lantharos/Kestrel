@@ -14,7 +14,8 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::capture::Source;
 use crate::rect::Rect;
 use crate::state::State;
-use crate::wayland::capture::may_capture;
+use crate::trust::Permitted;
+use crate::wayland::capture::{may_capture, records_windows};
 
 impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for State {
     fn bind(
@@ -102,20 +103,20 @@ impl Dispatch<KestrelAreaCaptureSourceManagerV1, ()> for State {
     }
 }
 
-impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for State {
+impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, Permitted> for State {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<ExtForeignToplevelImageCaptureSourceManagerV1>,
-        _: &(),
+        _: &Permitted,
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
     }
 
-    fn can_view(client: Client, _: &()) -> bool {
-        may_capture(&client)
+    fn can_view(client: Client, permitted: &Permitted) -> bool {
+        records_windows(&client, permitted)
     }
 }
 

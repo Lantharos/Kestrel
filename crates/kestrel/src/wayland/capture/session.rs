@@ -11,29 +11,30 @@ use wayland_server::{
 
 use crate::capture::{Frame, Kind, Phase, Source};
 use crate::state::State;
-use crate::wayland::capture::may_capture;
+use crate::trust::Permitted;
+use crate::wayland::capture::{may_capture, recorder, records_windows};
 
-impl GlobalDispatch<ExtImageCopyCaptureManagerV1, ()> for State {
+impl GlobalDispatch<ExtImageCopyCaptureManagerV1, Permitted> for State {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<ExtImageCopyCaptureManagerV1>,
-        _: &(),
+        _: &Permitted,
         data_init: &mut DataInit<'_, Self>,
     ) {
         data_init.init(resource, ());
     }
 
-    fn can_view(client: Client, _: &()) -> bool {
-        may_capture(&client)
+    fn can_view(client: Client, permitted: &Permitted) -> bool {
+        records_windows(&client, permitted)
     }
 }
 
 impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtImageCopyCaptureManagerV1,
         request: ext_image_copy_capture_manager_v1::Request,
         _: &(),
@@ -49,10 +50,22 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
                 let session = data_init.init(session, ());
                 let paints_cursor = matches!(options, WEnum::Value(options) if options.contains(Options::PaintCursors));
                 match source.data::<Option<Source>>().cloned().flatten() {
-                    Some(source) => {
-                        state.start_capture(session, source, Kind::Picture, paints_cursor)
+                    Some(source) if may_capture(client) => {
+                        state.start_capture(session, source, Kind::Picture, paints_cursor, None);
                     }
-                    None => session.stopped(),
+                    Some(source @ Source::Window(_))
+                        if records_windows(client, &state.permitted) =>
+                    {
+                        let recorder = recorder(client);
+                        state.start_capture(
+                            session,
+                            source,
+                            Kind::Picture,
+                            paints_cursor,
+                            recorder,
+                        );
+                    }
+                    _ => session.stopped(),
                 }
             }
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession {
@@ -61,7 +74,9 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
                 ..
             } => {
                 let session = data_init.init(session, ());
-                if let Some(source) = source.data::<Option<Source>>().cloned().flatten() {
+                if let Some(source) = source.data::<Option<Source>>().cloned().flatten()
+                    && may_capture(client)
+                {
                     state.start_pointer(session, source);
                 }
             }

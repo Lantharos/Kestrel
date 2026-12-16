@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_window_recordings_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="hear which windows apps record">
+    Lets a shell show that apps record windows through
+    ext_image_copy_capture_manager_v1 and stop them. Recordings by the
+    compositor's own capture program, which serves the screen cast portal,
+    aren't reported.
+  </description>
+
+  <interface name="kestrel_window_recordings_v1" version="1">
+    <request name="destroy" type="destructor">
+      <description summary="stop hearing about recordings">
+        Recordings already announced stay valid.
+      </description>
+    </request>
+
+    <event name="recording">
+      <description summary="an app started recording a window">
+        Sent for each recording running when the object is bound, and for
+        each one that starts later. The app ID is the one the recording
+        client's sandbox gives, empty for a program outside a sandbox.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_window_recording_v1"/>
+      <arg name="app_id" type="string"/>
+    </event>
+  </interface>
+
+  <interface name="kestrel_window_recording_v1" version="1">
+    <description summary="one window an app records"/>
+
+    <request name="destroy" type="destructor">
+      <description summary="forget the recording">
+        The recording goes on.
+      </description>
+    </request>
+
+    <request name="stop">
+      <description summary="stop the recording">
+        The recording client hears stopped on its capture session, and
+        ended follows.
+      </description>
+    </request>
+
+    <event name="ended">
+      <description summary="the recording stopped">
+        Sent once, when the window closes, the client stops recording or the
+        recording is stopped. Nothing else is sent to the object.
+      </description>
+    </event>
+  </interface>
+</protocol>

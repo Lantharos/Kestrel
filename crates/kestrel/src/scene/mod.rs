@@ -158,8 +158,19 @@ impl State {
         for unmanaged in &self.windows.unmanaged {
             self.push_tree(&unmanaged.surface, unmanaged.position, elements, true);
         }
-        for root in layers(LAYER_OVERLAY) {
-            self.push_root(&root, elements);
+        for layer in self
+            .windows
+            .layers
+            .iter()
+            .filter(|layer| layer.mapped && layer.current.layer == LAYER_OVERLAY)
+        {
+            let start = elements.len();
+            self.push_root(&layer.surface, elements);
+            if layer.passive {
+                for element in &mut elements[start..] {
+                    element.input = false;
+                }
+            }
         }
         elements.extend(self.screen_flash());
         for popup in &self.text.popups {

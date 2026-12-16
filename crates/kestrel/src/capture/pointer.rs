@@ -95,7 +95,7 @@ impl State {
             return;
         }
         let source = pointer.source.clone();
-        self.start_capture(session, source, Kind::Pointer, false);
+        self.start_capture(session, source, Kind::Pointer, false, None);
     }
 
     pub(super) fn stop_pointers(&mut self, source: &Source) {

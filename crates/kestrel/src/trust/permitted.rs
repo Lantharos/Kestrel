@@ -4,7 +4,9 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 
 use futures_lite::StreamExt;
-use luft_identity::permissions::{self, BACKGROUND_CLIPBOARD, FULL_ACCESS, Permission, YES};
+use luft_identity::permissions::{
+    self, BACKGROUND_CLIPBOARD, FULL_ACCESS, Permission, WINDOW_CAPTURE, YES,
+};
 use zbus::Connection;
 
 const PASSWORD_MANAGERS: [&str; 3] = [
@@ -12,7 +14,7 @@ const PASSWORD_MANAGERS: [&str; 3] = [
     "org.keepassxc.KeePassXC",
     "com.bitwarden.desktop",
 ];
-const FOLLOWED: [&Permission; 2] = [&FULL_ACCESS, &BACKGROUND_CLIPBOARD];
+const FOLLOWED: [&Permission; 3] = [&FULL_ACCESS, &BACKGROUND_CLIPBOARD, &WINDOW_CAPTURE];
 
 #[derive(Clone, Default)]
 pub(crate) struct Permitted(Arc<RwLock<HashMap<&'static str, HashSet<String>>>>);
