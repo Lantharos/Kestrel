@@ -44,6 +44,7 @@ impl State {
         if let Some(id) = &window {
             self.set_urgent(id, false);
         }
+        self.windows.focused_layer = None;
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());
         if previous != window {
             let left = previous
@@ -106,6 +107,7 @@ impl State {
             self.window_state_changed(id);
         }
         self.focus(Some(id.clone()));
+        self.check_alive(id);
     }
 
     pub(crate) fn minimize_window(&mut self, id: &ObjectId) {
@@ -170,13 +172,21 @@ impl State {
                 })
                 .map(|layer| layer.surface.clone())
         };
+        let chosen_layer = || {
+            windows.focused_layer.clone().filter(|id| {
+                windows
+                    .layers
+                    .iter()
+                    .any(|layer| layer.surface == *id && layer.mapped)
+            })
+        };
         let window = || {
             windows
                 .focused
                 .clone()
                 .filter(|id| windows.window(id).is_some_and(|window| window.visible()))
         };
-        let target = popup.or_else(layer).or_else(window);
+        let target = popup.or_else(layer).or_else(chosen_layer).or_else(window);
         if target.is_none()
             && let Some(top) = self
                 .windows
@@ -189,6 +199,7 @@ impl State {
             self.focus(Some(top));
             return;
         }
+        let target = target.map(|target| self.sheet_focus(&target));
         self.set_keyboard_focus(target);
     }
 }

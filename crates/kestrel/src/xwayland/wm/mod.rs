@@ -10,6 +10,7 @@ use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::{self, Redirect};
 use x11rb::protocol::xfixes::{self, SelectionEventMask};
+use x11rb::protocol::xkb;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureNotifyEvent,
     ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, InputFocus, PropMode, StackMode,
@@ -110,6 +111,7 @@ impl Wm {
                 atoms._NET_ACTIVE_WINDOW,
                 atoms._NET_CLIENT_LIST,
                 atoms._NET_WM_NAME,
+                atoms._NET_WM_PING,
                 atoms._NET_WM_STATE,
                 atoms._NET_WM_STATE_MAXIMIZED_VERT,
                 atoms._NET_WM_STATE_MAXIMIZED_HORZ,
@@ -136,6 +138,16 @@ impl Wm {
             ),
         )?;
         xfixes::query_version(&connection, 5, 0)?.reply()?;
+        xkb::use_extension(&connection, 1, 0)?.reply()?;
+        xkb::select_events(
+            &connection,
+            xkb::ID::USE_CORE_KBD.into(),
+            xkb::EventType::from(0u16),
+            xkb::EventType::BELL_NOTIFY,
+            xkb::MapPart::from(0u16),
+            xkb::MapPart::from(0u16),
+            &xkb::SelectEventsAux::new(),
+        )?;
         for selection in [atoms.CLIPBOARD, AtomEnum::PRIMARY.into()] {
             xfixes::select_selection_input(
                 &connection,
@@ -289,6 +301,32 @@ impl Wm {
             }
             None => {}
         }
+        let _ = self.connection.flush();
+    }
+
+    pub(crate) fn ping(&self, id: u32, serial: u32) -> bool {
+        if !self
+            .windows
+            .get(&id)
+            .is_some_and(|window| window.properties.ping)
+        {
+            return false;
+        }
+        let event = ClientMessageEvent::new(
+            32,
+            id,
+            self.atoms.WM_PROTOCOLS,
+            [self.atoms._NET_WM_PING, serial, id, 0, 0],
+        );
+        let _ = self
+            .connection
+            .send_event(false, id, EventMask::NO_EVENT, event);
+        let _ = self.connection.flush();
+        true
+    }
+
+    pub(crate) fn kill(&self, id: u32) {
+        let _ = self.connection.kill_client(id);
         let _ = self.connection.flush();
     }
 

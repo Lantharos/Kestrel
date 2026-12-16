@@ -35,6 +35,7 @@ pub(crate) enum Role {
     Popup,
     Layer,
     Decoration,
+    Sheet,
     Lock,
     Cursor,
     DragIcon,

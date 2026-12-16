@@ -444,3 +444,71 @@ pub mod display_power {
         wayland_scanner::generate_server_code!("../../protocols/kestrel-display-power-v1.xml");
     }
 }
+
+pub mod alert {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+        use wayland_protocols::xdg::shell::client::*;
+
+        pub mod __interfaces {
+            use wayland_protocols::xdg::shell::client::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-alert-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-alert-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        use wayland_protocols::xdg::shell::server::*;
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+
+        pub mod __interfaces {
+            use wayland_protocols::xdg::shell::server::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-alert-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-alert-v1.xml");
+    }
+}
+
+pub mod alert_shell {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+        use wayland_client::protocol::*;
+        use wayland_protocols::ext::foreign_toplevel_list::v1::client::*;
+
+        pub mod __interfaces {
+            use wayland_client::protocol::__interfaces::*;
+            use wayland_protocols::ext::foreign_toplevel_list::v1::client::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-alert-shell-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-alert-shell-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        use wayland_protocols::ext::foreign_toplevel_list::v1::server::*;
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+        use wayland_server::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_protocols::ext::foreign_toplevel_list::v1::server::__interfaces::*;
+            use wayland_server::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-alert-shell-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-alert-shell-v1.xml");
+    }
+}

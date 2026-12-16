@@ -277,6 +277,11 @@ impl State {
         if let Some(origin) = self.windows.surface_origin(&window.surface) {
             self.push_tree(&window.surface, origin, elements, input);
         }
+        if let Some(sheet) = &window.sheet
+            && let Some(origin) = self.windows.surface_origin(&sheet.surface)
+        {
+            self.push_tree(&sheet.surface, origin, elements, input);
+        }
         for element in &mut elements[start..] {
             element.window = Some(window.surface.clone());
             element.look = Some(look);

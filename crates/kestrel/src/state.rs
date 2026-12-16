@@ -28,10 +28,11 @@ use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DmabufFeedback;
+use crate::wayland::alerts::Alerts;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
 use crate::wayland::{DisplayManager, DisplayPower};
-use crate::windows::Windows;
+use crate::windows::{Pings, Windows};
 use crate::xwayland::Xwayland;
 
 pub(crate) enum CursorRequest {
@@ -63,6 +64,8 @@ pub(crate) struct State {
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
+    pub(crate) pings: Pings,
+    pub(crate) alerts: Alerts,
     pub(crate) lock: Lock,
     pub(crate) seat: Seat,
     pub(crate) text: Text,
@@ -142,6 +145,8 @@ impl State {
             syncobj_surfaces: HashMap::new(),
             damaged: true,
             windows: Windows::default(),
+            pings: Pings::new()?,
+            alerts: Alerts::default(),
             lock: Lock::default(),
             seat: Seat::default(),
             text: Text::default(),

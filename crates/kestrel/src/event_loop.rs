@@ -9,8 +9,8 @@ use crate::backend::{Backend, Choice, Event};
 use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PALETTE, POWER_PROFILE,
-    PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
+    POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::Injected;
@@ -73,6 +73,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
     state
         .poller
         .watch(state.activation.launches.fd(), LAUNCHES)?;
+    state.poller.watch(state.pings.fd(), PINGS)?;
     state.xwayland = Xwayland::open(&state.poller);
     if matches!(backend, Backend::Native(_)) {
         let colord = Colord::start()?;
@@ -174,6 +175,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
+                PINGS => state.pings_due(),
                 IBUS => state.input_sources.ibus_changed(),
                 ORIENTATION => state.orientation_sensed(),
                 PROFILES => state.color.profiles_changed(),

@@ -53,6 +53,7 @@ impl State {
             (false, false) => {}
         }
         self.configure_bar(id);
+        self.configure_sheet(id);
     }
 
     fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
@@ -134,6 +135,8 @@ impl State {
         {
             self.leave_ghost(id, depth);
         }
+        self.close_sheet(id);
+        self.cancel_alerts_on(id);
         self.unlist_window(id);
         self.recovery.windows_changed();
         let children: Vec<ObjectId> = self
@@ -174,6 +177,7 @@ impl State {
     }
 
     pub(crate) fn close_window(&mut self, id: &ObjectId) {
+        self.check_alive(id);
         match self.windows.window(id).map(|window| &window.shell) {
             Some(Shell::Xdg { toplevel, .. }) => toplevel.close(),
             Some(Shell::X11(window)) => {
@@ -232,6 +236,7 @@ impl State {
         }
         window.configured = true;
         self.configure_bar(id);
+        self.configure_sheet(id);
     }
 
     pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {

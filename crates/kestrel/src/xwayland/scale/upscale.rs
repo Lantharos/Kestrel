@@ -109,6 +109,7 @@ impl State {
         self.rescale_x11_windows();
         for (surface, _) in changed {
             self.configure_bar(&surface);
+            self.configure_sheet(&surface);
             self.window_state_changed(&surface);
         }
     }

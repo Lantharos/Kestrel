@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_alert_shell_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="kestrel_alert_shell_v1" version="1">
+    <description summary="show the alerts apps ask for">
+      A shell binds this to draw the alerts apps ask for through
+      kestrel_alert_v1 and to hear the bell apps ring. The
+      client that bound it last gets the alerts; every client that bound it
+      hears the bell. While no client has bound it, alerts are cancelled as
+      soon as they are shown.
+
+      Each window has one sheet alert up at a time and each app one alert
+      of its own; the compositor holds the rest back until the one before
+      is answered or taken away.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop showing alerts">
+        Alerts already sent stay open until they are answered or destroyed.
+      </description>
+    </request>
+
+    <event name="alert">
+      <description summary="an app shows an alert">
+        Its description follows on the new object, ending with done.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_shell_alert_v1"/>
+    </event>
+
+    <event name="bell">
+      <description summary="an app rang the bell">
+        The window is the identifier of the window that rang it, empty when
+        the app didn't say or the window isn't listed.
+      </description>
+      <arg name="window" type="string"/>
+    </event>
+  </interface>
+
+  <interface name="kestrel_shell_alert_v1" version="1">
+    <description summary="one alert an app asked for">
+      The description events come once each, in the order listed, and done
+      ends them. Answer with choose or cancel, then destroy the object.
+      Destroying it unanswered cancels the alert.
+    </description>
+
+    <enum name="role">
+      <entry name="normal" value="0" summary="an ordinary button"/>
+      <entry name="default" value="1" summary="the main answer, chosen with Enter"/>
+      <entry name="cancel" value="2" summary="the answer that changes nothing, chosen with Escape"/>
+      <entry name="destructive" value="3" summary="an answer that loses data"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="forget the alert"/>
+    </request>
+
+    <request name="choose">
+      <description summary="answer with a button">
+        Index counts the buttons from 0 in the order they were sent. Field
+        is the text field's text, empty without a field. Answers after the
+        first, after dismissed and for buttons the alert hasn't got are
+        ignored.
+      </description>
+      <arg name="index" type="uint"/>
+      <arg name="field" type="string"/>
+    </request>
+
+    <request name="cancel">
+      <description summary="take the alert away unanswered"/>
+    </request>
+
+    <event name="text">
+      <description summary="what the alert says">
+        Either may be empty.
+      </description>
+      <arg name="title" type="string"/>
+      <arg name="message" type="string"/>
+    </event>
+
+    <event name="button">
+      <description summary="one button">
+        Sent for each button, from one to six, in the order the app added
+        them. At most one has the default role and at most one the cancel
+        role.
+      </description>
+      <arg name="label" type="string"/>
+      <arg name="role" type="uint" enum="role"/>
+    </event>
+
+    <event name="field">
+      <description summary="a line of text to ask for">
+        Sent when the alert has a text field, which starts holding text,
+        all of it selected, and shows placeholder while empty.
+      </description>
+      <arg name="text" type="string"/>
+      <arg name="placeholder" type="string"/>
+    </event>
+
+    <event name="details">
+      <description summary="text people can look into">
+        Sent when the alert has details, shown behind a closed Details
+        toggle in monospace type.
+      </description>
+      <arg name="text" type="string"/>
+    </event>
+
+    <event name="sheet">
+      <description summary="the window the alert belongs to">
+        Sent when the alert is a sheet on a window, named by its
+        ext_foreign_toplevel_handle_v1 identifier. Titlebar height is how
+        far the titlebar the app draws itself reaches down from the top of
+        the window's geometry, or -1 when the app didn't say. Without this
+        event the alert stands on its own.
+      </description>
+      <arg name="window" type="string"/>
+      <arg name="titlebar_height" type="int"/>
+    </event>
+
+    <event name="app">
+      <description summary="the app that asks">
+        Sent when the compositor knows the app, by the app id the window
+        list uses for it.
+      </description>
+      <arg name="app_id" type="string"/>
+    </event>
+
+    <event name="done">
+      <description summary="the description is complete"/>
+    </event>
+
+    <event name="dismissed">
+      <description summary="the alert is gone unanswered">
+        The app took the alert away or its window closed. Answers are
+        ignored from now on.
+      </description>
+    </event>
+  </interface>
+
+  <interface name="kestrel_alert_sheet_manager_v1" version="1">
+    <description summary="put shell surfaces over windows">
+      A shell puts sheets over windows through this manager, such as a
+      sheet alert or a dialog for a window that stopped responding.
+    </description>
+
+    <enum name="error">
+      <entry name="role" value="0" summary="the surface already has a role"/>
+      <entry name="sheet_exists" value="1" summary="the window already has a sheet"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroying the manager leaves sheets it created intact.
+      </description>
+    </request>
+
+    <request name="get_sheet">
+      <description summary="put a surface over a window">
+        Gives the surface the sheet role on the window the handle lists.
+        The compositor shows it
+        over the window, starting top logical pixels below the top of the
+        window's geometry and covering the rest of it, and moves, stacks,
+        rounds and animates it with the window. While the sheet is up, the
+        window takes no input under it, and the keyboard goes to the sheet
+        whenever the window has it.
+
+        A window has at most one sheet; a second is a sheet_exists error.
+        If the window is closed or not mapped, closed is sent right away.
+      </description>
+      <arg name="id" type="new_id" interface="kestrel_alert_sheet_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
+      <arg name="top" type="uint"/>
+    </request>
+
+  </interface>
+
+  <interface name="kestrel_alert_sheet_v1" version="1">
+    <description summary="a surface over a window">
+      Requests after closed are ignored.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="take the sheet off the window">
+        The surface loses its role and the window takes input again.
+      </description>
+    </request>
+
+    <request name="ack_configure">
+      <description summary="say which configure the next commit answers"/>
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <event name="configure">
+      <description summary="the size of the sheet">
+        Sent when the sheet is created and whenever the window's size
+        changes. The surface should be drawn at this size in surface
+        coordinates and committed after ack_configure.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
+    <event name="closed">
+      <description summary="the window is gone">
+        The window closed, so the sheet is no longer shown. Destroy the
+        object.
+      </description>
+    </event>
+  </interface>
+</protocol>

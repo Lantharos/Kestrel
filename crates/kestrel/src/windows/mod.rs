@@ -1,3 +1,4 @@
+mod alive;
 mod decoration;
 mod focus;
 mod grab;
@@ -5,6 +6,7 @@ mod identity;
 mod layer;
 mod lift;
 mod popup;
+mod sheet;
 mod toplevel;
 
 use wayland_protocols::xdg::shell::server::{
@@ -13,13 +15,16 @@ use wayland_protocols::xdg::shell::server::{
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 use wayland_server::backend::ObjectId;
 
+pub(crate) use alive::{Alive, Pings};
 pub(crate) use decoration::Bar;
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Snapped};
 pub(crate) use identity::{Class, DesktopEntries, identify};
 pub(crate) use layer::{
-    KEYBOARD_EXCLUSIVE, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, LayerState,
+    KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY,
+    LAYER_TOP, LayerState,
 };
 pub(crate) use popup::Positioner;
+pub(crate) use sheet::Sheet;
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -65,6 +70,8 @@ pub(crate) struct Window {
     pub(crate) class: Option<Class>,
     pub(crate) game: bool,
     pub(crate) placement: Option<Placement>,
+    pub(crate) alive: Alive,
+    pub(crate) sheet: Option<Sheet>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -109,6 +116,8 @@ impl Window {
             class: None,
             game: false,
             placement: None,
+            alive: Alive::default(),
+            sheet: None,
         }
     }
 
@@ -185,6 +194,7 @@ pub(crate) struct Windows {
     pub(crate) layers: Vec<LayerSurface>,
     pub(crate) unmanaged: Vec<Unmanaged>,
     pub(crate) focused: Option<ObjectId>,
+    pub(crate) focused_layer: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
     pub(crate) entries: DesktopEntries,
     pub(crate) lift: Option<(ObjectId, i32)>,
@@ -225,6 +235,11 @@ impl Windows {
             return window
                 .mapped
                 .then_some((window.position.0, window.position.1 - window.bar_height()));
+        }
+        if let Some((window, sheet)) = self.window_of_sheet(surface) {
+            return window
+                .mapped
+                .then_some((window.position.0, window.position.1 + sheet.top));
         }
         if let Some(popup) = self.popup(surface) {
             let parent = self.geometry_origin(popup.parent.as_ref()?)?;
@@ -273,7 +288,10 @@ impl Windows {
         while let Some(parent) = self.popup(&current).and_then(|popup| popup.parent.clone()) {
             current = parent;
         }
-        match self.window_of_bar(&current) {
+        match self
+            .window_of_bar(&current)
+            .or_else(|| self.window_of_sheet(&current).map(|(window, _)| window))
+        {
             Some(window) => window.surface.clone(),
             None => current,
         }
@@ -297,6 +315,10 @@ impl State {
             Role::Layer => self.layer_committed(id, detached),
             Role::Lock => self.lock_surface_committed(id),
             Role::Xwayland => self.xwayland_committed(id),
+            Role::Sheet => {
+                self.damaged = true;
+                self.refocus();
+            }
             Role::Decoration | Role::Unmanaged | Role::InputPopup => self.damaged = true,
             Role::Cursor => self.cursor_committed(id),
             Role::DragIcon | Role::Subsurface | Role::None => {}
@@ -305,6 +327,7 @@ impl State {
 
     pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
         self.forget_bar(id);
+        self.forget_sheet(id);
         self.let_go_of_lift(id);
         if self.windows.window(id).is_some() {
             self.stop_captures(&crate::capture::Source::Window(id.clone()));

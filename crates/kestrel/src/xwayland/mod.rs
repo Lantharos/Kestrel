@@ -85,6 +85,16 @@ impl Xwayland {
             wm.close(window);
         }
     }
+
+    pub(crate) fn ping(&self, window: u32, serial: u32) -> bool {
+        self.wm.as_ref().is_some_and(|wm| wm.ping(window, serial))
+    }
+
+    pub(crate) fn kill(&self, window: u32) {
+        if let Some(wm) = &self.wm {
+            wm.kill(window);
+        }
+    }
 }
 
 fn listen(poller: &Poller, sockets: &Sockets) -> Result<(), Error> {

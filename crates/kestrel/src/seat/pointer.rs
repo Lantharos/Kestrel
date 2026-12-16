@@ -6,9 +6,7 @@ use crate::output::travel;
 use crate::rect::Rect;
 use crate::seat::{Cursor, DEFAULT_SHAPE, Motion};
 use crate::state::State;
-use crate::windows::KEYBOARD_EXCLUSIVE;
-
-const KEYBOARD_ON_DEMAND: u32 = 2;
+use crate::windows::{KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND};
 
 pub(crate) enum AxisEvent {
     Value { time: u32, axis: u32, value: f64 },
@@ -114,6 +112,10 @@ impl State {
             return;
         }
         self.send_pointer_position();
+        if let Some(focus) = self.seat.pointer_focus.clone() {
+            let window = self.windows.root_of(&self.root_surface(&focus));
+            self.check_alive(&window);
+        }
     }
 
     pub(crate) fn surfaces_moved_under_pointer(&mut self) {
@@ -299,14 +301,19 @@ impl State {
             if self.windows.focused.as_ref() != Some(&root)
                 || self.windows.stack.last().map(|window| &window.surface) != Some(&root)
             {
-                self.focus(Some(root));
+                self.focus(Some(root.clone()));
             }
+            if self.windows.focused_layer.take().is_some() {
+                self.refocus();
+            }
+            self.check_alive(&root);
         } else if let Some(layer) = self.windows.layer_mut(&root)
             && matches!(
                 layer.current.keyboard,
                 KEYBOARD_ON_DEMAND | KEYBOARD_EXCLUSIVE
             )
         {
+            self.windows.focused_layer = Some(root.clone());
             self.set_keyboard_focus(Some(root));
         }
         dismissed

@@ -15,6 +15,7 @@ const LEFT: u32 = 4;
 const RIGHT: u32 = 8;
 
 pub(crate) const KEYBOARD_EXCLUSIVE: u32 = 1;
+pub(crate) const KEYBOARD_ON_DEMAND: u32 = 2;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct LayerState {
@@ -193,12 +194,19 @@ impl State {
             && layer.mapped
             && layer.current.layer == LAYER_OVERLAY
             && layer.current.keyboard == KEYBOARD_EXCLUSIVE;
+        let takes_focus = !was_mapped
+            && layer.mapped
+            && layer.current.layer >= LAYER_TOP
+            && layer.current.keyboard == KEYBOARD_ON_DEMAND;
         if !has_content && (was_mapped || detached) {
             layer.committed = false;
             layer.configured_size = None;
         }
         if takes_keyboard {
             self.dismiss_grabbed_popups();
+        }
+        if takes_focus {
+            self.windows.focused_layer = Some(id.clone());
         }
         if changed || mapped_changed {
             self.arrange();

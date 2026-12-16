@@ -33,7 +33,7 @@ use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
-    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(6, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(7, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(2, ());
@@ -122,6 +122,7 @@ impl State {
         if let Some(title) = title {
             window.listing.title = title;
         }
+        let was_game = window.game;
         if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
             let sandbox = match &window.shell {
                 Shell::Xdg { toplevel, .. } => toplevel
@@ -137,6 +138,7 @@ impl State {
             window.game = identity.game;
             window.class = Some(class);
         }
+        let game_changed = window.game != was_game;
         for handle in &window.listing.handles {
             window.listing.describe(handle);
         }
@@ -144,6 +146,9 @@ impl State {
         if window.mapped {
             let app_id = window.listing.app_id.clone();
             self.launch_shown(&app_id);
+        }
+        if game_changed {
+            self.window_state_changed(surface);
         }
     }
 }

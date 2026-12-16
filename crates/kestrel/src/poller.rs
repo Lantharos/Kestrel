@@ -20,7 +20,8 @@ pub(crate) const POWER_PROFILE: u64 = 12;
 pub(crate) const PALETTE: u64 = 13;
 pub(crate) const BACKEND: std::ops::Range<u64> = 14..22;
 pub(crate) const XWAYLAND: std::ops::Range<u64> = 22..30;
-const FIRST_DYNAMIC: u64 = XWAYLAND.end;
+pub(crate) const PINGS: u64 = XWAYLAND.end;
+const FIRST_DYNAMIC: u64 = PINGS + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

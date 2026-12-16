@@ -164,6 +164,7 @@ impl State {
         if let Some(destination) = pending.viewport_destination {
             surface.viewport_destination = destination;
         }
+        let shows_changed = pending.shows.is_some_and(|shows| shows != surface.shows);
         if let Some(shows) = pending.shows {
             surface.shows = shows;
         }
@@ -229,6 +230,9 @@ impl State {
         }
         self.apply_children(id);
         self.role_committed(id, detached);
+        if shows_changed {
+            self.window_state_changed(id);
+        }
         if !self.captures.sessions.is_empty() {
             self.capture_committed(id);
         }

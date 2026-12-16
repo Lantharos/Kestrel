@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use wayland_protocols::xdg::decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
 use wayland_protocols::xdg::shell::server::{xdg_positioner, xdg_surface, xdg_wm_base};
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1;
-use wayland_server::backend::ObjectId;
+use wayland_server::backend::{ClientId, ObjectId};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
 };
@@ -33,14 +33,14 @@ pub(crate) fn raw<T: Into<u32>>(value: WEnum<T>) -> u32 {
 
 impl GlobalDispatch<xdg_wm_base::XdgWmBase, ()> for State {
     fn bind(
-        _: &mut Self,
+        state: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         resource: New<xdg_wm_base::XdgWmBase>,
         _: &(),
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        state.pings.wm_bases.push(data_init.init(resource, ()));
     }
 }
 
@@ -72,8 +72,13 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
                 }
                 data_init.init(id, surface.id());
             }
+            xdg_wm_base::Request::Pong { serial } => state.pong(serial),
             _ => {}
         }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, wm_base: &xdg_wm_base::XdgWmBase, _: &()) {
+        state.pings.wm_bases.retain(|known| known != wm_base);
     }
 }
 

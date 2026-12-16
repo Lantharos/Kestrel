@@ -75,6 +75,14 @@ impl State {
             Event::SelectionRequest(event) => self.x11_selection_request(event),
             Event::SelectionNotify(event) => self.x11_selection_notify(event),
             Event::XfixesSelectionNotify(event) => self.x11_selection_owner(event),
+            Event::XkbBellNotify(event) => {
+                let window = self
+                    .x11_surface(event.window)
+                    .and_then(|surface| self.windows.window(&surface))
+                    .map(|window| window.listing.identifier.clone())
+                    .unwrap_or_default();
+                self.ring_bell(window);
+            }
             _ => {}
         }
     }
@@ -212,6 +220,10 @@ impl State {
         }
         if event.type_ == atoms._NET_WM_STATE {
             self.x11_state_request(event.window, data);
+            return;
+        }
+        if event.type_ == atoms.WM_PROTOCOLS && data[0] == atoms._NET_WM_PING {
+            self.pong(data[1]);
             return;
         }
         let Some(surface) = self.x11_surface(event.window) else {

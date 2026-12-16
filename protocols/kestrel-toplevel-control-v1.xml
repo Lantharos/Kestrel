@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="6">
+  <interface name="kestrel_toplevel_control_manager_v1" version="7">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -62,7 +62,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="6">
+  <interface name="kestrel_toplevel_control_v1" version="7">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -80,6 +80,10 @@
       <entry name="enlarged" value="128" since="4"
              summary="the X11 app draws at one pixel per point and the compositor enlarges it"/>
       <entry name="fullscreen" value="256" since="6" summary="the window covers its whole display"/>
+      <entry name="game" value="512" since="7"
+             summary="the window shows a game, by its content type, launcher or desktop entry"/>
+      <entry name="not_responding" value="1024" since="7"
+             summary="the window's app hasn't answered a ping for five seconds"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -120,6 +124,20 @@
       <arg name="y" type="int"/>
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
+    </request>
+
+    <request name="wait" since="7">
+      <description summary="keep waiting for an app that isn't responding">
+        Clears not_responding. If the app still hasn't answered five
+        seconds later, the window is not_responding again.
+      </description>
+    </request>
+
+    <request name="force_quit" since="7">
+      <description summary="end the window's app at once">
+        Kills the process that owns the window, losing whatever it hadn't
+        saved.
+      </description>
     </request>
 
     <event name="state">

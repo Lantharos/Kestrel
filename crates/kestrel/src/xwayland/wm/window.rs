@@ -51,6 +51,7 @@ pub(crate) struct Properties {
     pub(crate) normal: bool,
     pub(crate) delete: bool,
     pub(crate) take_focus: bool,
+    pub(crate) ping: bool,
     pub(crate) input: bool,
     pub(crate) urgent: bool,
     pub(crate) min_size: (i32, i32),
@@ -188,6 +189,7 @@ impl Wm {
                 let protocols = self.atoms_of(window, atom);
                 properties.delete = protocols.contains(&atoms.WM_DELETE_WINDOW);
                 properties.take_focus = protocols.contains(&atoms.WM_TAKE_FOCUS);
+                properties.ping = protocols.contains(&atoms._NET_WM_PING);
             }
             atom if atom == atoms._MOTIF_WM_HINTS => {
                 let hints: Vec<u32> = self

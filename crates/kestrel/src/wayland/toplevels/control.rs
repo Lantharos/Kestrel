@@ -8,6 +8,7 @@ use kestrel_protocols::toplevel_control::server::{
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::surface::Shows;
 use crate::wayland::toplevels::Icon;
 use crate::wayland::unconfined;
 use crate::windows::Shell;
@@ -15,6 +16,7 @@ use crate::windows::Shell;
 const URGENT_SINCE: u32 = 3;
 const X11_SINCE: u32 = 4;
 const FULLSCREEN_SINCE: u32 = 6;
+const ALIVE_SINCE: u32 = 7;
 
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
@@ -75,6 +77,18 @@ impl State {
                 self.surfaces
                     .get(surface)
                     .is_some_and(|known| known.upscaled),
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Game,
+                match self.surfaces.get(surface).map(|known| known.shows) {
+                    Some(Shows::Game) => true,
+                    Some(Shows::Media) => false,
+                    _ => window.game,
+                },
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::NotResponding,
+                window.alive.frozen,
             );
         }
         flags
@@ -190,6 +204,8 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                 state.set_always_on_top(surface, on != 0);
             }
             kestrel_toplevel_control_v1::Request::Close => state.close_window(surface),
+            kestrel_toplevel_control_v1::Request::Wait => state.keep_waiting(surface),
+            kestrel_toplevel_control_v1::Request::ForceQuit => state.force_quit(surface),
             kestrel_toplevel_control_v1::Request::SetRectangle {
                 surface: shown_on,
                 x,
@@ -232,6 +248,12 @@ fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_co
     }
     if control.version() < FULLSCREEN_SINCE {
         state.remove(kestrel_toplevel_control_v1::State::Fullscreen);
+    }
+    if control.version() < ALIVE_SINCE {
+        state.remove(
+            kestrel_toplevel_control_v1::State::Game
+                | kestrel_toplevel_control_v1::State::NotResponding,
+        );
     }
     control.state(state);
 }
