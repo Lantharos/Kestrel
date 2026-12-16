@@ -25,9 +25,7 @@ impl GlobalDispatch<KestrelActivationV1, ()> for State {
     ) {
         let listener = data_init.init(resource, ());
         if listener.version() >= REOPEN {
-            for app_id in std::mem::take(&mut state.recovery.lost) {
-                listener.reopen(app_id);
-            }
+            state.recovery.offer_reopener(&listener);
         }
         state.activation.launches.listen(listener);
     }

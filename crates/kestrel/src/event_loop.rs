@@ -159,6 +159,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                         && !state.x11_transfer(token)
                         && !state.security_context_ready(token)
                         && !state.note_due(token)
+                        && !state.returning_process_ended(token)
                     {
                         state.frame_finished(token);
                     }

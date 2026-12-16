@@ -63,10 +63,11 @@
 
     <event name="reopen" since="3">
       <description summary="open an app whose windows the compositor lost">
-        Every process of the app ended when the compositor stopped, so its
-        windows are gone. The shell opens the app again. Only the first
-        manager of version 3 bound after the compositor restarts hears
-        this, once for each such app.
+        Every process of the app ended when the compositor stopped, or
+        ended before its windows came back, so its windows are gone. The
+        shell opens the app again. One manager of version 3 hears this,
+        once for each such app: the first bound after the compositor
+        restarts, or the next one bound once that one is gone.
       </description>
       <arg name="app_id" type="string" summary="the desktop entry of the app"/>
     </event>

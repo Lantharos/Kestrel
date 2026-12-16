@@ -79,10 +79,6 @@ impl SavedWindow {
             focused,
         }
     }
-
-    pub(crate) fn alive(&self) -> bool {
-        Path::new(&format!("/proc/{}", self.pid)).exists()
-    }
 }
 
 pub(crate) fn read(folder: &Path) -> Vec<SavedWindow> {

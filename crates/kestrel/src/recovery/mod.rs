@@ -1,4 +1,5 @@
 mod note;
+mod processes;
 mod returning;
 
 use std::cell::Cell;
@@ -10,10 +11,13 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use kestrel_protocols::activation::server::kestrel_activation_v1::KestrelActivationV1;
 use rustix::time::{
     Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
     timerfd_settime,
 };
+
+use wayland_server::Resource;
 
 use crate::Error;
 use crate::poller::Poller;
@@ -33,7 +37,8 @@ pub(crate) struct Recovery {
     token: u64,
     armed: bool,
     returning: Returning,
-    pub(crate) lost: Vec<String>,
+    lost: Vec<String>,
+    reopener: Option<KestrelActivationV1>,
     pub(crate) locked_before: bool,
     pub(crate) restarted: bool,
 }
@@ -52,7 +57,7 @@ impl Recovery {
         unsafe { env::remove_var(RESTARTED) };
         let locked = folder.join(LOCKED);
         let (returning, lost, locked_before) = if restarted {
-            let (returning, lost) = Returning::after_crash(note::read(&folder));
+            let (returning, lost) = Returning::after_crash(note::read(&folder), poller);
             (returning, lost, locked.exists())
         } else {
             let _ = fs::remove_file(&locked);
@@ -64,7 +69,7 @@ impl Recovery {
         )?;
         let token = poller.reserve();
         poller.watch(&timer, token)?;
-        Ok(Self {
+        let mut recovery = Self {
             writer: Writer::start(folder.clone()),
             folder,
             changed: Cell::new(false),
@@ -73,9 +78,35 @@ impl Recovery {
             armed: false,
             returning,
             lost,
+            reopener: None,
             locked_before,
             restarted,
-        })
+        };
+        if let Some(left) = recovery.returning.awaiting_for() {
+            recovery.arm(left);
+        }
+        Ok(recovery)
+    }
+
+    pub(crate) fn reopen(&mut self, app_id: String) {
+        match self
+            .reopener
+            .as_ref()
+            .filter(|reopener| reopener.is_alive())
+        {
+            Some(reopener) => reopener.reopen(app_id),
+            None => self.lost.push(app_id),
+        }
+    }
+
+    pub(crate) fn offer_reopener(&mut self, listener: &KestrelActivationV1) {
+        if self.reopener.as_ref().is_some_and(Resource::is_alive) {
+            return;
+        }
+        for app_id in std::mem::take(&mut self.lost) {
+            listener.reopen(app_id);
+        }
+        self.reopener = Some(listener.clone());
     }
 
     pub(crate) fn windows_changed(&self) {
@@ -127,6 +158,7 @@ impl State {
             self.recovery.arm(left);
             return true;
         }
+        self.recovery.returning.end(&mut self.poller);
         self.recovery.changed.set(false);
         let page = serde_json::to_string(&self.open_windows()).expect("windows always serialize");
         self.recovery.writer.write(page);

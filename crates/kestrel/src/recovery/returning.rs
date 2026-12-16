@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 use wayland_server::backend::ObjectId;
 
 use super::note::SavedWindow;
+use super::processes::Processes;
+use crate::poller::Poller;
 use crate::state::State;
 use crate::windows::Window;
 
@@ -13,25 +15,21 @@ pub(crate) struct Returning {
     awaited: Vec<SavedWindow>,
     claimed: Vec<Option<ObjectId>>,
     until: Instant,
+    processes: Processes,
 }
 
 impl Returning {
-    pub(super) fn after_crash(saved: Vec<SavedWindow>) -> (Self, Vec<String>) {
-        let (awaited, gone): (Vec<_>, Vec<_>) = saved.into_iter().partition(SavedWindow::alive);
-        let returning: HashSet<&str> = awaited.iter().map(|saved| saved.app_id.as_str()).collect();
-        let mut lost: Vec<String> = Vec::new();
-        for saved in gone {
-            if !saved.app_id.is_empty()
-                && !returning.contains(saved.app_id.as_str())
-                && !lost.contains(&saved.app_id)
-            {
-                lost.push(saved.app_id);
-            }
-        }
+    pub(super) fn after_crash(saved: Vec<SavedWindow>, poller: &mut Poller) -> (Self, Vec<String>) {
+        let mut processes = Processes::default();
+        let (awaited, gone): (Vec<_>, Vec<_>) = saved
+            .into_iter()
+            .partition(|saved| processes.watch(saved.pid, poller));
+        let lost = lost_apps(gone, &awaited);
         let returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
             until: Instant::now() + RETURN_WITHIN,
+            processes,
         };
         (returning, lost)
     }
@@ -41,7 +39,35 @@ impl Returning {
             awaited: Vec::new(),
             claimed: Vec::new(),
             until: Instant::now(),
+            processes: Processes::default(),
         }
+    }
+
+    pub(super) fn end(&mut self, poller: &mut Poller) {
+        self.processes.forget_all(poller);
+        *self = Self::none();
+    }
+
+    fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<String>> {
+        let pid = self.processes.ended(token, poller)?;
+        let mut gone = Vec::new();
+        let mut index = 0;
+        while index < self.awaited.len() {
+            if self.claimed[index].is_none() && self.awaited[index].pid == pid {
+                gone.push(self.awaited.remove(index));
+                self.claimed.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        Some(lost_apps(gone, &self.awaited))
+    }
+
+    fn awaits_process(&self, pid: i32) -> bool {
+        self.awaited
+            .iter()
+            .zip(&self.claimed)
+            .any(|(saved, claimed)| claimed.is_none() && saved.pid == pid)
     }
 
     fn awaiting(&self) -> bool {
@@ -53,7 +79,14 @@ impl Returning {
         (!left.is_zero() && self.claimed.iter().any(Option::is_none)).then_some(left)
     }
 
-    fn claim(&mut self, id: &ObjectId, pid: i32, app_id: &str, title: &str) -> Option<usize> {
+    fn claim(
+        &mut self,
+        id: &ObjectId,
+        pid: i32,
+        app_id: &str,
+        title: &str,
+        poller: &mut Poller,
+    ) -> Option<usize> {
         if !self.awaiting() {
             return None;
         }
@@ -68,6 +101,9 @@ impl Returning {
             .find(|index| self.awaited[*index].title == title)
             .or(candidates.first().copied())?;
         self.claimed[index] = Some(id.clone());
+        if !self.awaits_process(pid) {
+            self.processes.forget(pid, poller);
+        }
         Some(index)
     }
 
@@ -78,7 +114,39 @@ impl Returning {
     }
 }
 
+fn lost_apps(gone: Vec<SavedWindow>, remaining: &[SavedWindow]) -> Vec<String> {
+    let returning: HashSet<&str> = remaining
+        .iter()
+        .map(|saved| saved.app_id.as_str())
+        .collect();
+    let mut lost: Vec<String> = Vec::new();
+    for saved in gone {
+        if !saved.app_id.is_empty()
+            && !returning.contains(saved.app_id.as_str())
+            && !lost.contains(&saved.app_id)
+        {
+            lost.push(saved.app_id);
+        }
+    }
+    lost
+}
+
 impl State {
+    pub(crate) fn returning_process_ended(&mut self, token: u64) -> bool {
+        let Some(lost) = self
+            .recovery
+            .returning
+            .process_ended(token, &mut self.poller)
+        else {
+            return false;
+        };
+        for app_id in lost {
+            self.recovery.reopen(app_id);
+        }
+        self.finish_returning();
+        true
+    }
+
     pub(crate) fn place_returning(&mut self, id: &ObjectId) {
         let Some(window) = self.windows.window(id) else {
             return;
@@ -87,7 +155,11 @@ impl State {
             return;
         };
         let (app_id, title) = (window.listing.app_id.clone(), window.listing.title.clone());
-        let Some(index) = self.recovery.returning.claim(id, pid, &app_id, &title) else {
+        let Some(index) = self
+            .recovery
+            .returning
+            .claim(id, pid, &app_id, &title, &mut self.poller)
+        else {
             return;
         };
         let saved = self.recovery.returning.awaited[index].clone();
@@ -138,8 +210,12 @@ impl State {
         {
             self.focus(Some(focused));
         }
+        self.finish_returning();
+    }
+
+    fn finish_returning(&mut self) {
         if !self.recovery.returning.awaiting() {
-            self.recovery.returning = Returning::none();
+            self.recovery.returning.end(&mut self.poller);
             self.recovery.windows_changed();
             self.recovery.arm(super::NOTE_AFTER);
         }
