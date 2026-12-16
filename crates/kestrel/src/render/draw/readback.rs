@@ -50,17 +50,15 @@ impl Draw<'_> {
             from.family,
         );
         self.barrier(image, from, &source);
-        let extent = vk::Extent3D {
-            width: size.0,
-            height: size.1,
-            depth: 1,
-        };
+        let whole = [0, 0, size.0, size.1];
         for &target in targets {
             match target {
-                Target::Memory(buffer, row_length) => {
-                    self.copy_to_memory(image, buffer, row_length, extent)
+                Target::Memory(buffer, row_length, region) => {
+                    self.copy_to_memory(image, buffer, row_length, region.unwrap_or(whole))
                 }
-                Target::Image(into) => self.copy_to_image(image, into, extent),
+                Target::Image(into, region) => {
+                    self.copy_to_image(image, into, region.unwrap_or(whole))
+                }
             }
         }
         if targets
@@ -82,12 +80,13 @@ impl Draw<'_> {
         image: vk::Image,
         buffer: vk::Buffer,
         row_length: u32,
-        extent: vk::Extent3D,
+        region: [u32; 4],
     ) {
         let region = vk::BufferImageCopy::default()
             .buffer_row_length(row_length)
             .image_subresource(LAYERS)
-            .image_extent(extent);
+            .image_offset(offset(region))
+            .image_extent(extent(region));
         unsafe {
             self.renderer.gpu.device.cmd_copy_image_to_buffer(
                 self.cmd,
@@ -99,7 +98,7 @@ impl Draw<'_> {
         };
     }
 
-    fn copy_to_image(&self, image: vk::Image, into: vk::Image, extent: vk::Extent3D) {
+    fn copy_to_image(&self, image: vk::Image, into: vk::Image, region: [u32; 4]) {
         let writing = access(
             vk::ImageLayout::TRANSFER_DST_OPTIMAL,
             vk::PipelineStageFlags2::COPY,
@@ -115,8 +114,9 @@ impl Draw<'_> {
         self.barrier(into, &DISCARDED, &writing);
         let region = vk::ImageCopy::default()
             .src_subresource(LAYERS)
+            .src_offset(offset(region))
             .dst_subresource(LAYERS)
-            .extent(extent);
+            .extent(extent(region));
         unsafe {
             self.renderer.gpu.device.cmd_copy_image(
                 self.cmd,
@@ -128,5 +128,21 @@ impl Draw<'_> {
             )
         };
         self.barrier(into, &written, &SHARED);
+    }
+}
+
+fn offset([x, y, _, _]: [u32; 4]) -> vk::Offset3D {
+    vk::Offset3D {
+        x: x as i32,
+        y: y as i32,
+        z: 0,
+    }
+}
+
+fn extent([_, _, width, height]: [u32; 4]) -> vk::Extent3D {
+    vk::Extent3D {
+        width,
+        height,
+        depth: 1,
     }
 }

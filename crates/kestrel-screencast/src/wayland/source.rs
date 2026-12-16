@@ -1,3 +1,4 @@
+use kestrel_protocols::area_capture::client::kestrel_area_capture_source_manager_v1::KestrelAreaCaptureSourceManagerV1;
 use wayland_client::globals::GlobalList;
 use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::{
@@ -15,10 +16,13 @@ use wayland_protocols::ext::image_capture_source::v1::client::{
 
 use crate::Error;
 use crate::wayland::capture::Events;
+use crate::wayland::displays;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Target {
     Output(Option<String>),
+    Area(String, [i32; 4]),
+    Region([i32; 4]),
     Window(String),
     AppWindow(String, String),
 }
@@ -27,6 +31,10 @@ impl Target {
     pub(crate) fn mapping_id(&self) -> String {
         match self {
             Self::Output(name) => format!("output:{}", name.as_deref().unwrap_or_default()),
+            Self::Area(name, [x, y, width, height]) => {
+                format!("area:{name}:{x},{y},{width},{height}")
+            }
+            Self::Region([x, y, width, height]) => format!("region:{x},{y},{width},{height}"),
             Self::Window(identifier) => format!("window:{identifier}"),
             Self::AppWindow(app_id, title) => format!("app-window:{app_id}:{title}"),
         }
@@ -62,6 +70,24 @@ impl Subject {
                     subject
                         .targets
                         .push(Target::AppWindow(app_id.clone(), title.clone()));
+                    rest = more;
+                }
+                [flag, name, x, y, width, height, more @ ..] if flag == "--area" => {
+                    let area = [x, y, width, height].map(|number| number.parse().ok());
+                    let [Some(x), Some(y), Some(width), Some(height)] = area else {
+                        return None;
+                    };
+                    subject
+                        .targets
+                        .push(Target::Area(name.clone(), [x, y, width, height]));
+                    rest = more;
+                }
+                [flag, x, y, width, height, more @ ..] if flag == "--region" => {
+                    let region = [x, y, width, height].map(|number| number.parse().ok());
+                    let [Some(x), Some(y), Some(width), Some(height)] = region else {
+                        return None;
+                    };
+                    subject.targets.push(Target::Region([x, y, width, height]));
                     rest = more;
                 }
                 [flag, name, more @ ..] if flag == "--output" => {
@@ -119,7 +145,7 @@ impl Toplevels {
                     _ => None,
                 })
             }
-            Target::Output(_) => None,
+            Target::Output(_) | Target::Area(..) | Target::Region(_) => None,
         }
     }
 }
@@ -154,6 +180,41 @@ fn bind_outputs(
     Ok(())
 }
 
+fn find_output(
+    globals: &GlobalList,
+    queue: &mut EventQueue<Events>,
+    events: &mut Events,
+    name: Option<&str>,
+) -> Result<(WlOutput, String), Error> {
+    bind_outputs(globals, queue, events)?;
+    events
+        .outputs
+        .found
+        .iter()
+        .find(|(_, found)| name.is_none_or(|name| found == name))
+        .cloned()
+        .ok_or(Error::NoOutput)
+}
+
+fn placed([x, y, width, height]: [i32; 4]) -> Result<Target, Error> {
+    let display = displays::list()?
+        .into_iter()
+        .find(|display| {
+            let (left, top) = display.position;
+            let (across, down) = display.size;
+            (left..left + across).contains(&x) && (top..top + down).contains(&y)
+        })
+        .ok_or(Error::NoOutput)?;
+    let (left, top) = display.position;
+    let (across, down) = display.size;
+    let local = [x - left, y - top];
+    let size = [width.min(across - local[0]), height.min(down - local[1])];
+    Ok(Target::Area(
+        display.name,
+        [local[0], local[1], size[0], size[1]],
+    ))
+}
+
 pub(crate) fn create(
     target: &Target,
     globals: &GlobalList,
@@ -164,16 +225,17 @@ pub(crate) fn create(
     match target {
         Target::Output(name) => {
             let sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ())?;
-            bind_outputs(globals, queue, events)?;
-            let (output, found) = events
-                .outputs
-                .found
-                .iter()
-                .find(|(_, found)| name.as_ref().is_none_or(|name| found == name))
-                .ok_or(Error::NoOutput)?;
-            let source = sources.create_source(output, &handle, ());
-            Ok((source, Target::Output(Some(found.clone()))))
+            let (output, found) = find_output(globals, queue, events, name.as_deref())?;
+            let source = sources.create_source(&output, &handle, ());
+            Ok((source, Target::Output(Some(found))))
         }
+        Target::Area(name, [x, y, width, height]) => {
+            let sources: KestrelAreaCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ())?;
+            let (output, _) = find_output(globals, queue, events, Some(name))?;
+            let source = sources.create_source(&output, *x, *y, *width, *height, &handle, ());
+            Ok((source, target.clone()))
+        }
+        Target::Region(region) => create(&placed(*region)?, globals, queue, events),
         Target::Window(_) | Target::AppWindow(..) => {
             let sources: ExtForeignToplevelImageCaptureSourceManagerV1 =
                 globals.bind(&handle, 1..=1, ())?;
@@ -263,5 +325,6 @@ impl Dispatch<WlOutput, ()> for Events {
 }
 
 delegate_noop!(Events: ExtOutputImageCaptureSourceManagerV1);
+delegate_noop!(Events: KestrelAreaCaptureSourceManagerV1);
 delegate_noop!(Events: ExtForeignToplevelImageCaptureSourceManagerV1);
 delegate_noop!(Events: ExtImageCaptureSourceV1);

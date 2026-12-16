@@ -1,5 +1,6 @@
 pub(crate) mod cursor;
 mod event;
+mod headless;
 pub(crate) mod host;
 mod keyboard;
 mod native;
@@ -17,6 +18,7 @@ use crate::poller::{BACKEND, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::state::State;
+use headless::Headless;
 use host::Host;
 use native::Native;
 
@@ -26,11 +28,13 @@ pub(crate) enum Choice {
     Automatic,
     Nested,
     Native,
+    Headless((u32, u32)),
 }
 
 pub(crate) enum Backend {
     Host(Box<Host>),
     Native(Box<Native>),
+    Headless(Box<Headless>),
 }
 
 fn nested_outputs() -> u32 {
@@ -43,6 +47,9 @@ fn nested_outputs() -> u32 {
 impl Backend {
     pub(crate) fn open(choice: Choice, xkb: &Xkb, group: u32) -> Result<Self, Error> {
         let nested = match choice {
+            Choice::Headless(size) => {
+                return Ok(Self::Headless(Box::new(Headless::open(size, xkb, group)?)));
+            }
             Choice::Nested => true,
             Choice::Native => false,
             Choice::Automatic => std::env::var_os("WAYLAND_DISPLAY").is_some(),
@@ -62,13 +69,14 @@ impl Backend {
     pub(crate) fn main_device(&self) -> Result<u64, Error> {
         match self {
             Self::Host(host) => Ok(host.main_device()),
+            Self::Headless(headless) => Ok(headless.main_device()),
             Self::Native(native) => native.main_device(),
         }
     }
 
     pub(crate) fn scanout_device(&self) -> Result<Option<u64>, Error> {
         match self {
-            Self::Host(_) => Ok(None),
+            Self::Host(_) | Self::Headless(_) => Ok(None),
             Self::Native(native) => native.main_device().map(Some),
         }
     }
@@ -80,21 +88,21 @@ impl Backend {
         params: &DmabufParams,
     ) -> Result<bool, Error> {
         match self {
-            Self::Host(_) => Ok(false),
+            Self::Host(_) | Self::Headless(_) => Ok(false),
             Self::Native(native) => native.scan_out(output, buffer, params),
         }
     }
 
     pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
         match self {
-            Self::Host(_) => Ok(Placed::none(placements.len())),
+            Self::Host(_) | Self::Headless(_) => Ok(Placed::none(placements.len())),
             Self::Native(native) => native.place(output, placements),
         }
     }
 
     pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
         match self {
-            Self::Host(_) => Ok(false),
+            Self::Host(_) | Self::Headless(_) => Ok(false),
             Self::Native(native) => native.flip_planes(output),
         }
     }
@@ -108,6 +116,7 @@ impl Backend {
     pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
         match self {
             Self::Host(host) => poller.watch(host.fd(), BACKEND.start),
+            Self::Headless(headless) => poller.watch(headless.fd(), BACKEND.start),
             Self::Native(native) => native.watch(poller),
         }
     }
@@ -115,6 +124,7 @@ impl Backend {
     pub(crate) fn dispatch(&mut self, token: u64) -> Result<Vec<Event>, Error> {
         match self {
             Self::Host(host) => host.dispatch(),
+            Self::Headless(headless) => headless.dispatch(),
             Self::Native(native) => native.dispatch(token),
         }
     }
@@ -140,13 +150,14 @@ impl Backend {
     fn keyboard(&mut self) -> &mut keyboard::Keyboard {
         match self {
             Self::Host(host) => &mut host.keyboard,
+            Self::Headless(headless) => &mut headless.keyboard,
             Self::Native(native) => &mut native.input.keyboard,
         }
     }
 
     pub(crate) fn apply(&mut self, request: DisplayRequest) -> Result<Vec<Event>, Error> {
         match (self, request) {
-            (Self::Host(_), _) => Ok(Vec::new()),
+            (Self::Host(_) | Self::Headless(_), _) => Ok(Vec::new()),
             (Self::Native(native), DisplayRequest::Mode(output, mode)) => {
                 native.set_mode(output, mode)
             }
@@ -162,7 +173,7 @@ impl Backend {
 
     pub(crate) fn take_pending(&mut self) -> Vec<Event> {
         match self {
-            Self::Host(_) => Vec::new(),
+            Self::Host(_) | Self::Headless(_) => Vec::new(),
             Self::Native(native) => native.take_pending(),
         }
     }
@@ -170,6 +181,7 @@ impl Backend {
     pub(crate) fn ready(&self, output: u32) -> bool {
         match self {
             Self::Host(host) => host.ready(output),
+            Self::Headless(headless) => headless.ready(output),
             Self::Native(native) => native.ready(output),
         }
     }
@@ -180,6 +192,7 @@ impl Backend {
                 host.add_target(output, target);
                 Ok(())
             }
+            Self::Headless(_) => Ok(()),
             Self::Native(native) => native.add_target(output, target),
         }
     }
@@ -187,6 +200,7 @@ impl Backend {
     pub(crate) fn remove_target(&mut self, id: u32) {
         match self {
             Self::Host(host) => host.remove_target(id),
+            Self::Headless(_) => {}
             Self::Native(native) => native.remove_target(id),
         }
     }
@@ -195,6 +209,10 @@ impl Backend {
         match self {
             Self::Host(host) => {
                 host.present(output, presentation);
+                Ok(())
+            }
+            Self::Headless(headless) => {
+                headless.present(output, presentation);
                 Ok(())
             }
             Self::Native(native) => native.present(output, presentation),
@@ -207,6 +225,10 @@ impl Backend {
                 host.request_frame(output);
                 Ok(())
             }
+            Self::Headless(headless) => {
+                headless.request_frame(output);
+                Ok(())
+            }
             Self::Native(native) => native.request_frame(output),
         }
     }
@@ -217,7 +239,7 @@ impl Backend {
         correction: &Correction,
     ) -> Result<bool, Error> {
         match self {
-            Self::Host(_) => Ok(false),
+            Self::Host(_) | Self::Headless(_) => Ok(false),
             Self::Native(native) => native.set_color(output, correction),
         }
     }
@@ -236,6 +258,7 @@ impl Backend {
         let moved = std::mem::take(&mut state.cursor_moved);
         match self {
             Self::Host(host) => host.update_cursor(state, requests, moved),
+            Self::Headless(headless) => headless.update_cursor(state, requests, moved),
             Self::Native(native) => native.update_cursor(state, requests, moved),
         }
     }
@@ -243,7 +266,7 @@ impl Backend {
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         match self {
             Self::Host(host) => host.flush(),
-            Self::Native(_) => Ok(()),
+            Self::Native(_) | Self::Headless(_) => Ok(()),
         }
     }
 }

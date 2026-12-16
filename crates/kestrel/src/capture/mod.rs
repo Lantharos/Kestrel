@@ -18,7 +18,21 @@ use crate::state::State;
 #[derive(Clone, PartialEq)]
 pub(crate) enum Source {
     Output(u32),
+    Area(u32, Rect),
     Window(ObjectId),
+}
+
+impl Source {
+    pub(crate) fn output(&self) -> Option<u32> {
+        match self {
+            Self::Output(key) | Self::Area(key, _) => Some(*key),
+            Self::Window(_) => None,
+        }
+    }
+
+    pub(crate) fn within(&self, other: &Self) -> bool {
+        self == other || matches!(other, Self::Output(_)) && self.output() == other.output()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +87,7 @@ impl Captures {
     pub(crate) fn watch(&self, source: &Source) -> bool {
         self.sessions
             .iter()
-            .any(|session| session.source == *source && !session.stopped)
+            .any(|session| session.source.within(source) && !session.stopped)
     }
 
     pub(crate) fn session_mut(
@@ -89,7 +103,7 @@ impl Captures {
 impl Session {
     fn format(&self) -> Format {
         match (&self.source, self.kind) {
-            (Source::Output(_), Kind::Picture) => Format::Xrgb8888,
+            (Source::Output(_) | Source::Area(..), Kind::Picture) => Format::Xrgb8888,
             _ => Format::Argb8888,
         }
     }
@@ -151,7 +165,7 @@ impl State {
 
     pub(crate) fn stop_captures(&mut self, source: &Source) {
         for session in &mut self.captures.sessions {
-            if session.source != *source || session.stopped {
+            if !session.source.within(source) || session.stopped {
                 continue;
             }
             session.stopped = true;
@@ -214,6 +228,10 @@ impl State {
                 let (width, height) = self.output(*key)?.upright();
                 Some((width as u32, height as u32))
             }
+            Source::Area(key, area) => {
+                let [_, _, width, height] = self.area_pixels(*key, *area)?;
+                Some((width, height))
+            }
             Source::Window(id) => {
                 let frame = self.window_frame(id)?;
                 let scale = self.largest_scale();
@@ -230,10 +248,32 @@ impl State {
             Source::Output(key) => self
                 .output(*key)
                 .map(|output| (output.rect(), output.scale)),
+            Source::Area(key, area) => self
+                .output(*key)
+                .map(|output| (area.intersect(output.rect()), output.scale)),
             Source::Window(id) => self
                 .window_frame(id)
                 .map(|frame| (frame, self.largest_scale())),
         }
+    }
+
+    pub(crate) fn capture_region(&self, source: &Source) -> Option<[u32; 4]> {
+        match source {
+            Source::Area(key, area) => self.area_pixels(*key, *area),
+            _ => None,
+        }
+    }
+
+    fn area_pixels(&self, key: u32, area: Rect) -> Option<[u32; 4]> {
+        let output = self.output(key)?;
+        let (width, height) = output.upright();
+        let local = area.translate(-output.origin.0, -output.origin.1);
+        let pixel = |length: i32, limit: i32| {
+            ((f64::from(length) * output.scale).round() as i32).clamp(0, limit) as u32
+        };
+        let (x0, y0) = (pixel(local.x0, width), pixel(local.y0, height));
+        let (x1, y1) = (pixel(local.x1, width), pixel(local.y1, height));
+        (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
     }
 
     pub(crate) fn window_frame(&self, id: &ObjectId) -> Option<Rect> {

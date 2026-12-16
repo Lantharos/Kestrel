@@ -3,6 +3,7 @@ mod remote;
 mod session;
 mod source;
 
+use kestrel_protocols::area_capture::server::kestrel_area_capture_source_manager_v1::KestrelAreaCaptureSourceManagerV1;
 use kestrel_protocols::remote_input::server::kestrel_remote_input_manager_v1::KestrelRemoteInputManagerV1;
 use wayland_protocols::ext::data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1;
 use wayland_protocols::ext::image_capture_source::v1::server::{
@@ -20,6 +21,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, ExtImageCopyCaptureManagerV1, ()>(1, ());
     display.create_global::<State, ExtOutputImageCaptureSourceManagerV1, ()>(1, ());
     display.create_global::<State, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelAreaCaptureSourceManagerV1, ()>(1, ());
     display.create_global::<State, KestrelRemoteInputManagerV1, ()>(1, ());
     display.create_global::<State, ExtDataControlManagerV1, _>(1, permitted.clone());
 }

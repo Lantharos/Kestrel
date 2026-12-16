@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pipewire::main_loop::MainLoopRc;
 use pipewire::spa::param::ParamType;
@@ -40,6 +40,9 @@ struct Streamer {
     streaming: bool,
     announced: bool,
     retry: OwnedFd,
+    pace: Duration,
+    captured: Option<Instant>,
+    delivered: bool,
 }
 
 pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
@@ -72,6 +75,9 @@ pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
         streaming: false,
         announced: false,
         retry,
+        pace: Duration::ZERO,
+        captured: None,
+        delivered: false,
     }));
 
     pipewire::init();
@@ -189,8 +195,23 @@ impl Streamer {
             let mapping = self.capture.target.mapping_id();
             println!("{} {serial} {width} {height} {mapping}", stream.node_id());
         }
+        let entered = state == StreamState::Streaming && !self.streaming;
         self.streaming = state == StreamState::Streaming;
+        if entered {
+            stream.trigger_process()?;
+        }
+        if entered && self.delivered {
+            self.refresh()?;
+        }
         self.kick(stream)
+    }
+
+    fn refresh(&mut self) -> Result<(), Error> {
+        self.capture.restart()?;
+        if let Some(buffer) = self.in_flight {
+            self.capture.capture(&self.slots[&buffer].buffer)?;
+        }
+        Ok(())
     }
 
     fn format_changed(&mut self, stream: &Stream, format: &Pod) -> Result<(), Error> {
@@ -200,6 +221,7 @@ impl Streamer {
                 None => params::formats(&self.constraints, None),
             },
             Chosen::Memory(memory) => {
+                self.pace = params::frame_interval(format);
                 let buffers = params::buffers(&self.constraints, &memory);
                 self.memory = Some(memory);
                 std::iter::once(buffers)
@@ -266,12 +288,32 @@ impl Streamer {
         if !self.streaming || self.in_flight.is_some() || self.slots.is_empty() {
             return Ok(());
         }
+        let early = self
+            .captured
+            .map(|at| self.pace.saturating_sub(at.elapsed()))
+            .filter(|wait| !wait.is_zero());
+        if let Some(wait) = early {
+            self.arm(wait);
+            return Ok(());
+        }
         let Some(buffer) = self.dequeue(stream) else {
             return Ok(());
         };
         self.capture.capture(&self.slots[&buffer].buffer)?;
         self.in_flight = Some(buffer);
+        self.captured = Some(Instant::now());
         Ok(())
+    }
+
+    fn arm(&self, after: Duration) {
+        let timer = Itimerspec {
+            it_interval: Timespec::default(),
+            it_value: Timespec {
+                tv_sec: after.as_secs() as i64,
+                tv_nsec: i64::from(after.subsec_nanos()),
+            },
+        };
+        let _ = timerfd_settime(&self.retry, TimerfdTimerFlags::empty(), &timer);
     }
 
     fn dequeue(&self, stream: &Stream) -> Option<*mut pw_buffer> {
@@ -279,14 +321,7 @@ impl Streamer {
         if !buffer.is_null() && self.slots.contains_key(&buffer) {
             return Some(buffer);
         }
-        let retry = Itimerspec {
-            it_interval: Timespec::default(),
-            it_value: Timespec {
-                tv_sec: 0,
-                tv_nsec: RETRY.as_nanos() as i64,
-            },
-        };
-        let _ = timerfd_settime(&self.retry, TimerfdTimerFlags::empty(), &retry);
+        self.arm(RETRY);
         None
     }
 
@@ -316,6 +351,7 @@ impl Streamer {
         let data = unsafe { &mut *(*spa).datas };
         let chunk = unsafe { &mut *data.chunk };
         chunk.size = if picture { data.maxsize } else { 0 };
+        self.delivered |= picture;
         if let (Some(image), Some(cursor)) =
             (self.cursor.as_mut(), self.capture.events.cursor.as_mut())
         {

@@ -62,6 +62,7 @@ impl State {
         Ok(Some(Readback {
             id,
             row_length: stride / BYTES_PER_PIXEL,
+            region: self.capture_region(&self.captures.sessions[index].source),
         }))
     }
 
@@ -96,7 +97,11 @@ impl State {
                 id
             }
         };
-        Ok(Some(Readback { id, row_length: 0 }))
+        Ok(Some(Readback {
+            id,
+            row_length: 0,
+            region: self.capture_region(&self.captures.sessions[index].source),
+        }))
     }
 
     fn forget_imports(&mut self, index: usize) {

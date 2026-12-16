@@ -32,8 +32,7 @@ impl State {
         if let Some(pending) = session.frame.as_mut() {
             pending.phase = Phase::Waiting;
         }
-        if let (Source::Output(key), Kind::Picture) = (&session.source, session.kind) {
-            let key = *key;
+        if let (Some(key), Kind::Picture) = (session.source.output(), session.kind) {
             let damage = session.damage.clone();
             if let Some(output) = self.output_mut(key) {
                 let bounds = output.rect();
@@ -62,7 +61,7 @@ impl State {
         let mut readbacks = Vec::new();
         for index in 0..self.captures.sessions.len() {
             let session = &self.captures.sessions[index];
-            if session.source != Source::Output(key) || session.kind != Kind::Picture {
+            if session.source.output() != Some(key) || session.kind != Kind::Picture {
                 continue;
             }
             self.captures.sessions[index].damage.extend(&damage);
@@ -76,7 +75,7 @@ impl State {
     pub(crate) fn output_captured(&mut self, key: u32) {
         let serial = self.renderer.serial();
         for session in &mut self.captures.sessions {
-            if session.source == Source::Output(key)
+            if session.source.output() == Some(key)
                 && session.kind == Kind::Picture
                 && waiting(session)
                 && let Some(frame) = session.frame.as_mut()
@@ -219,19 +218,29 @@ impl State {
     fn reported_damage(&self, index: usize) -> Vec<Rect> {
         let session = &self.captures.sessions[index];
         let full = Rect::new(0, 0, session.size.0 as i32, session.size.1 as i32);
-        let (Source::Output(key), Kind::Picture) = (&session.source, session.kind) else {
+        let (Some(key), Kind::Picture) = (session.source.output(), session.kind) else {
             return vec![full];
         };
-        let (Some(output), Some(frame)) = (self.output(*key), session.frame.as_ref()) else {
+        let (Some(output), Some(frame)) = (self.output(key), session.frame.as_ref()) else {
             return vec![full];
         };
-        let bounds = output.rect();
+        let (bounds, shift) = match &session.source {
+            Source::Area(_, area) => (
+                area.intersect(output.rect()),
+                (output.origin.0 - area.x0, output.origin.1 - area.y0),
+            ),
+            _ => (output.rect(), (0, 0)),
+        };
         frame
             .damage
             .iter()
             .map(|rect| rect.intersect(bounds))
             .filter(|rect| !rect.is_empty())
-            .map(|rect| output.to_physical(rect).intersect(full))
+            .map(|rect| {
+                output
+                    .to_physical(rect.translate(shift.0, shift.1))
+                    .intersect(full)
+            })
             .collect()
     }
 }

@@ -1,5 +1,6 @@
 use std::io::Cursor;
 use std::mem::size_of;
+use std::time::Duration;
 
 use pipewire::spa::buffer::DataType;
 use pipewire::spa::param::ParamType;
@@ -14,6 +15,7 @@ use pipewire::spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Rectangle,
 use crate::wayland::capture::Constraints;
 
 const MAX_FRAMERATE: Fraction = Fraction { num: 60, denom: 1 };
+const MIN_FRAMERATE: Fraction = Fraction { num: 1, denom: 1 };
 const BUFFERS: i32 = 4;
 pub(crate) const CURSOR_LIMIT: u32 = 384;
 
@@ -97,6 +99,28 @@ pub(crate) fn chosen(format: &Pod) -> Option<Chosen> {
     }
 }
 
+pub(crate) fn frame_interval(format: &Pod) -> Duration {
+    let Ok((_, Value::Object(object))) = PodDeserializer::deserialize_any_from(format.as_bytes())
+    else {
+        return Duration::ZERO;
+    };
+    object
+        .properties
+        .iter()
+        .find(|property| property.key == FormatProperties::VideoMaxFramerate.as_raw())
+        .and_then(|property| match property.value {
+            Value::Fraction(rate) => Some(rate),
+            Value::Choice(ChoiceValue::Fraction(Choice(_, ChoiceEnum::Range { default, .. }))) => {
+                Some(default)
+            }
+            _ => None,
+        })
+        .filter(|rate| rate.num > 0)
+        .map_or(Duration::ZERO, |rate| {
+            Duration::from_secs_f64(f64::from(rate.denom) / f64::from(rate.num))
+        })
+}
+
 pub(crate) fn buffers(constraints: &Constraints, memory: &Memory) -> Vec<u8> {
     let data_type = match memory {
         Memory::Shm => DataType::MemFd,
@@ -170,7 +194,17 @@ fn format(constraints: &Constraints, modifier: Option<Property>) -> Vec<u8> {
             Fraction,
             Fraction { num: 0, denom: 1 }
         ),
-        property!(FormatProperties::VideoMaxFramerate, Fraction, MAX_FRAMERATE),
+        Property::new(
+            FormatProperties::VideoMaxFramerate.as_raw(),
+            Value::Choice(ChoiceValue::Fraction(Choice(
+                ChoiceFlags::empty(),
+                ChoiceEnum::Range {
+                    default: MAX_FRAMERATE,
+                    min: MIN_FRAMERATE,
+                    max: MAX_FRAMERATE,
+                },
+            ))),
+        ),
     ];
     properties.extend(modifier);
     serialize(Object {

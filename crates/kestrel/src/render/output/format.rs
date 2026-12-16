@@ -28,15 +28,11 @@ impl OutputFormat {
     pub(crate) fn choose(gpu: &Gpu, fourcc: u32, offered: &[(u32, u64)]) -> Result<Self, Error> {
         let format = vk::Format::B8G8R8A8_UNORM;
         let supported = renderable_modifiers(gpu, format);
-        let mut modifiers: Vec<Modifier> = Vec::new();
-        for &(offered_fourcc, value) in offered {
-            if offered_fourcc != fourcc || modifiers.iter().any(|known| known.value == value) {
-                continue;
-            }
-            if let Some(&modifier) = supported.iter().find(|modifier| modifier.value == value) {
-                modifiers.push(modifier);
-            }
-        }
+        let modifiers = if offered.is_empty() {
+            supported
+        } else {
+            offered_modifiers(fourcc, offered, &supported)
+        };
         if modifiers.is_empty() {
             return Err("the display offers no layout this GPU can render to".into());
         }
@@ -53,6 +49,19 @@ impl OutputFormat {
             .find(|modifier| modifier.value == value)
             .map_or(1, |modifier| modifier.planes)
     }
+}
+
+fn offered_modifiers(fourcc: u32, offered: &[(u32, u64)], supported: &[Modifier]) -> Vec<Modifier> {
+    let mut modifiers: Vec<Modifier> = Vec::new();
+    for &(offered_fourcc, value) in offered {
+        if offered_fourcc != fourcc || modifiers.iter().any(|known| known.value == value) {
+            continue;
+        }
+        if let Some(&modifier) = supported.iter().find(|modifier| modifier.value == value) {
+            modifiers.push(modifier);
+        }
+    }
+    modifiers
 }
 
 fn renderable_modifiers(gpu: &Gpu, format: vk::Format) -> Vec<Modifier> {

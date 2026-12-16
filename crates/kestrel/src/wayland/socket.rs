@@ -21,7 +21,7 @@ pub(crate) enum Listener {
 }
 
 impl Listener {
-    pub(crate) fn open() -> Result<Self, Error> {
+    pub(crate) fn open(own_name: Option<String>) -> Result<Self, Error> {
         let name = env::var_os(INHERITED_NAME);
         let fd = env::var(INHERITED_FD).ok();
         unsafe {
@@ -29,7 +29,10 @@ impl Listener {
             env::remove_var(INHERITED_FD);
         }
         match (name, fd) {
-            (None, None) => Ok(Self::Own(ListeningSocket::bind_auto("wayland", 1..33)?)),
+            (None, None) => Ok(Self::Own(match own_name {
+                Some(name) => ListeningSocket::bind(name)?,
+                None => ListeningSocket::bind_auto("wayland", 1..33)?,
+            })),
             (Some(name), Some(fd)) => {
                 let fd: RawFd = fd.parse()?;
                 let listener = unsafe { UnixListener::from_raw_fd(fd) };

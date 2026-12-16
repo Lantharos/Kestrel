@@ -94,6 +94,31 @@ impl State {
         flags
     }
 
+    fn send_geometry(&self, control: &KestrelToplevelControlV1, surface: &ObjectId) {
+        let frame = self
+            .windows
+            .window(surface)
+            .filter(|window| !window.minimized)
+            .and_then(|_| self.window_frame(surface));
+        let shown = frame.and_then(|frame| {
+            let output = self.output_for(frame)?;
+            let resource = output
+                .resources
+                .iter()
+                .find(|resource| resource.id().same_client_as(&control.id()))?;
+            Some((
+                resource,
+                frame.translate(-output.origin.0, -output.origin.1),
+            ))
+        });
+        match shown {
+            Some((output, rect)) => {
+                control.geometry(Some(output), rect.x0, rect.y0, rect.width(), rect.height())
+            }
+            None => control.geometry(None, 0, 0, 0, 0),
+        }
+    }
+
     pub(crate) fn window_state_changed(&self, surface: &ObjectId) {
         self.recovery.windows_changed();
         if let Some(window) = self.windows.window(surface) {
@@ -181,15 +206,22 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
     fn request(
         state: &mut Self,
         _: &Client,
-        _: &KestrelToplevelControlV1,
+        control: &KestrelToplevelControlV1,
         request: kestrel_toplevel_control_v1::Request,
         surface: &Option<ObjectId>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
         let Some(surface) = surface else {
+            if let kestrel_toplevel_control_v1::Request::GetGeometry = request {
+                control.geometry(None, 0, 0, 0, 0);
+            }
             return;
         };
+        if let kestrel_toplevel_control_v1::Request::GetGeometry = request {
+            state.send_geometry(control, surface);
+            return;
+        }
         if !state
             .windows
             .window(surface)

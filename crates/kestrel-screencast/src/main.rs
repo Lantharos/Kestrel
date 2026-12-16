@@ -31,7 +31,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png> | stream | remote"
+                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png | folder> | stream | remote"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),

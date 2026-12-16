@@ -5,9 +5,10 @@ use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use wayland_server::Display;
 
 use crate::Error;
-use crate::backend::{Backend, Choice, Event};
+use crate::backend::{Backend, Event};
 use crate::color::Colord;
 use crate::gpu::is_device_lost;
+use crate::options::Options;
 use crate::poller::{
     ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
     POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
@@ -22,8 +23,13 @@ use crate::trust::{Permitted, Trust};
 use crate::wayland::{self, ClientState, Listener};
 use crate::xwayland::Xwayland;
 
-pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
-    let listener = Listener::open()?;
+pub(crate) fn run(options: Options) -> Result<(), Error> {
+    let Options {
+        choice,
+        socket,
+        command,
+    } = options;
+    let listener = Listener::open(socket)?;
     let socket = listener.name()?.to_owned();
     let settings = Settings::new()?;
     let input_sources = InputSources::new(settings.sources(), Ibus::start(&socket)?);

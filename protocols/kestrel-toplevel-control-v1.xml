@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="7">
+  <interface name="kestrel_toplevel_control_manager_v1" version="8">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -62,7 +62,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="7">
+  <interface name="kestrel_toplevel_control_v1" version="8">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -140,6 +140,13 @@
       </description>
     </request>
 
+    <request name="get_geometry" since="8">
+      <description summary="ask where the window is">
+        The compositor answers with one geometry event, such as for a
+        screenshot tool laying out the windows it can capture.
+      </description>
+    </request>
+
     <event name="state">
       <description summary="whether the window is active or minimized">
         Sent when the object is created and whenever the state changes.
@@ -189,6 +196,20 @@
         the one an X11 window names.
       </description>
       <arg name="pid" type="uint"/>
+    </event>
+
+    <event name="geometry" since="8">
+      <description summary="where the window is">
+        Answers get_geometry with the window's frame, title bar included,
+        in the logical coordinates of the display that shows most of it.
+        The display is null when the window shows on none, such as while
+        it is minimized.
+      </description>
+      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </event>
   </interface>
 </protocol>

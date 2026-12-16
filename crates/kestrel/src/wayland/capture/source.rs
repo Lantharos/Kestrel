@@ -1,3 +1,6 @@
+use kestrel_protocols::area_capture::server::kestrel_area_capture_source_manager_v1::{
+    self, KestrelAreaCaptureSourceManagerV1,
+};
 use wayland_protocols::ext::image_capture_source::v1::server::{
     ext_foreign_toplevel_image_capture_source_manager_v1::{
         self, ExtForeignToplevelImageCaptureSourceManagerV1,
@@ -9,6 +12,7 @@ use wayland_server::backend::ObjectId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::capture::Source;
+use crate::rect::Rect;
 use crate::state::State;
 use crate::wayland::capture::may_capture;
 
@@ -46,6 +50,54 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for State {
         {
             let key = output.data::<u32>().copied();
             data_init.init(source, key.map(Source::Output));
+        }
+    }
+}
+
+impl GlobalDispatch<KestrelAreaCaptureSourceManagerV1, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<KestrelAreaCaptureSourceManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        may_capture(&client)
+    }
+}
+
+impl Dispatch<KestrelAreaCaptureSourceManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &KestrelAreaCaptureSourceManagerV1,
+        request: kestrel_area_capture_source_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let kestrel_area_capture_source_manager_v1::Request::CreateSource {
+            source,
+            output,
+            x,
+            y,
+            width,
+            height,
+        } = request
+        {
+            let area = output.data::<u32>().copied().and_then(|key| {
+                let (left, top) = state.output(key)?.origin;
+                Some(Source::Area(
+                    key,
+                    Rect::new(left + x, top + y, width, height),
+                ))
+            });
+            data_init.init(source, area);
         }
     }
 }

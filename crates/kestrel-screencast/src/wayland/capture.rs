@@ -124,6 +124,7 @@ pub(crate) struct Capture {
     pub(crate) source: ExtImageCaptureSourceV1,
     pub(crate) target: Target,
     shm: WlShm,
+    options: Options,
     session: ExtImageCopyCaptureSessionV1,
     frame: Option<ExtImageCopyCaptureFrameV1>,
 }
@@ -149,6 +150,7 @@ impl Capture {
         if events.stopped {
             return Err(Error::Stopped);
         }
+        events.picture.changed = false;
         Ok(Self {
             connection,
             queue,
@@ -158,6 +160,7 @@ impl Capture {
             source,
             target,
             shm,
+            options,
             session,
             frame: None,
         })
@@ -188,6 +191,17 @@ impl Capture {
         frame.damage_buffer(0, 0, width as i32, height as i32);
         frame.capture();
         self.frame = Some(frame);
+        self.queue.flush()?;
+        Ok(())
+    }
+
+    pub(crate) fn restart(&mut self) -> Result<(), Error> {
+        self.cancel();
+        self.session.destroy();
+        let handle = self.queue.handle();
+        self.session =
+            self.manager
+                .create_session(&self.source, self.options, &handle, Role::Picture);
         self.queue.flush()?;
         Ok(())
     }

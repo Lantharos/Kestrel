@@ -11,12 +11,13 @@ use crate::render::{DrawItem, Renderer};
 pub(crate) struct Readback {
     pub(crate) id: u32,
     pub(crate) row_length: u32,
+    pub(crate) region: Option<[u32; 4]>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Target {
-    Memory(vk::Buffer, u32),
-    Image(vk::Image),
+    Memory(vk::Buffer, u32, Option<[u32; 4]>),
+    Image(vk::Image, Option<[u32; 4]>),
 }
 
 #[derive(Default)]
@@ -45,10 +46,12 @@ impl Kept {
         }
     }
 
-    fn target(&self, row_length: u32) -> Target {
+    fn target(&self, readback: &Readback) -> Target {
         match &self.into {
-            Into::Memory(buffer) => Target::Memory(buffer.buffer, row_length),
-            Into::Image(texture) => Target::Image(texture.image),
+            Into::Memory(buffer) => {
+                Target::Memory(buffer.buffer, readback.row_length, readback.region)
+            }
+            Into::Image(texture) => Target::Image(texture.image, readback.region),
         }
     }
 }
@@ -71,7 +74,7 @@ impl Readbacks {
             .filter_map(|readback| {
                 let kept = self.kept.get_mut(&readback.id)?;
                 kept.last_used = serial;
-                Some(kept.target(readback.row_length))
+                Some(kept.target(readback))
             })
             .collect()
     }

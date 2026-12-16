@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::Error;
 use crate::wayland::capture::{Capture, Constraints};
-use crate::wayland::source::{CursorMode, Subject};
+use crate::wayland::source::{CursorMode, Subject, Target};
 
 pub(crate) struct Image {
     width: u32,
@@ -39,6 +39,9 @@ impl Image {
 
 pub(crate) fn save(subject: &Subject, path: &Path) -> Result<(), Error> {
     let paints_cursor = subject.cursor == CursorMode::Embedded;
+    if path.is_dir() {
+        return save_each(&subject.targets, paints_cursor, path);
+    }
     let image = match subject.targets.as_slice() {
         [target] => {
             let (constraints, bgra) = Capture::new(target, paints_cursor)?.shot()?;
@@ -56,10 +59,27 @@ pub(crate) fn save(subject: &Subject, path: &Path) -> Result<(), Error> {
         }
         _ => return Err(Error::Usage),
     };
-    write_png(path, &image)
+    write_png(path, &image, png::Compression::Balanced)
 }
 
-fn write_png(path: &Path, image: &Image) -> Result<(), Error> {
+fn save_each(targets: &[Target], paints_cursor: bool, folder: &Path) -> Result<(), Error> {
+    for (index, target) in targets.iter().enumerate() {
+        let shot = Capture::new(target, paints_cursor).and_then(|mut capture| capture.shot());
+        let Ok((constraints, bgra)) = shot else {
+            continue;
+        };
+        let image = Image::from_capture(&constraints, &bgra);
+        write_png(
+            &folder.join(format!("{index}.png")),
+            &image,
+            png::Compression::Fastest,
+        )?;
+        println!("{index} {} {}", image.width, image.height);
+    }
+    Ok(())
+}
+
+fn write_png(path: &Path, image: &Image, compression: png::Compression) -> Result<(), Error> {
     let mut encoder = png::Encoder::new(
         BufWriter::new(File::create(path)?),
         image.width,
@@ -67,6 +87,7 @@ fn write_png(path: &Path, image: &Image) -> Result<(), Error> {
     );
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(compression);
     encoder.write_header()?.write_image_data(&image.rgba)?;
     Ok(())
 }
