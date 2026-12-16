@@ -303,6 +303,7 @@ impl State {
             }
             self.damaged = true;
             self.recovery.windows_changed();
+            self.window_state_changed(id);
         }
         if self
             .windows

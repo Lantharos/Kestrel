@@ -14,6 +14,7 @@ use crate::windows::Shell;
 
 const URGENT_SINCE: u32 = 3;
 const X11_SINCE: u32 = 4;
+const FULLSCREEN_SINCE: u32 = 6;
 
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
@@ -64,6 +65,10 @@ impl State {
             flags.set(
                 kestrel_toplevel_control_v1::State::X11,
                 matches!(window.shell, Shell::X11(_)),
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::Fullscreen,
+                window.fullscreen,
             );
             flags.set(
                 kestrel_toplevel_control_v1::State::Enlarged,
@@ -142,6 +147,11 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
             );
             return;
         }
+        if control.version() >= FULLSCREEN_SINCE
+            && let Some(pid) = window.pid.and_then(|pid| u32::try_from(pid).ok())
+        {
+            control.process(pid);
+        }
         send_state(&control, flags);
         window.listing.icon.send(&control);
         window.listing.controls.0.push(control.clone());
@@ -219,6 +229,9 @@ fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_co
         state.remove(
             kestrel_toplevel_control_v1::State::X11 | kestrel_toplevel_control_v1::State::Enlarged,
         );
+    }
+    if control.version() < FULLSCREEN_SINCE {
+        state.remove(kestrel_toplevel_control_v1::State::Fullscreen);
     }
     control.state(state);
 }

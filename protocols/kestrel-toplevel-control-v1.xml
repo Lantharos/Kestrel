@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="5">
+  <interface name="kestrel_toplevel_control_manager_v1" version="6">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -62,7 +62,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="5">
+  <interface name="kestrel_toplevel_control_v1" version="6">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -79,6 +79,7 @@
       <entry name="x11" value="64" since="4" summary="the window belongs to an X11 app"/>
       <entry name="enlarged" value="128" since="4"
              summary="the X11 app draws at one pixel per point and the compositor enlarges it"/>
+      <entry name="fullscreen" value="256" since="6" summary="the window covers its whole display"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -161,6 +162,15 @@
         a name nor images, and the shell picks one from its app ID.
       </description>
       <arg name="name" type="string" allow-null="true"/>
+    </event>
+
+    <event name="process" since="6">
+      <description summary="the process that owns the window">
+        Sent once, before the first state event, when the compositor knows
+        the process the window's client runs as: the Wayland client's, or
+        the one an X11 window names.
+      </description>
+      <arg name="pid" type="uint"/>
     </event>
   </interface>
 </protocol>
