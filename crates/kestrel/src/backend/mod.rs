@@ -12,6 +12,7 @@ pub(crate) use planes::{Placed, Placement};
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
 use crate::Error;
+use crate::color::Correction;
 use crate::poller::{BACKEND, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
@@ -152,6 +153,10 @@ impl Backend {
             (Self::Native(native), DisplayRequest::Power(output, enabled)) => {
                 native.set_enabled(output, enabled)
             }
+            (Self::Native(native), DisplayRequest::Asleep(asleep)) => {
+                native.set_asleep(asleep)?;
+                Ok(Vec::new())
+            }
         }
     }
 
@@ -203,6 +208,17 @@ impl Backend {
                 Ok(())
             }
             Self::Native(native) => native.request_frame(output),
+        }
+    }
+
+    pub(crate) fn set_color(
+        &mut self,
+        output: u32,
+        correction: &Correction,
+    ) -> Result<bool, Error> {
+        match self {
+            Self::Host(_) => Ok(false),
+            Self::Native(native) => native.set_color(output, correction),
         }
     }
 

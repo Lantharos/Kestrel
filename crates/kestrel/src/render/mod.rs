@@ -263,6 +263,9 @@ impl Renderer {
         self.gpu.wait_idle()?;
         if let Some(mut view) = self.views.remove(&id) {
             view.clear(&self.gpu, &mut self.retired);
+            if let Some(tone) = view.tone {
+                self.textures.remove(tone);
+            }
         }
         Ok(())
     }
@@ -390,6 +393,7 @@ impl Renderer {
         self.readbacks.destroy(&old);
         for view in self.views.values_mut() {
             view.clear(&old, &mut self.retired);
+            view.tone = None;
         }
         let lost = self.textures.lose(&old);
         std::mem::replace(&mut self.pipelines, pipelines).destroy(&old);

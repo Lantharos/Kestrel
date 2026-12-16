@@ -2,6 +2,7 @@ mod cvt;
 pub(crate) mod device;
 mod edid;
 mod formats;
+mod gamma;
 mod head;
 mod overlay;
 mod probe;
@@ -19,6 +20,7 @@ use drm::{Device as _, DriverCapability};
 use crate::Error;
 use crate::backend::cursor::Picture;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
+use crate::color::Correction;
 use crate::rect::Rect;
 use crate::render::NewTarget;
 use crate::render::texture::DmabufParams;
@@ -204,7 +206,40 @@ impl Drm {
     pub(crate) fn ready(&self, key: u32) -> bool {
         self.heads
             .iter()
-            .any(|head| head.key() == key && !head.busy())
+            .any(|head| head.key() == key && !head.busy() && !head.asleep)
+    }
+
+    pub(crate) fn set_color(&mut self, key: u32, correction: &Correction) -> Result<bool, Error> {
+        let card = &self.card;
+        let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) else {
+            return Ok(false);
+        };
+        let applied = head.set_color(card, correction)?;
+        let subject = format!("{} colour", head.info.name);
+        self.log
+            .note(&subject, || head.gamma.describe(correction, applied));
+        Ok(applied)
+    }
+
+    pub(crate) fn set_asleep(&mut self, asleep: bool) -> Result<(), Error> {
+        if !asleep {
+            for head in self.heads.iter_mut().filter(|head| head.asleep) {
+                head.wake();
+            }
+            return Ok(());
+        }
+        let mut request = AtomicModeReq::new();
+        for head in self.heads.iter().filter(|head| !head.asleep) {
+            request.add_raw_property(head.crtc.into(), head.crtc_props.handle("ACTIVE")?, 0);
+        }
+        self.card
+            .atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request)
+            .map_err(|error| format!("could not turn the displays off: {error}"))?;
+        for head in &mut self.heads {
+            head.asleep = true;
+            self.log.note(&head.info.name, || "asleep".to_owned());
+        }
+        Ok(())
     }
 
     pub(crate) fn add_target(&mut self, key: u32, target: NewTarget) -> Result<(), Error> {

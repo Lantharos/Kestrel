@@ -96,6 +96,9 @@ impl State {
     }
 
     fn candidates(&self, output: &Output) -> Vec<Candidate<'_>> {
+        if self.color.drawn_by_shader(output.key()) {
+            return Vec::new();
+        }
         self.free_on(output)
             .into_iter()
             .filter_map(|element| self.candidate(output, element))
@@ -181,7 +184,7 @@ impl State {
             .retain(|damage| !kept.iter().any(|rect| rect.intersect(*damage) == *damage));
         output.damage.extend(moved);
         output.lifted = lifted;
-        if output.damage.is_empty() {
+        if output.damage.is_empty() && !output.recolored {
             if backend.flip_planes(key)? {
                 self.queue_presentation(index);
             }

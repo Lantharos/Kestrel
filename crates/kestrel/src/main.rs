@@ -2,6 +2,7 @@ mod access;
 mod activation;
 mod backend;
 mod capture;
+mod color;
 mod event_loop;
 mod gpu;
 mod health;

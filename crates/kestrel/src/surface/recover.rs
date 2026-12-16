@@ -61,6 +61,7 @@ impl State {
         for output in &mut self.outputs {
             output.damage_all();
         }
+        self.color.redo();
         self.damaged = true;
         self.health.set_recovering(false);
         Ok(())

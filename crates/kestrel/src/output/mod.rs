@@ -44,6 +44,7 @@ pub(crate) struct Output {
     pub(crate) placed: Transform,
     pub(crate) adaptive_sync: bool,
     pub(crate) lifted: Vec<Lifted>,
+    pub(crate) recolored: bool,
     default_scale_120: u32,
 }
 
@@ -73,6 +74,7 @@ impl Output {
             placed: Transform::Normal,
             adaptive_sync: true,
             lifted: Vec::new(),
+            recolored: false,
             default_scale_120,
         };
         output.apply_scale();
@@ -182,6 +184,7 @@ impl State {
         self.disabled_outputs
             .retain(|disabled| disabled.key != info.key);
         let origin = (self.layout_bounds().x1, 0);
+        self.color.output_added(info.key, info.colord.clone());
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
         self.outputs.push(output);
         self.layout_changed();
@@ -196,6 +199,7 @@ impl State {
         else {
             return self.add_output(info);
         };
+        self.color.output_changed(info.key);
         let output = &mut self.outputs[index];
         output.default_scale_120 = info.scale_120;
         output.info = info;
@@ -228,6 +232,7 @@ impl State {
         };
         let output = self.outputs.remove(index);
         self.health.stop_waiting(key);
+        self.color.output_removed(key);
         self.scanned_off(key);
         for feedback in output.presenting {
             feedback.discarded();

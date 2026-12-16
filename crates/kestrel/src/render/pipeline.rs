@@ -78,6 +78,7 @@ pub(crate) struct Pipelines {
     pub(crate) set_layout: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) surface: vk::Pipeline,
+    pub(crate) finish: vk::Pipeline,
     pub(crate) down: vk::Pipeline,
     pub(crate) up: vk::Pipeline,
     pub(crate) glass: vk::Pipeline,
@@ -146,6 +147,7 @@ impl Pipelines {
         };
         Ok(Self {
             surface: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_main", true)?,
+            finish: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_finish", true)?,
             down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
             up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
             glass: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_glass", true)?,
@@ -163,6 +165,7 @@ impl Pipelines {
         unsafe {
             for pipeline in [
                 self.surface,
+                self.finish,
                 self.down,
                 self.up,
                 self.glass,

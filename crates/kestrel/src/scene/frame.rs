@@ -29,6 +29,12 @@ impl State {
             self.update_window_outputs();
         }
         self.forget_scanouts(backend);
+        if !self.display_power.on {
+            for output in &mut self.outputs {
+                output.damage.clear();
+            }
+            return Ok(());
+        }
         if self.turning_finished() {
             self.finish_turning()?;
         }
@@ -39,7 +45,7 @@ impl State {
         let mut ready = Vec::new();
         for index in 0..self.outputs.len() {
             let output = &self.outputs[index];
-            if !output.damage.is_empty()
+            if (!output.damage.is_empty() || output.recolored)
                 && backend.ready(output.key())
                 && (turning == Some(output.key()) || !self.scan_out(backend, index)?)
                 && self.lift(backend, index)?
@@ -93,6 +99,7 @@ impl State {
             self.queue_presentation(index);
             let output = &mut self.outputs[index];
             output.damage.clear();
+            output.recolored = false;
         }
         self.capture_drawn()?;
         let (fence, presentations) = self.renderer.submit()?;

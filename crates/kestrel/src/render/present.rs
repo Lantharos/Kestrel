@@ -50,7 +50,7 @@ impl Renderer {
                 .filter(|rect| !rect.is_empty())
                 .collect()
         };
-        if damage.is_empty() {
+        if damage.is_empty() && !view.recolor {
             return Ok(false);
         }
         glass::spread_damage(items, &mut damage, full);
@@ -60,11 +60,15 @@ impl Renderer {
         let frame_number = view.history.record(changed);
         let index =
             view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
-        let missed = glass::spread_region(
-            items,
-            view.history.since(view.targets[index].rendered, full),
-            full,
-        );
+        let missed = if view.recolor {
+            full
+        } else {
+            glass::spread_region(
+                items,
+                view.history.since(view.targets[index].rendered, full),
+                full,
+            )
+        };
         let target = &view.targets[index];
         let output = TargetDraw {
             image: target.image,
@@ -72,13 +76,20 @@ impl Renderer {
             fresh: target.rendered.is_none(),
             readbacks,
         };
-        if view.transform == Transform::Normal && spin.is_none() {
+        let tone = view.tone.map(|tone| {
+            let texture = self.textures.get_mut(tone);
+            texture.last_used = self.serial;
+            texture.view
+        });
+        if view.transform == Transform::Normal && spin.is_none() && tone.is_none() {
+            view.canvas_stale = view.canvas.is_some();
             Draw::new(self, logical, view.blur.as_mut()).record(items, output, missed, clear);
         } else {
-            let fresh = view.canvas.is_none();
-            if fresh {
+            if view.canvas.is_none() {
                 view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
+                view.canvas_stale = true;
             }
+            let fresh = std::mem::take(&mut view.canvas_stale);
             let canvas = view.canvas.as_ref().expect("the canvas was just made");
             let region = if fresh || spin.is_some() {
                 full
@@ -87,20 +98,37 @@ impl Renderer {
             };
             let turn = Turn {
                 transform: view.transform,
+                tone,
                 region: map_rect(view.transform, missed, (logical.0 as i32, logical.1 as i32)),
                 size: view.size,
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut());
-            draw.record_canvas(items, canvas, fresh, region, clear);
+            if !region.is_empty() {
+                draw.record_canvas(items, canvas, fresh, region, clear);
+            }
             match spin {
                 Some(spin) => draw.spin(canvas, output, turn, spin),
                 None => draw.turn(canvas, output, turn),
             }
-            damage = damage
-                .iter()
-                .map(|rect| map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32)))
-                .collect();
+            damage = if view.recolor {
+                vec![map_rect(
+                    view.transform,
+                    full,
+                    (logical.0 as i32, logical.1 as i32),
+                )]
+            } else {
+                damage
+                    .iter()
+                    .map(|rect| {
+                        map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32))
+                    })
+                    .collect()
+            };
         }
+        if view.recolor && view.transform == Transform::Normal && tone.is_none() {
+            damage = vec![full];
+        }
+        view.recolor = false;
         view.targets[index].rendered = Some(frame_number);
         view.resized = false;
         self.drawn.push(Drawn {

@@ -53,12 +53,12 @@ impl Draw<'_> {
             spin: [angle.cos(), angle.sin()],
             clip,
         };
-        self.bind_source(self.renderer.pipelines.surface, canvas.view);
+        self.bind_canvas(canvas.view, turn.tone);
         let canvas_size = (screen.0 * spin.scale, screen.1 * spin.scale);
         self.push(bytemuck::bytes_of(&quad(canvas_size, spin.angle, 1.0)));
         if let Some(picture) = spin.picture {
             let texture = self.renderer.textures.get(picture.texture);
-            self.bind_source(self.renderer.pipelines.surface, texture.view);
+            self.bind_canvas(texture.view, turn.tone);
             self.push(bytemuck::bytes_of(&quad(
                 picture.size,
                 picture.angle,

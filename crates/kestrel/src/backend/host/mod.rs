@@ -182,6 +182,7 @@ impl Host {
             overlay_formats: Vec::new(),
             vrr_capable: false,
             largest: self.physical_size(output),
+            colord: None,
         }
     }
 

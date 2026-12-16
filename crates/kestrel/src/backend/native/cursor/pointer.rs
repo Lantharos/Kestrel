@@ -57,6 +57,7 @@ impl Pointer {
     ) -> Result<(), Error> {
         if state.captures.paint_cursors()
             || state.pointer_grown()
+            || state.color.toned()
             || drm.heads().iter().any(|head| head.cursor.is_none())
         {
             show_on_plane(state, false);

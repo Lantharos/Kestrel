@@ -13,6 +13,7 @@ use crate::backend::cursor::Picture;
 use crate::backend::native::cursor::CursorPlane;
 use crate::backend::native::drm::cvt::reduced_blanking;
 use crate::backend::native::drm::device::{Card, Props};
+use crate::backend::native::drm::gamma::Gamma;
 use crate::backend::native::drm::overlay::OverlayPlane;
 use crate::backend::native::drm::probe::display_mode;
 use crate::backend::native::drm::scanout::ClientFramebuffer;
@@ -59,7 +60,7 @@ pub(crate) struct Head {
     modes: Vec<Mode>,
     mode_blob: u64,
     connector_props: Props,
-    crtc_props: Props,
+    pub(super) crtc_props: Props,
     pub(super) primary_props: Props,
     framebuffers: HashMap<u32, Framebuffer>,
     pub(super) clients: HashMap<u64, ClientFramebuffer>,
@@ -72,6 +73,8 @@ pub(crate) struct Head {
     cursor_dirty: bool,
     pub(super) vrr: bool,
     pub(crate) wants_vrr: bool,
+    pub(super) gamma: Gamma,
+    pub(crate) asleep: bool,
 }
 
 pub(crate) enum Presented {
@@ -102,9 +105,11 @@ impl Head {
             Some(plane) => Some(CursorPlane::new(card, plane, cursor_size)?),
             None => None,
         };
+        let crtc_props = card.props(assignment.crtc)?;
         Ok(Self {
             connector_props: card.props(assignment.connector)?,
-            crtc_props: card.props(assignment.crtc)?,
+            gamma: Gamma::of(&crtc_props),
+            crtc_props,
             primary_props: card.props(assignment.primary)?,
             info: assignment.info,
             connector: assignment.connector,
@@ -128,6 +133,7 @@ impl Head {
             cursor_dirty: false,
             vrr: false,
             wants_vrr: false,
+            asleep: false,
         })
     }
 
@@ -249,6 +255,7 @@ impl Head {
         self.add_overlays(&mut request)?;
         self.add_vrr(&mut request)?;
         self.add_cursor(&mut request)?;
+        self.add_color(&mut request, self.modeset)?;
         if let Err(error) = card.atomic_commit(flags, request) {
             if let Some(blob) = damage_blob {
                 let _ = card.destroy_property_blob(blob);
@@ -266,6 +273,7 @@ impl Head {
             return Err(format!("could not show a frame on {}: {error}", self.info.name).into());
         }
         self.vrr = self.wants_vrr && self.vrr_capable();
+        self.color_committed(card);
         self.modeset = false;
         self.fallback = None;
         self.in_flight = Some(Flip {
@@ -366,19 +374,21 @@ impl Head {
             self.cursor_dirty = true;
         }
         self.cursor_dirty |= cursor.place(position);
-        if self.cursor_dirty && !self.busy() && !self.modeset {
-            self.commit_cursor(card)?;
+        if self.cursor_dirty && !self.busy() && !self.modeset && !self.asleep {
+            self.commit_updates(card)?;
         }
         Ok(())
     }
 
-    fn commit_cursor(&mut self, card: &Card) -> Result<(), Error> {
+    pub(super) fn commit_updates(&mut self, card: &Card) -> Result<(), Error> {
         let mut request = AtomicModeReq::new();
         self.add_cursor(&mut request)?;
+        self.add_color(&mut request, false)?;
         card.atomic_commit(
             AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
             request,
         )?;
+        self.color_committed(card);
         self.in_flight = Some(Flip {
             content: None,
             damage_blob: None,
@@ -417,14 +427,14 @@ impl Head {
         }
         flipped.left_screen.retain(|&key| !self.shows(key));
         self.destroy_retired(card);
-        if self.cursor_dirty && self.cursor.is_some() {
-            self.commit_cursor(card)?;
+        if ((self.cursor_dirty && self.cursor.is_some()) || self.color_pending()) && !self.asleep {
+            self.commit_updates(card)?;
         }
         Ok(flipped)
     }
 
     pub(crate) fn request_vblank(&mut self, card: &Card) -> Result<(), Error> {
-        if self.busy() || self.modeset {
+        if self.busy() || self.modeset || self.asleep {
             return Ok(());
         }
         card.wait_vblank(
@@ -435,6 +445,12 @@ impl Head {
         )?;
         self.vblank_requested = true;
         Ok(())
+    }
+
+    pub(crate) fn wake(&mut self) {
+        self.asleep = false;
+        self.modeset = true;
+        self.cursor_dirty = true;
     }
 
     pub(crate) fn paused(&mut self) {
@@ -455,6 +471,7 @@ impl Head {
             cursor.destroy(card);
         }
         self.destroy_clients(card);
+        self.gamma.destroy(card);
         let _ = card.destroy_property_blob(self.mode_blob);
     }
 }

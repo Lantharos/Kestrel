@@ -384,3 +384,63 @@ pub mod window {
         wayland_scanner::generate_server_code!("../../protocols/kestrel-window-v1.xml");
     }
 }
+
+pub mod color {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+        use wayland_client::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_client::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-color-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-color-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+        use wayland_server::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_server::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-color-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-color-v1.xml");
+    }
+}
+
+pub mod display_power {
+    #[cfg(feature = "client")]
+    pub mod client {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_client;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-display-power-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("../../protocols/kestrel-display-power-v1.xml");
+    }
+
+    #[cfg(feature = "server")]
+    pub mod server {
+        #[allow(clippy::single_component_path_imports)]
+        use wayland_server;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("../../protocols/kestrel-display-power-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("../../protocols/kestrel-display-power-v1.xml");
+    }
+}

@@ -1,6 +1,7 @@
 mod damage;
 mod format;
 mod target;
+mod tone;
 mod view;
 
 pub(crate) use damage::DamageHistory;

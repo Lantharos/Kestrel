@@ -19,6 +19,9 @@ var<immediate> draw: Draw;
 
 @group(0) @binding(0) var surface: texture_2d<f32>;
 @group(0) @binding(1) var surface_sampler: sampler;
+@group(0) @binding(2) var tone: texture_2d<f32>;
+
+const TONE_ENTRIES: f32 = 256.0;
 
 struct SurfaceOut {
     @builtin(position) position: vec4<f32>,
@@ -79,4 +82,16 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
         color = color * (1.0 - band) + vec4<f32>(OUTLINE.rgb, 1.0) * band;
     }
     return color * clamp(0.5 - distance, 0.0, 1.0) * draw.opacity;
+}
+
+fn toned(value: f32) -> vec4<f32> {
+    let at = (clamp(value, 0.0, 1.0) * (TONE_ENTRIES - 1.0) + 0.5) / TONE_ENTRIES;
+    return textureSampleLevel(tone, surface_sampler, vec2<f32>(at, 0.5), 0.0);
+}
+
+@fragment
+fn fs_finish(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+    let color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
+    let toned = vec4<f32>(toned(color.r).r, toned(color.g).g, toned(color.b).b, 1.0);
+    return toned * draw.opacity * clip_coverage(surface_in.position.xy);
 }

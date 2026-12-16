@@ -15,6 +15,7 @@ use crate::Error;
 use crate::backend::Xkb;
 use crate::backend::keyboard::KeyAction;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
+use crate::color::Correction;
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
@@ -254,6 +255,21 @@ impl Native {
             return Ok(());
         }
         self.pointer.update(&mut self.drm, state, moved)
+    }
+
+    pub(crate) fn set_color(
+        &mut self,
+        output: u32,
+        correction: &Correction,
+    ) -> Result<bool, Error> {
+        self.drm.set_color(output, correction)
+    }
+
+    pub(crate) fn set_asleep(&mut self, asleep: bool) -> Result<(), Error> {
+        if !self.session.borrow().active() {
+            return Ok(());
+        }
+        self.drm.set_asleep(asleep)
     }
 
     pub(crate) fn set_vrr(&mut self, output: u32, wanted: bool) {

@@ -123,13 +123,15 @@ impl<'a> Probe<'a> {
         let overlays = self.overlays(crtc, primary, heads)?;
         let preferred = display_mode(&mode);
         let DisplayMode { size, refresh } = preferred;
+        let name = format!(
+            "{}-{}",
+            connector.interface().as_str(),
+            connector.interface_id()
+        );
+        let colord = Some(edid::colord_device(identity.as_ref(), &name));
         let info = OutputInfo {
             key: u32::from(connector.handle()),
-            name: format!(
-                "{}-{}",
-                connector.interface().as_str(),
-                connector.interface_id()
-            ),
+            name,
             make: identity
                 .as_ref()
                 .map_or_else(|| "Unknown".into(), |identity| identity.make.clone()),
@@ -156,6 +158,7 @@ impl<'a> Probe<'a> {
                 .collect(),
             scanout_formats,
             overlay_formats: overlays.iter().flat_map(OverlayPlane::formats).collect(),
+            colord,
         };
         Ok(Some(Assignment {
             connector: connector.handle(),

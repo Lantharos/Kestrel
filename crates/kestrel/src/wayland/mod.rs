@@ -1,6 +1,7 @@
 mod activation;
 mod capture;
 mod core;
+mod display;
 mod displays;
 pub(crate) mod glass;
 mod idle;
@@ -17,6 +18,7 @@ use wayland_server::backend::ClientData;
 use wayland_server::{Client, DisplayHandle};
 
 pub(crate) use core::DmabufFeedback;
+pub(crate) use display::DisplayPower;
 pub(crate) use displays::DisplayManager;
 pub(crate) use socket::Listener;
 
@@ -47,6 +49,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     shortcuts::create_globals(display);
     text::create_globals(display);
     displays::create_global(display);
+    display::create_globals(display);
     xwayland::create_globals(display);
     crate::output::create_xdg_global(display);
     crate::trust::create_global(display);

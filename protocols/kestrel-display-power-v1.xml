@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_display_power_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="turn the displays off and on">
+    Lets a shell turn every display off, such as when the person presses the
+    power key or the session has been idle and locked for a while, and follow
+    whether they are on. Displays that are off show nothing and their
+    clients get no frame callbacks.
+  </description>
+
+  <interface name="kestrel_display_power_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+
+    <request name="get_power">
+      <arg name="id" type="new_id" interface="kestrel_display_power_v1"/>
+    </request>
+  </interface>
+
+  <interface name="kestrel_display_power_v1" version="1">
+    <request name="destroy" type="destructor"/>
+
+    <enum name="mode">
+      <entry name="off" value="0"/>
+      <entry name="on" value="1"/>
+    </enum>
+
+    <request name="set_mode">
+      <description summary="turn the displays off or on">
+        Displays that are off come back on by themselves at the next key
+        press, click, scroll, pointer movement or touch.
+      </description>
+      <arg name="mode" type="uint" enum="mode"/>
+    </request>
+
+    <event name="mode">
+      <description summary="whether the displays are on">
+        Sent once when the object is created and again whenever it changes.
+        When input turns the displays back on, this event follows the events
+        that input caused, so a client can tell an input that only woke the
+        displays.
+      </description>
+      <arg name="mode" type="uint" enum="mode"/>
+    </event>
+  </interface>
+</protocol>

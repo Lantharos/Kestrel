@@ -127,7 +127,11 @@ impl State {
     }
 
     pub(crate) fn wants_frame(&self, output: u32) -> bool {
+        if !self.display_power.on {
+            return false;
+        }
         self.animating()
+            || self.color.transitioning()
             || self
                 .cursor_surface_on(output)
                 .and_then(|id| self.surfaces.get(&id))

@@ -5,6 +5,7 @@ use crate::gpu::Gpu;
 use crate::output::oriented;
 use crate::render::blur::{BlurImages, Level};
 use crate::render::output::{DamageHistory, NewTarget, OutputFormat, Target};
+use crate::render::texture::TextureId;
 
 const MAX_TARGETS: usize = 4;
 
@@ -17,6 +18,9 @@ pub(crate) struct View {
     pub(crate) blur: Option<BlurImages>,
     pub(crate) transform: Transform,
     pub(crate) canvas: Option<Level>,
+    pub(crate) canvas_stale: bool,
+    pub(crate) tone: Option<TextureId>,
+    pub(crate) recolor: bool,
 }
 
 impl View {
@@ -30,6 +34,9 @@ impl View {
             blur: None,
             transform: Transform::Normal,
             canvas: None,
+            canvas_stale: false,
+            tone: None,
+            recolor: false,
         }
     }
 

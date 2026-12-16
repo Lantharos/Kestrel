@@ -5,9 +5,10 @@ use wayland_server::Display;
 
 use crate::Error;
 use crate::backend::{Backend, Choice, Event};
+use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, Poller,
+    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, LAUNCHES, LISTENER, ORIENTATION, PROFILES, Poller,
     SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, XWAYLAND,
 };
 use crate::recovery::Recovery;
@@ -66,6 +67,11 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
         .poller
         .watch(state.activation.launches.fd(), LAUNCHES)?;
     state.xwayland = Xwayland::open(&state.poller);
+    if matches!(backend, Backend::Native(_)) {
+        let colord = Colord::start()?;
+        state.poller.watch(colord.fd(), PROFILES)?;
+        state.color.follow_profiles(colord);
+    }
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
@@ -103,6 +109,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
             }
         }
         state.step_access();
+        state.apply_colors(&mut backend)?;
         backend.update_cursor(&mut state)?;
         let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
         for &key in &keys {
@@ -158,6 +165,7 @@ pub(crate) fn run(choice: Choice, command: &[String]) -> Result<(), Error> {
                 LAUNCHES => state.launches_timed_out(),
                 IBUS => state.input_sources.ibus_changed(),
                 ORIENTATION => state.orientation_sensed(),
+                PROFILES => state.color.profiles_changed(),
                 token => {
                     if let Some(injected) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, injected)?;
@@ -202,6 +210,7 @@ fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Resul
 
 fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
     for event in events {
+        let wakes = wakes_displays(&event);
         if is_input(&event) {
             state.idle.input();
         }
@@ -234,8 +243,10 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 state.release_timed(output, time);
                 state.damaged |= state.animating();
                 state.send_frame_callbacks(output, time);
+                state.step_color();
             }
             Event::Vblank { output, time } => {
+                state.step_color();
                 state.release_barriers(output);
                 state.release_timed(output, time);
                 state.damaged |= state.animating();
@@ -290,6 +301,9 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::RepeatInfo { rate, delay } => state.repeat_changed(rate, delay),
             Event::NextInputSource => state.next_input_source(),
         }
+        if wakes {
+            state.set_display_power(true);
+        }
     }
     Ok(())
 }
@@ -305,6 +319,13 @@ fn touch_mode(event: &Event) -> Option<bool> {
         | Event::Axis { .. }
         | Event::Gesture(_) => Some(false),
         _ => None,
+    }
+}
+
+fn wakes_displays(event: &Event) -> bool {
+    match event {
+        Event::Key { pressed, .. } | Event::PointerButton { pressed, .. } => *pressed,
+        event => is_input(event),
     }
 }
 

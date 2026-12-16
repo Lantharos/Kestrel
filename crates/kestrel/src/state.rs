@@ -2,6 +2,7 @@ use crate::access::Access;
 use crate::activation::Activation;
 use crate::backend::cursor::Theme;
 use crate::capture::Captures;
+use crate::color::Color;
 use crate::motion::Motions;
 use crate::settings::{GlassChoice, Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -26,10 +27,10 @@ use crate::seat::{Idle, InputSources, Seat};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, Surface};
 use crate::trust::{Permitted, SecurityContexts};
-use crate::wayland::DisplayManager;
 use crate::wayland::DmabufFeedback;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
+use crate::wayland::{DisplayManager, DisplayPower};
 use crate::windows::Windows;
 use crate::xwayland::Xwayland;
 
@@ -96,6 +97,8 @@ pub(crate) struct State {
     pub(crate) security_contexts: SecurityContexts,
     pub(crate) recovery: Recovery,
     pub(crate) health: Health,
+    pub(crate) color: Color,
+    pub(crate) display_power: DisplayPower,
     serial: u32,
     started: Instant,
 }
@@ -170,6 +173,8 @@ impl State {
             security_contexts: SecurityContexts::default(),
             recovery,
             health,
+            color: Color::default(),
+            display_power: DisplayPower::default(),
             serial: 0,
             started: Instant::now(),
         })
