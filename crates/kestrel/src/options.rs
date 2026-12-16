@@ -1,12 +1,54 @@
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::process::CommandExt;
+use std::process::Command;
+
 use crate::Error;
 use crate::backend::Choice;
 
-const PEEK_HOST: &str = "roof-peek";
+const PEEK_HOST: &str = "/usr/libexec/roof/peek";
+const ROOF_BUILD: &str = "ROOF_BUILDDIR";
+const HANDED: [&str; 2] = ["PEEK_OWNER_FD", "PEEK_READY_FD"];
+
+/// The descriptors peek run hands the program of a hidden display, kept
+/// from everything else Kestrel starts.
+#[derive(Default)]
+pub(crate) struct Handed(Vec<OwnedFd>);
+
+impl Handed {
+    fn take() -> Result<Self, Error> {
+        let mut handed = Vec::new();
+        for name in HANDED {
+            let Ok(number) = std::env::var(name) else {
+                continue;
+            };
+            let fd = unsafe { OwnedFd::from_raw_fd(number.parse()?) };
+            rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
+            handed.push(fd);
+        }
+        Ok(Self(handed))
+    }
+
+    pub(crate) fn pass_to(&self, command: &mut Command) {
+        let numbers: Vec<RawFd> = self.0.iter().map(AsRawFd::as_raw_fd).collect();
+        unsafe {
+            command.pre_exec(move || {
+                for &fd in &numbers {
+                    if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+}
 
 pub(crate) struct Options {
     pub(crate) choice: Choice,
     pub(crate) socket: Option<String>,
     pub(crate) command: Vec<String>,
+    pub(crate) handed: Handed,
 }
 
 impl Options {
@@ -15,6 +57,7 @@ impl Options {
             choice: Choice::Automatic,
             socket: None,
             command: Vec::new(),
+            handed: Handed::default(),
         };
         let mut headless = false;
         let mut peek = false;
@@ -49,10 +92,15 @@ impl Options {
             if !options.command.is_empty() {
                 return Err("--peek starts its own program".into());
             }
-            options.command.push(PEEK_HOST.into());
+            options.command.push(peek_host());
+            options.handed = Handed::take()?;
         }
         Ok(options)
     }
+}
+
+fn peek_host() -> String {
+    std::env::var(ROOF_BUILD).map_or_else(|_| PEEK_HOST.into(), |build| format!("{build}/peek"))
 }
 
 fn parse_size(text: &str) -> Result<(u32, u32), Error> {

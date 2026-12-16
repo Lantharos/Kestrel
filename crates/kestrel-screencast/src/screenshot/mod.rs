@@ -1,4 +1,5 @@
 mod compose;
+mod settle;
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -37,14 +38,19 @@ impl Image {
     }
 }
 
-pub(crate) fn save(subject: &Subject, path: &Path) -> Result<(), Error> {
+pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), Error> {
     let paints_cursor = subject.cursor == CursorMode::Embedded;
     if path.is_dir() {
         return save_each(&subject.targets, paints_cursor, path);
     }
     let image = match subject.targets.as_slice() {
         [target] => {
-            let (constraints, bgra) = Capture::new(target, paints_cursor)?.shot()?;
+            let mut capture = Capture::new(target, paints_cursor)?;
+            let (constraints, bgra) = if settled {
+                capture.settled_shot()?
+            } else {
+                capture.shot()?
+            };
             Image::from_capture(&constraints, &bgra)
         }
         [] => {

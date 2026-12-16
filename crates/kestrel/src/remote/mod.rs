@@ -1,3 +1,4 @@
+mod confine;
 mod connection;
 mod devices;
 mod inject;
@@ -11,6 +12,7 @@ use kestrel_protocols::remote_input::server::kestrel_remote_input_session_v1::{
 use reis::request::EisRequest;
 use wayland_server::Resource;
 
+pub(crate) use confine::{Confined, Delivery};
 pub(crate) use inject::Injected;
 
 use crate::backend::Event;
@@ -28,6 +30,7 @@ pub(crate) struct Remote {
 struct Session {
     resource: KestrelRemoteInputSessionV1,
     aims: Vec<Aim>,
+    confined: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -41,7 +44,19 @@ impl State {
         self.remote.sessions.push(Session {
             resource,
             aims: Vec::new(),
+            confined: false,
         });
+    }
+
+    pub(crate) fn confine_remote(&mut self, resource: &KestrelRemoteInputSessionV1) {
+        if let Some(session) = self
+            .remote
+            .sessions
+            .iter_mut()
+            .find(|session| session.resource == *resource)
+        {
+            session.confined = true;
+        }
     }
 
     pub(crate) fn aim_remote(
@@ -103,17 +118,18 @@ impl State {
         }
     }
 
-    pub(crate) fn remote_ready(&mut self, token: u64) -> Option<Vec<Injected>> {
+    pub(crate) fn remote_ready(&mut self, token: u64) -> Option<Delivery> {
         let index = self
             .remote
             .connections
             .iter()
             .position(|connection| connection.token == token)?;
+        let confined = self.confined_of(index);
         let requests = match self.remote.connections[index].read() {
             Ok(requests) => requests,
             Err(error) => {
                 eprintln!("kestrel: a remote input connection ended: {error}");
-                return Some(self.close_remote(token));
+                return Some(Delivery::unconfined(self.close_remote(token)));
             }
         };
         let aims = self.aims_of(index);
@@ -126,7 +142,7 @@ impl State {
         for request in requests {
             if matches!(request, EisRequest::Disconnect) {
                 injected.extend(self.close_remote(token));
-                return Some(injected);
+                return Some(Delivery { injected, confined });
             }
             if let EisRequest::Bind(bind) = &request {
                 let sizes = self.aim_sizes(&aims);
@@ -137,7 +153,7 @@ impl State {
             injected.extend(self.remote.connections[index].inject(request, &aims, &places, time));
         }
         self.remote.connections[index].flush();
-        Some(injected)
+        Some(Delivery { injected, confined })
     }
 
     pub(crate) fn inject(&mut self, event: Event) {
@@ -169,14 +185,37 @@ impl State {
         }
     }
 
-    fn aims_of(&self, index: usize) -> Vec<Aim> {
+    fn session_of(&self, index: usize) -> Option<&Session> {
         let session = &self.remote.connections[index].session;
         self.remote
             .sessions
             .iter()
             .find(|known| known.resource.id() == *session)
+    }
+
+    fn aims_of(&self, index: usize) -> Vec<Aim> {
+        self.session_of(index)
             .map(|known| known.aims.clone())
             .unwrap_or_default()
+    }
+
+    fn confined_of(&self, index: usize) -> Option<Confined> {
+        let session = self.session_of(index).filter(|session| session.confined)?;
+        let windows = session
+            .aims
+            .iter()
+            .map(|aim| match &aim.source {
+                Source::Window(window) => Some(window.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+        let held = &self.remote.connections[index].held;
+        Some(Confined {
+            session: session.resource.clone(),
+            windows,
+            person_holds: held.others_than(&self.seat.pressed, self.seat.buttons),
+        })
     }
 
     fn aim_sizes(&self, aims: &[Aim]) -> Vec<Option<(u32, u32)>> {

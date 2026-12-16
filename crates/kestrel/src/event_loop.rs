@@ -15,7 +15,7 @@ use crate::poller::{
     XWAYLAND,
 };
 use crate::recovery::Recovery;
-use crate::remote::Injected;
+use crate::remote::{Delivery, Injected};
 use crate::render::Renderer;
 use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
@@ -30,6 +30,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         choice,
         socket,
         command,
+        handed,
     } = options;
     let listener = Listener::open(socket)?;
     let socket = listener.name()?.to_owned();
@@ -111,10 +112,12 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             Some(display) => child.env("DISPLAY", display),
             None => child.env_remove("DISPLAY"),
         };
+        handed.pass_to(&mut child);
         let child = child.spawn()?;
         let ended = pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
         session = Some((child, state.poller.own(ended)?));
     }
+    drop(handed);
     let session_token = session.as_ref().map(|(_, token)| *token);
 
     while state.running {
@@ -182,7 +185,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 DISPLAY => {
                     display.dispatch_clients(&mut state)?;
                     let injected = state.take_injected();
-                    deliver_remote(&mut state, &mut backend, injected)?;
+                    deliver_remote(&mut state, &mut backend, Delivery::unconfined(injected))?;
                 }
                 token if Some(token) == session_token => state.running = false,
                 SETTINGS => state.settings_changed(),
@@ -199,8 +202,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 POWER_PROFILE => state.power_profile_changed(),
                 PALETTE => state.palette_changed(),
                 token => {
-                    if let Some(injected) = state.remote_ready(token) {
-                        deliver_remote(&mut state, &mut backend, injected)?;
+                    if let Some(delivery) = state.remote_ready(token) {
+                        deliver_remote(&mut state, &mut backend, delivery)?;
                     } else if !state.unblock(token)
                         && !state.x11_transfer(token)
                         && !state.security_context_ready(token)
@@ -223,14 +226,38 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
 fn deliver_remote(
     state: &mut State,
     backend: &mut Backend,
-    injected: Vec<Injected>,
+    delivery: Delivery,
 ) -> Result<(), Error> {
-    for input in injected {
-        let events = match input {
-            Injected::Event(event) => vec![*event],
-            Injected::Key { time, key, pressed } => backend.remote_key(time, key, pressed),
-        };
-        handle_events(state, events)?;
+    let Some(confined) = delivery.confined else {
+        for input in delivery.injected {
+            let events = match input {
+                Injected::Event(event) => vec![*event],
+                Injected::Key { time, key, pressed } => backend.remote_key(time, key, pressed),
+            };
+            handle_events(state, events)?;
+        }
+        return Ok(());
+    };
+    let mut dropped = None;
+    for input in delivery.injected {
+        if let Some(reason) = state.blocks(&input, &confined) {
+            dropped = Some(reason);
+            continue;
+        }
+        match input {
+            Injected::Event(event) => handle_events(state, vec![*event])?,
+            Injected::Key { time, key, pressed } => {
+                for event in backend.remote_key(time, key, pressed) {
+                    match event {
+                        Event::Key { time, key, pressed } => state.send_key(time, key, pressed),
+                        event => handle_events(state, vec![event])?,
+                    }
+                }
+            }
+        }
+    }
+    if let Some(reason) = dropped {
+        confined.dropped(reason);
     }
     Ok(())
 }

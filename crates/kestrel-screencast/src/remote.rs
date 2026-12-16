@@ -4,12 +4,12 @@ use std::os::fd::{AsFd, OwnedFd};
 
 use kestrel_protocols::remote_input::client::{
     kestrel_remote_input_manager_v1::KestrelRemoteInputManagerV1,
-    kestrel_remote_input_session_v1::{Devices, KestrelRemoteInputSessionV1},
+    kestrel_remote_input_session_v1::{self, Devices, KestrelRemoteInputSessionV1, Reason},
 };
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 use wayland_client::globals::registry_queue_init;
-use wayland_client::{Connection, EventQueue, delegate_noop};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop};
 
 use crate::Error;
 use crate::wayland::capture::Events;
@@ -17,16 +17,23 @@ use crate::wayland::source::{self, Subject};
 
 const SOCKETS_PER_MESSAGE: usize = 4;
 
-pub(crate) fn run(subject: &Subject) -> Result<(), Error> {
+const CONFINED_SINCE: u32 = 2;
+
+pub(crate) fn run(subject: &Subject, confined: bool) -> Result<(), Error> {
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<Events>(&connection)?;
     let handle = queue.handle();
-    let manager: KestrelRemoteInputManagerV1 = globals.bind(&handle, 1..=1, ())?;
+    let lowest = if confined { CONFINED_SINCE } else { 1 };
+    let manager: KestrelRemoteInputManagerV1 =
+        globals.bind(&handle, lowest..=CONFINED_SINCE, ())?;
     let session = manager.create_session(&handle, ());
     let mut events = Events::default();
     for target in &subject.targets {
         let (source, resolved) = source::create(target, &globals, &mut queue, &mut events)?;
         session.add_source(&source, resolved.mapping_id());
+    }
+    if confined {
+        session.confine();
     }
     queue.roundtrip(&mut events)?;
     println!("ready");
@@ -56,6 +63,10 @@ fn serve(
             let Some((devices, sockets)) = receive(&control)? else {
                 return Ok(());
             };
+            if sockets.is_empty() {
+                queue.roundtrip(events)?;
+                println!("synced");
+            }
             for socket in sockets {
                 session.connect(socket.as_fd(), Devices::from_bits_truncate(devices));
             }
@@ -95,4 +106,19 @@ fn receive(control: &impl AsFd) -> Result<Option<(u32, Vec<OwnedFd>)>, Error> {
 }
 
 delegate_noop!(Events: KestrelRemoteInputManagerV1);
-delegate_noop!(Events: KestrelRemoteInputSessionV1);
+
+impl Dispatch<KestrelRemoteInputSessionV1, ()> for Events {
+    fn event(
+        _: &mut Self,
+        _: &KestrelRemoteInputSessionV1,
+        event: kestrel_remote_input_session_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let kestrel_remote_input_session_v1::Event::Dropped { reason } = event {
+            let held = reason == WEnum::Value(Reason::Held);
+            println!("dropped {}", if held { "held" } else { "elsewhere" });
+        }
+    }
+}

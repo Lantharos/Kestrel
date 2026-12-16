@@ -34,6 +34,10 @@ pub(crate) struct Held {
 }
 
 impl Held {
+    pub(super) fn others_than(&self, pressed: &[u32], buttons: u32) -> bool {
+        pressed.iter().any(|key| !self.keys.contains(key)) || buttons as usize > self.buttons.len()
+    }
+
     pub(super) fn release_all(&mut self) -> Vec<Injected> {
         let keys = self.keys.drain(..).map(|key| Injected::Key {
             time: 0,

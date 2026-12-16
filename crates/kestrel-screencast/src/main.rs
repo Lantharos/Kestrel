@@ -31,7 +31,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot <file.png | folder> | stream | record | remote"
+                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot [--settled] <file.png | folder> | stream | record | remote [--confined]"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
@@ -80,11 +80,17 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match Subject::parse(&args) {
         Some((subject, [mode, path])) if mode == "screenshot" => {
-            screenshot::save(&subject, &PathBuf::from(path))
+            screenshot::save(&subject, &PathBuf::from(path), false)
+        }
+        Some((subject, [mode, flag, path])) if mode == "screenshot" && flag == "--settled" => {
+            screenshot::save(&subject, &PathBuf::from(path), true)
         }
         Some((subject, [mode])) if mode == "stream" => stream::run(&subject, true),
         Some((subject, [mode])) if mode == "record" => stream::run(&subject, false),
-        Some((subject, [mode])) if mode == "remote" => remote::run(&subject),
+        Some((subject, [mode])) if mode == "remote" => remote::run(&subject, false),
+        Some((subject, [mode, flag])) if mode == "remote" && flag == "--confined" => {
+            remote::run(&subject, true)
+        }
         _ => Err(Error::Usage),
     };
     match result {

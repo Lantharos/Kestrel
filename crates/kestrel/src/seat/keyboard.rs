@@ -100,6 +100,19 @@ impl State {
             }
             self.seat.pressed.retain(|held| *held != key);
         }
+        self.deliver_key(time, key, pressed);
+    }
+
+    pub(crate) fn send_key(&mut self, time: u32, key: u32, pressed: bool) {
+        if pressed {
+            self.seat.pressed.push(key);
+        } else {
+            self.seat.pressed.retain(|held| *held != key);
+        }
+        self.deliver_key(time, key, pressed);
+    }
+
+    fn deliver_key(&mut self, time: u32, key: u32, pressed: bool) {
         if self.grab_key(time, key, pressed) {
             return;
         }

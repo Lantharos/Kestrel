@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_remote_input_manager_v1" version="1">
+  <interface name="kestrel_remote_input_manager_v1" version="2">
     <description summary="input from people sharing the screen">
       Remote desktop programs send keys, pointer motion, clicks, scrolling
       and touches to the desktop on behalf of someone who sees it through a
@@ -43,7 +43,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_remote_input_session_v1" version="1">
+  <interface name="kestrel_remote_input_session_v1" version="2">
     <description summary="where remote input goes and who sends it">
       Input arrives through EIS connections, the protocol libei speaks.
       Every connection gets a seat with the devices it was allowed: a
@@ -85,5 +85,30 @@
       <arg name="socket" type="fd"/>
       <arg name="devices" type="uint" enum="devices"/>
     </request>
+
+    <request name="confine" since="2">
+      <description summary="keep input inside the windows of the sources">
+        From now on, input from the session's connections only reaches the
+        windows added as sources, their popups and the dialogs they own.
+        Pointer input that would land on anything else, keys while none of
+        them has the keyboard, and any input while the person holds keys or
+        buttons down are dropped. Keys never trigger the compositor's
+        shortcuts. Only window sources can be confined; a session with other
+        sources drops everything.
+      </description>
+    </request>
+
+    <enum name="reason" since="2">
+      <entry name="elsewhere" value="0" summary="it would have reached something else"/>
+      <entry name="held" value="1" summary="the person held keys or buttons down"/>
+    </enum>
+
+    <event name="dropped" since="2">
+      <description summary="input didn't reach the windows">
+        Sent after input from one of the session's connections was dropped
+        because the session is confined.
+      </description>
+      <arg name="reason" type="uint" enum="reason"/>
+    </event>
   </interface>
 </protocol>

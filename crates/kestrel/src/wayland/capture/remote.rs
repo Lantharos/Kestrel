@@ -62,6 +62,7 @@ impl Dispatch<KestrelRemoteInputSessionV1, ()> for State {
                 let devices = devices.into_result().unwrap_or(Devices::empty());
                 state.connect_remote(resource, socket, devices);
             }
+            kestrel_remote_input_session_v1::Request::Confine => state.confine_remote(resource),
             _ => {}
         }
     }
