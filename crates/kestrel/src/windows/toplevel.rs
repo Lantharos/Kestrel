@@ -103,9 +103,11 @@ impl State {
             position
         };
         self.windows.stack.push(window);
+        self.adopt_window(id);
         self.list_window(id);
         self.animate(id, Kind::Open);
-        if self.may_focus_new(id) {
+        let away = self.windows.window(id).is_some_and(|window| window.away);
+        if !away && self.may_focus_new(id) {
             self.focus(Some(id.clone()));
         } else {
             self.open_behind_focus(id);
@@ -122,7 +124,11 @@ impl State {
         if !window.mapped {
             return;
         }
-        let shown = !window.minimized;
+        self.window_left_workspace(id);
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let shown = !window.minimized && !window.away;
         window.mapped = false;
         window.minimized = false;
         self.motions.windows.remove(id);

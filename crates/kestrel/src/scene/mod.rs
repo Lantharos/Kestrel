@@ -6,6 +6,7 @@ mod look;
 mod outputs;
 mod planes;
 mod scanout;
+mod slide;
 mod tile_preview;
 mod window_preview;
 
@@ -50,6 +51,7 @@ pub(crate) struct Element {
     pub(crate) shadow: bool,
     pub(crate) motion: Motion,
     pub(crate) copy: Option<ObjectId>,
+    pub(crate) lane: Option<usize>,
 }
 
 impl Element {
@@ -137,12 +139,13 @@ impl State {
                 .filter(move |layer| layer.mapped && layer.current.layer == level)
                 .map(|layer| layer.surface.clone())
         };
+        let lanes = self.slide_lanes();
         for root in layers(LAYER_BACKGROUND) {
-            self.push_root(&root, elements);
+            self.push_sliding_root(&root, &lanes, elements);
         }
         let wallpaper = elements.len();
         for root in layers(LAYER_BOTTOM) {
-            self.push_root(&root, elements);
+            self.push_sliding_root(&root, &lanes, elements);
         }
         if self.fullscreen_in_front() {
             for root in layers(LAYER_TOP) {
@@ -230,7 +233,8 @@ impl State {
                     element
                 }));
             }
-            if !window.visible() && !self.shows_while_hidden(&window.surface) {
+            let shift = self.slide_shift(window);
+            if shift.is_none() && !self.shows_while_hidden(&window.surface) {
                 continue;
             }
             let Some(frame) = self
@@ -242,12 +246,16 @@ impl State {
             };
             let mut motion = self.window_motion(&window.surface, frame);
             motion.opacity *= peeked;
+            motion.offset.0 += shift.unwrap_or(0.0);
+            motion.opacity *= self.slide_opacity(&window.surface);
+            let lane = self.lane_of(window);
             elements.extend(self.tile_preview_below(&window.surface));
             let start = elements.len();
-            self.push_window(window, frame, elements, !window.minimized);
+            self.push_window(window, frame, elements, window.visible());
             for (index, element) in elements[start..].iter_mut().enumerate() {
                 element.shadow = index == 0;
                 element.motion = motion;
+                element.lane = lane;
             }
             if let Some(mut flash) = self.window_flash(window, frame) {
                 flash.motion = Motion {
@@ -264,6 +272,7 @@ impl State {
             }
             for element in &mut elements[popups..] {
                 element.motion = motion;
+                element.lane = lane;
             }
         }
         for ghost in ghosts {
@@ -396,6 +405,7 @@ impl State {
                         shadow: false,
                         motion: Motion::default(),
                         copy: None,
+                        lane: None,
                     });
                 }
                 continue;

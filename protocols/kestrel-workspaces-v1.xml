@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kestrel_workspaces_v1">
+  <copyright>
+    Copyright © 2026 Lantharos
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+  <interface name="kestrel_workspace_manager_v1" version="1">
+    <description summary="the workspaces of the main display">
+      Workspaces are sets of windows on the main display that the person
+      switches between. Windows on other displays and windows kept on every
+      workspace stay shown on all of them. Workspaces follow their windows:
+      one empty workspace always comes after the last occupied one, other
+      empty workspaces go away once the person leaves them, and there are
+      at most ten. Which workspace a window is on is told through
+      kestrel_toplevel_control_v1.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager"/>
+    </request>
+
+    <request name="activate">
+      <description summary="switch to a workspace">
+        Slides over to the workspace at the index. An index past the last
+        workspace is ignored.
+      </description>
+      <arg name="index" type="uint"/>
+    </request>
+
+    <request name="step">
+      <description summary="switch to a nearby workspace">
+        Moves the given number of workspaces away from the active one,
+        negative to the left, stopping at the first and the last, the way
+        the switching keys do, and sends pointed.
+      </description>
+      <arg name="steps" type="int"/>
+    </request>
+
+    <event name="workspaces">
+      <description summary="how many workspaces there are">
+        Sent when the manager is bound and whenever the number of
+        workspaces or the active one changes.
+      </description>
+      <arg name="count" type="uint"/>
+      <arg name="active" type="uint" summary="the index of the active workspace"/>
+    </event>
+
+    <event name="pointed">
+      <description summary="the person switched with keys or the wheel">
+        The person switched workspaces, or moved a window to another
+        workspace, with the keys bound to it or by scrolling. A shell shows
+        which workspace is active now, such as in a pop-up. Switching by
+        swiping or with activate sends no pointed.
+      </description>
+      <arg name="active" type="uint" summary="the index of the active workspace"/>
+      <arg name="count" type="uint"/>
+    </event>
+  </interface>
+</protocol>

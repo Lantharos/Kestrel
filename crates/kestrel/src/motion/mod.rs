@@ -132,6 +132,11 @@ impl State {
             || !self.motions.ghosts.is_empty()
             || self.turning().is_some()
             || self.access_animating()
+            || self
+                .workspaces
+                .slide
+                .as_ref()
+                .is_some_and(|slide| !slide.tracking())
             || self.motions.now.is_some_and(|now| {
                 self.tile_preview.moving(now)
                     || self.flash.flashing(now)
@@ -162,6 +167,7 @@ impl State {
         self.motions.now = Some(now);
         self.tile_preview.advance(now);
         self.flash.advance(now);
+        self.advance_slide(now);
         self.motions
             .windows
             .retain(|_, animation| !animation.finished(now));

@@ -18,6 +18,7 @@ struct Launch {
     token: String,
     app_id: String,
     started: Instant,
+    workspace: u64,
 }
 
 pub(crate) struct Launches {
@@ -111,9 +112,28 @@ impl State {
             token,
             app_id: launched_as(app_id),
             started: Instant::now(),
+            workspace: self.workspaces.active,
         });
         launches.arm();
         self.refresh_cursor();
+    }
+
+    pub(crate) fn launch_workspace(&self, app_id: &str) -> Option<u64> {
+        let shown = launched_as(app_id);
+        self.activation
+            .launches
+            .pending
+            .iter()
+            .find(|launch| launch.app_id == shown)
+            .map(|launch| launch.workspace)
+    }
+
+    pub(crate) fn launch_workspaces(&self) -> impl Iterator<Item = u64> + '_ {
+        self.activation
+            .launches
+            .pending
+            .iter()
+            .map(|launch| launch.workspace)
     }
 
     pub(crate) fn launch_shown(&mut self, app_id: &str) {
@@ -123,6 +143,7 @@ impl State {
             .launches
             .finish(|launch| launch.app_id == shown)
         {
+            self.workspaces.dirty = true;
             self.refresh_cursor();
         }
     }
@@ -133,6 +154,7 @@ impl State {
             .launches
             .finish(|launch| launch.token == token)
         {
+            self.workspaces.dirty = true;
             self.refresh_cursor();
         }
     }
@@ -142,6 +164,7 @@ impl State {
         let mut expirations = [0; 8];
         let _ = rustix::io::read(&launches.timer, &mut expirations);
         if launches.finish(|launch| launch.started.elapsed() >= GIVE_UP) {
+            self.workspaces.dirty = true;
             self.refresh_cursor();
         }
     }

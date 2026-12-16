@@ -45,6 +45,7 @@ impl Ghost {
             shadow: true,
             motion: Default::default(),
             copy: None,
+            lane: None,
         })
     }
 }

@@ -26,6 +26,7 @@ mod timer;
 mod trust;
 mod wayland;
 mod windows;
+mod workspaces;
 mod xwayland;
 
 use std::process::ExitCode;

@@ -5,7 +5,7 @@ mod keymap;
 mod locks;
 mod repeat;
 
-pub(crate) use accelerator::{Accelerator, Trigger};
+pub(crate) use accelerator::{Accelerator, SUPER, Trigger};
 pub(crate) use actions::Action;
 pub(crate) use keymap::{Symbols, latin_layout};
 

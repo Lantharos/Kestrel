@@ -336,6 +336,9 @@ impl State {
         if matches!(event, AxisEvent::Value { .. }) {
             self.cancel_held_shortcuts();
         }
+        if self.workspace_scroll(&event) {
+            return;
+        }
         let Some(focus) = self.seat.pointer_focus.clone() else {
             return;
         };
@@ -376,6 +379,9 @@ impl State {
     }
 
     pub(crate) fn pointer_frame(&mut self) {
+        if self.workspace_scroll_frame() {
+            return;
+        }
         let Some(focus) = self.seat.pointer_focus.clone() else {
             return;
         };

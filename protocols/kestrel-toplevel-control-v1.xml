@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="8">
+  <interface name="kestrel_toplevel_control_manager_v1" version="9">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -62,7 +62,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="8">
+  <interface name="kestrel_toplevel_control_v1" version="9">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -84,6 +84,15 @@
              summary="the window shows a game, by its content type, launcher or desktop entry"/>
       <entry name="not_responding" value="1024" since="7"
              summary="the window's app hasn't answered a ping for five seconds"/>
+      <entry name="sticky" value="2048" since="9"
+             summary="the person keeps the window on every workspace"/>
+    </enum>
+
+    <enum name="direction" bitfield="true" since="9">
+      <entry name="up" value="1"/>
+      <entry name="down" value="2"/>
+      <entry name="left" value="4"/>
+      <entry name="right" value="8"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -145,6 +154,30 @@
         The compositor answers with one geometry event, such as for a
         screenshot tool laying out the windows it can capture.
       </description>
+    </request>
+
+    <request name="move_to_workspace" since="9">
+      <description summary="move the window to another workspace">
+        The window stays where it is on the screen. An index past the last
+        workspace, or a window on every workspace, is ignored.
+      </description>
+      <arg name="index" type="uint"/>
+    </request>
+
+    <request name="set_sticky" since="9">
+      <description summary="keep the window on every workspace, or stop">
+        A window that stops being on every workspace stays on the active one.
+      </description>
+      <arg name="on" type="uint" summary="1 to show it on every workspace, 0 to stop"/>
+    </request>
+
+    <request name="move_to_display" since="9">
+      <description summary="move the window to the display next to its own">
+        Moves the window to the display that lies in that direction from
+        the one it is on, at the same place relative to the display. A
+        direction without a display is ignored.
+      </description>
+      <arg name="direction" type="uint" enum="direction" summary="exactly one direction"/>
     </request>
 
     <event name="state">
@@ -210,6 +243,25 @@
       <arg name="y" type="int"/>
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
+    </event>
+
+    <event name="workspace" since="9">
+      <description summary="the workspace the window is on">
+        Sent when the object is created and whenever the window moves to
+        another workspace or the workspaces before it come or go. -1 means
+        the window shows on every workspace, either because the person keeps
+        it there or because it is on a display without workspaces.
+      </description>
+      <arg name="index" type="int"/>
+    </event>
+
+    <event name="displays" since="9">
+      <description summary="where other displays are">
+        The directions in which another display lies next to the one the
+        window is on. Sent when the object is created and whenever it
+        changes.
+      </description>
+      <arg name="directions" type="uint" enum="direction"/>
     </event>
   </interface>
 </protocol>

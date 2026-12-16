@@ -19,6 +19,7 @@ impl State {
         self.arrange();
         self.fit_windows();
         self.damaged = true;
+        self.workspaces.dirty = true;
         self.displays_changed();
         self.x11_scale_changed();
         self.sync_orientation();

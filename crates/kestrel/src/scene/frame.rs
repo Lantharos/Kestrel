@@ -192,12 +192,14 @@ impl State {
         let scale = output.scale as f32;
         let origin = (output.origin.0 as f32, output.origin.1 as f32);
         let bounds = output.rect();
+        let main = self.main_output().map(Output::key);
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
         self.scene
             .elements
             .iter()
             .filter(|element| {
                 !element.bounds().intersect(bounds).is_empty()
+                    && (element.lane.is_none() || main == Some(output.key()))
                     && (lifted_too
                         || element.copy.is_some()
                         || !self.lifted_on(output, &element.surface))

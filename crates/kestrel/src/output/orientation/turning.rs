@@ -8,6 +8,7 @@ use crate::motion::curve;
 use crate::output::oriented;
 use crate::render::{Picture, Spin, TextureId, Wallpaper};
 use crate::scene::CLEAR;
+use crate::settings::Animations;
 use crate::state::State;
 
 const QUICK_SECONDS: f32 = 0.167;
@@ -76,7 +77,7 @@ impl State {
             size,
             from: turned as f32 * FRAC_PI_2,
             started: Instant::now(),
-            reduced: self.settings.reduced_motion(),
+            reduced: self.animations == Animations::Reduced,
         });
         Ok(())
     }

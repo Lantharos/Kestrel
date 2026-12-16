@@ -29,10 +29,19 @@ const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
 const DEFAULT_LAYOUT: &str = "us";
 const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
 const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
+const ENABLE_ANIMATIONS: &str = "/org/gnome/desktop/interface/enable-animations";
 const REDUCED_MOTION: &str = "/org/gnome/desktop/a11y/interface/reduced-motion";
 const ORIENTATION_LOCK: &str = "/com/lantharos/kestrel/touchscreen/orientation-lock";
 const VISUAL_BELL: &str = "/org/gnome/desktop/wm/preferences/visual-bell";
 const VISUAL_BELL_TYPE: &str = "/org/gnome/desktop/wm/preferences/visual-bell-type";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Animations {
+    #[default]
+    Full,
+    Reduced,
+    Off,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scheme {
@@ -175,11 +184,20 @@ impl Settings {
             .unwrap_or(false)
     }
 
-    pub(crate) fn reduced_motion(&self) -> bool {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<String>(REDUCED_MOTION).ok())
-            .is_some_and(|motion| motion == "reduce")
+    pub(crate) fn animations(&self) -> Animations {
+        let file = File::from_file(&self.database).ok();
+        let table = file.as_ref().and_then(|file| file.hash_table().ok());
+        let table = table.as_ref();
+        if table
+            .and_then(|table| table.get::<String>(REDUCED_MOTION).ok())
+            .is_some_and(|choice| choice == "reduce")
+        {
+            Animations::Reduced
+        } else if table.and_then(|table| table.get::<bool>(ENABLE_ANIMATIONS).ok()) == Some(false) {
+            Animations::Off
+        } else {
+            Animations::Full
+        }
     }
 
     pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {

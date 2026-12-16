@@ -179,6 +179,7 @@ impl State {
             return false;
         };
         self.recovery.windows_changed();
+        self.workspaces.dirty = true;
         match grab {
             Grab::Move {
                 window,

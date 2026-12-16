@@ -97,6 +97,7 @@ impl State {
     }
 
     pub(crate) fn activate_window(&mut self, id: &ObjectId) {
+        self.come_to_workspace(id);
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };

@@ -306,5 +306,6 @@ fn picture_element(texture: TextureId, rect: Rect) -> Element {
         shadow: false,
         motion: Motion::default(),
         copy: None,
+        lane: None,
     }
 }

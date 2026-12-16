@@ -154,6 +154,7 @@ impl State {
                 focused: false,
             }),
             shadow: false,
+            lane: None,
             motion: Motion {
                 opacity,
                 ..Motion::default()

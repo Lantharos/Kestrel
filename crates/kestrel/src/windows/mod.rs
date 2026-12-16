@@ -72,6 +72,11 @@ pub(crate) struct Window {
     pub(crate) placement: Option<Placement>,
     pub(crate) alive: Alive,
     pub(crate) sheet: Option<Sheet>,
+    pub(crate) workspace: u64,
+    pub(crate) sticky: bool,
+    pub(crate) away: bool,
+    pub(crate) parent: Option<ObjectId>,
+    pub(crate) told: Option<(i32, u32)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -118,11 +123,16 @@ impl Window {
             placement: None,
             alive: Alive::default(),
             sheet: None,
+            workspace: 0,
+            sticky: false,
+            away: false,
+            parent: None,
+            told: None,
         }
     }
 
     pub(crate) fn visible(&self) -> bool {
-        self.mapped && !self.minimized
+        self.mapped && !self.minimized && !self.away
     }
 
     pub(crate) fn listed(&self) -> bool {

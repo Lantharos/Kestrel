@@ -1,6 +1,7 @@
 use crate::settings::Settings;
 use crate::shortcuts::accelerator::Accelerator;
 use crate::state::State;
+use crate::workspaces::{self, WorkspaceKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -10,6 +11,7 @@ pub(crate) enum Action {
     Maximize,
     Unmaximize,
     RestoreShortcuts,
+    Workspace(WorkspaceKey),
 }
 
 const WM: &str = "/org/gnome/desktop/wm/keybindings/";
@@ -56,6 +58,11 @@ pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, Action)> {
                 .filter_map(|text| Accelerator::parse(&text))
                 .map(move |accelerator| (accelerator, *action))
         })
+        .chain(
+            workspaces::read_keys(settings)
+                .into_iter()
+                .map(|(accelerator, key)| (accelerator, Action::Workspace(key))),
+        )
         .collect()
 }
 
@@ -70,6 +77,11 @@ impl State {
         if action == Action::RestoreShortcuts {
             return self.restore_shortcuts();
         }
+        if let Action::Workspace(key) = action {
+            let window = self.keyboard_window();
+            self.press_workspace_key(key, window);
+            return true;
+        }
         let Some(id) = self.keyboard_window() else {
             return true;
         };
@@ -83,7 +95,7 @@ impl State {
             Action::ToggleMaximized => self.set_maximized(&id, !maximized),
             Action::Maximize => self.set_maximized(&id, true),
             Action::Unmaximize => self.set_maximized(&id, false),
-            Action::RestoreShortcuts => unreachable!("handled above"),
+            Action::RestoreShortcuts | Action::Workspace(_) => unreachable!("handled above"),
         }
         true
     }

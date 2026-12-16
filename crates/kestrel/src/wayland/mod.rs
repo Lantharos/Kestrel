@@ -13,6 +13,7 @@ mod shortcuts;
 mod socket;
 pub(crate) mod text;
 pub(crate) mod toplevels;
+mod workspaces;
 pub(crate) mod xwayland;
 
 use wayland_server::backend::ClientData;
@@ -52,6 +53,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     text::create_globals(display);
     displays::create_global(display);
     display::create_globals(display);
+    workspaces::create_global(display);
     xwayland::create_globals(display);
     crate::output::create_xdg_global(display);
     crate::trust::create_global(display);

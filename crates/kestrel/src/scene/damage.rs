@@ -7,10 +7,15 @@ use crate::render::TextureId;
 use crate::scene::Element;
 use crate::state::State;
 
-type Key<'a> = (&'a ObjectId, TextureId, Option<&'a ObjectId>);
+type Key<'a> = (&'a ObjectId, TextureId, Option<&'a ObjectId>, Option<usize>);
 
 fn key(element: &Element) -> Key<'_> {
-    (&element.surface, element.texture, element.copy.as_ref())
+    (
+        &element.surface,
+        element.texture,
+        element.copy.as_ref(),
+        element.lane,
+    )
 }
 
 impl State {

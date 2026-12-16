@@ -114,6 +114,12 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
                 state.show_window_menu(surface, (x, y))
             }
+            xdg_toplevel::Request::SetParent { parent } => {
+                let parent = parent.and_then(|parent| parent.data::<ObjectId>().cloned());
+                if let Some(window) = state.windows.window_mut(surface) {
+                    window.parent = parent;
+                }
+            }
             _ => {}
         }
     }

@@ -112,6 +112,7 @@ impl State {
             shadow: false,
             motion: Motion::default(),
             copy: None,
+            lane: None,
         })
     }
 }

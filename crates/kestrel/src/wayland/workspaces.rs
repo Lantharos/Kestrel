@@ -1,0 +1,54 @@
+use kestrel_protocols::workspaces::server::kestrel_workspace_manager_v1::{
+    self, KestrelWorkspaceManagerV1,
+};
+use wayland_server::backend::ClientId;
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
+
+use crate::state::State;
+
+pub(super) fn create_global(display: &DisplayHandle) {
+    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(1, ());
+}
+
+impl GlobalDispatch<KestrelWorkspaceManagerV1, ()> for State {
+    fn bind(
+        state: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<KestrelWorkspaceManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let manager = data_init.init(resource, ());
+        let workspaces = &mut state.workspaces;
+        manager.workspaces(
+            workspaces.ids.len() as u32,
+            workspaces.active_index() as u32,
+        );
+        workspaces.managers.push(manager);
+    }
+}
+
+impl Dispatch<KestrelWorkspaceManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &KestrelWorkspaceManagerV1,
+        request: kestrel_workspace_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            kestrel_workspace_manager_v1::Request::Activate { index } => {
+                state.switch_workspace(index as usize, false);
+            }
+            kestrel_workspace_manager_v1::Request::Step { steps } => state.step_workspace(steps),
+            _ => {}
+        }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, manager: &KestrelWorkspaceManagerV1, _: &()) {
+        state.workspaces.managers.retain(|known| known != manager);
+    }
+}

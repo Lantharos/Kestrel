@@ -204,6 +204,7 @@ impl State {
                 ..Motion::default()
             },
             copy: None,
+            lane: None,
         })
     }
 }

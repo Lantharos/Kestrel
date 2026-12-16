@@ -4,7 +4,7 @@ use crate::backend::cursor::Theme;
 use crate::capture::Captures;
 use crate::color::Color;
 use crate::motion::Motions;
-use crate::settings::{GlassChoice, GlassFeeds, Palette, Scheme, Settings};
+use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, Settings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::time::Instant;
@@ -34,6 +34,7 @@ use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
 use crate::wayland::{DisplayManager, DisplayPower};
 use crate::windows::{Pings, Windows};
+use crate::workspaces::Workspaces;
 use crate::xwayland::Xwayland;
 
 pub(crate) enum CursorRequest {
@@ -108,6 +109,8 @@ pub(crate) struct State {
     pub(crate) health: Health,
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
+    pub(crate) workspaces: Workspaces,
+    pub(crate) animations: Animations,
     serial: u32,
     started: Instant,
 }
@@ -179,6 +182,7 @@ impl State {
             refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
             input_sources,
             edge_tiling: settings.edge_tiling(),
+            animations: settings.animations(),
             tile_preview: TilePreview::default(),
             flash: Flash::default(),
             settings,
@@ -191,6 +195,7 @@ impl State {
             health,
             color: Color::default(),
             display_power: DisplayPower::default(),
+            workspaces: Workspaces::new()?,
             serial: 0,
             started: Instant::now(),
         })
@@ -201,6 +206,7 @@ impl State {
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         self.edge_tiling = self.settings.edge_tiling();
+        self.animations = self.settings.animations();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;

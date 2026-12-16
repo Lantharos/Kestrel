@@ -141,6 +141,13 @@ impl State {
         self.outputs.iter_mut().find(|output| output.key() == key)
     }
 
+    pub(crate) fn main_output(&self) -> Option<&Output> {
+        self.outputs
+            .iter()
+            .find(|output| output.built_in())
+            .or(self.outputs.first())
+    }
+
     pub(crate) fn output_at(&self, (x, y): (f64, f64)) -> Option<&Output> {
         self.outputs
             .iter()

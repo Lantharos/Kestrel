@@ -17,6 +17,7 @@ const URGENT_SINCE: u32 = 3;
 const X11_SINCE: u32 = 4;
 const FULLSCREEN_SINCE: u32 = 6;
 const ALIVE_SINCE: u32 = 7;
+const WORKSPACES_SINCE: u32 = 9;
 
 #[derive(Default)]
 pub(crate) struct Controls(Vec<KestrelToplevelControlV1>);
@@ -30,6 +31,16 @@ impl Controls {
 
     pub(super) fn all(&self) -> &[KestrelToplevelControlV1] {
         &self.0
+    }
+
+    pub(crate) fn send_place(&self, workspace: i32, displays: u32) {
+        for control in self
+            .0
+            .iter()
+            .filter(|control| control.version() >= WORKSPACES_SINCE)
+        {
+            send_place(control, workspace, displays);
+        }
     }
 
     pub(crate) fn send_icon(&self, icon: &Icon) {
@@ -64,6 +75,7 @@ impl State {
                 window.always_on_top,
             );
             flags.set(kestrel_toplevel_control_v1::State::Urgent, window.urgent);
+            flags.set(kestrel_toplevel_control_v1::State::Sticky, window.sticky);
             flags.set(
                 kestrel_toplevel_control_v1::State::X11,
                 matches!(window.shell, Shell::X11(_)),
@@ -193,6 +205,11 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
         }
         send_state(&control, flags);
         window.listing.icon.send(&control);
+        if let Some((workspace, displays)) = window.told
+            && control.version() >= WORKSPACES_SINCE
+        {
+            send_place(&control, workspace, displays);
+        }
         window.listing.controls.0.push(control.clone());
         state.send_window_output(&control, &surface);
     }
@@ -238,6 +255,15 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             kestrel_toplevel_control_v1::Request::Close => state.close_window(surface),
             kestrel_toplevel_control_v1::Request::Wait => state.keep_waiting(surface),
             kestrel_toplevel_control_v1::Request::ForceQuit => state.force_quit(surface),
+            kestrel_toplevel_control_v1::Request::MoveToWorkspace { index } => {
+                state.move_window_to_workspace(surface, index as usize);
+            }
+            kestrel_toplevel_control_v1::Request::SetSticky { on } => {
+                state.set_sticky(surface, on != 0);
+            }
+            kestrel_toplevel_control_v1::Request::MoveToDisplay {
+                direction: wayland_server::WEnum::Value(direction),
+            } => state.move_to_display(surface, direction.bits()),
             kestrel_toplevel_control_v1::Request::SetRectangle {
                 surface: shown_on,
                 x,
@@ -273,6 +299,9 @@ fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_co
     if control.version() < URGENT_SINCE {
         state.remove(kestrel_toplevel_control_v1::State::Urgent);
     }
+    if control.version() < WORKSPACES_SINCE {
+        state.remove(kestrel_toplevel_control_v1::State::Sticky);
+    }
     if control.version() < X11_SINCE {
         state.remove(
             kestrel_toplevel_control_v1::State::X11 | kestrel_toplevel_control_v1::State::Enlarged,
@@ -288,4 +317,11 @@ fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_co
         );
     }
     control.state(state);
+}
+
+fn send_place(control: &KestrelToplevelControlV1, workspace: i32, displays: u32) {
+    control.workspace(workspace);
+    control.displays(kestrel_toplevel_control_v1::Direction::from_bits_truncate(
+        displays,
+    ));
 }

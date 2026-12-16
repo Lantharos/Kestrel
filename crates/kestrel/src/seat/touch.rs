@@ -153,11 +153,7 @@ impl State {
     }
 
     fn touch_position(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
-        let output = self
-            .outputs
-            .iter()
-            .find(|output| output.built_in())
-            .or(self.outputs.first())?;
+        let output = self.main_output()?;
         let rect = output.rect();
         let (x, y) = map_point(inverse(output.transform), (x, y), (1.0, 1.0));
         Some((
