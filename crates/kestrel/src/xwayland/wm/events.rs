@@ -291,7 +291,7 @@ impl State {
             self.set_maximized(&surface, maximized);
         }
         if fullscreen {
-            self.set_fullscreen(&surface, fullscreened);
+            self.set_fullscreen(&surface, fullscreened, None);
         }
     }
 }

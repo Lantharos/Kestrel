@@ -176,7 +176,7 @@ impl State {
             self.set_maximized(id, true);
         }
         if saved.fullscreen {
-            self.set_fullscreen(id, true);
+            self.set_fullscreen(id, true, None);
         }
     }
 

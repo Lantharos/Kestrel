@@ -58,7 +58,7 @@ impl State {
             self.set_maximized(&surface, true);
         }
         if fullscreen {
-            self.set_fullscreen(&surface, true);
+            self.set_fullscreen(&surface, true, None);
         }
         if self
             .surfaces

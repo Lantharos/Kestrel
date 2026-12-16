@@ -103,8 +103,14 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::SetMinimized => state.minimize_window(surface),
             xdg_toplevel::Request::SetMaximized => state.set_maximized(surface, true),
             xdg_toplevel::Request::UnsetMaximized => state.set_maximized(surface, false),
-            xdg_toplevel::Request::SetFullscreen { .. } => state.set_fullscreen(surface, true),
-            xdg_toplevel::Request::UnsetFullscreen => state.set_fullscreen(surface, false),
+            xdg_toplevel::Request::SetFullscreen { output } => state.set_fullscreen(
+                surface,
+                true,
+                output
+                    .as_ref()
+                    .and_then(|output| output.data::<u32>().copied()),
+            ),
+            xdg_toplevel::Request::UnsetFullscreen => state.set_fullscreen(surface, false, None),
             xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
                 state.show_window_menu(surface, (x, y))
             }
