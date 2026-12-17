@@ -137,7 +137,7 @@ impl State {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         let seat = Seat::new(settings.keyboard_repeat());
         let (visuals, peer) = crate::visuals::Visuals::open()?;
-        let health = Health::serve(seat.strikes.clone(), peer)?;
+        let health = Health::serve(seat.strikes.clone(), peer, recovery.writer.clone())?;
         let desktop = settings.desktop();
         Ok(Self {
             toplevel_lists: Vec::new(),

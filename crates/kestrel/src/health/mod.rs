@@ -40,9 +40,10 @@ impl Health {
     pub(crate) fn serve(
         strikes: crate::seat::Strikes,
         peer: std::os::unix::net::UnixDatagram,
+        writer: crate::recovery::Writer,
     ) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
-            windows: Arc::default(),
+            windows: Arc::new(windows::Windows::new(writer)),
             oldest_dispatch_us: AtomicU64::new(NOT_WAITING),
             recovering: AtomicBool::new(false),
         });

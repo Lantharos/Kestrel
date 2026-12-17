@@ -1,12 +1,15 @@
+use futures_lite::StreamExt;
 use luft_identity::caller::refuse_sandboxed;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use zbus::{
-    Connection, fdo, interface, message::Header, object_server::SignalEmitter,
+    Connection, MatchRule, MessageStream, fdo, interface,
+    message::{Header, Type},
+    object_server::SignalEmitter,
     runtime::traits::TaskHandle,
 };
 
-use crate::recovery::{self, SavedWindow};
+use crate::recovery::{SavedWindow, Writer};
 use crate::state::State;
 
 pub(super) const PATH: &str = "/com/lantharos/Kestrel/OpenWindows";
@@ -18,10 +21,24 @@ struct Snapshot {
     saved: Vec<SavedWindow>,
 }
 
-#[derive(Default)]
 pub(super) struct Windows {
+    writer: Writer,
     snapshot: Mutex<Snapshot>,
     bus: OnceLock<Connection>,
+}
+
+impl Windows {
+    pub(super) fn new(writer: Writer) -> Self {
+        Self {
+            writer,
+            snapshot: Mutex::default(),
+            bus: OnceLock::new(),
+        }
+    }
+
+    fn saved(&self) -> Vec<SavedWindow> {
+        self.snapshot.lock().expect("window snapshot").saved.clone()
+    }
 }
 
 pub(super) struct Service(pub(super) Arc<Windows>);
@@ -50,14 +67,10 @@ impl Service {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         refuse_sandboxed(connection, &header).await?;
-        let windows = self
-            .0
-            .snapshot
-            .lock()
-            .expect("window snapshot")
-            .saved
-            .clone();
-        recovery::save_session(windows, update)
+        self.0
+            .writer
+            .end(self.0.saved(), update)
+            .await
             .map_err(|error| fdo::Error::Failed(error.to_string()))
     }
 
@@ -70,6 +83,27 @@ pub(super) async fn serve(bus: &Connection, windows: Arc<Windows>) -> zbus::Resu
         .at(PATH, Service(windows.clone()))
         .await?;
     let _ = windows.bus.set(bus.clone());
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.gnome.SessionManager")
+        .interface("org.gnome.SessionManager")
+        .path("/org/gnome/SessionManager")
+        .build()?;
+    let mut signals = MessageStream::for_match_rule(rule, bus, None).await?;
+    bus.spawn("session endings", async move {
+        while let Some(Ok(message)) = signals.next().await {
+            match message.header().member().map(|member| member.as_str()) {
+                Some("SessionOver") => {
+                    if let Err(error) = windows.writer.end(windows.saved(), false).await {
+                        eprintln!("kestrel: the session couldn't be saved: {error}");
+                    }
+                }
+                Some("SessionRunning") => windows.writer.resume(windows.saved()),
+                _ => {}
+            }
+        }
+    })
+    .detach();
     Ok(())
 }
 

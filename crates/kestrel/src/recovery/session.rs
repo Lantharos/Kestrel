@@ -6,12 +6,26 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::SavedWindow;
+use super::note::{Placement, SavedWindow};
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Ending {
+    Running,
+    Ordinary,
+    Update,
+}
 
 #[derive(Serialize, Deserialize)]
-struct Session {
-    update: bool,
-    windows: Vec<SavedWindow>,
+struct Record {
+    ending: Ending,
+    windows: Vec<Placement>,
+}
+
+#[derive(Default)]
+pub(super) struct Session {
+    ended: bool,
+    written: String,
 }
 
 fn folder() -> Option<PathBuf> {
@@ -22,34 +36,65 @@ fn folder() -> Option<PathBuf> {
     Some(root.join("kestrel/session"))
 }
 
-pub(crate) fn save_session(mut windows: Vec<SavedWindow>, update: bool) -> io::Result<()> {
-    let folder = folder().ok_or_else(|| io::Error::other("Missing state directory"))?;
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&folder)?;
-    windows.retain(|window| {
-        window.primary && !window.app_id.is_empty() && !window.app_id.contains('/')
-    });
-    for window in &mut windows {
-        window.title.clear();
-        window.pid = 0;
+impl Session {
+    pub(super) fn note(&mut self, windows: Vec<SavedWindow>) {
+        if !self.ended
+            && let Err(error) = self.save(windows, Ending::Running)
+        {
+            eprintln!("kestrel: the session couldn't be saved: {error}");
+        }
     }
-    let page = serde_json::to_string(&Session { update, windows })?;
-    super::note::write(&folder, &page)
+
+    pub(super) fn end(&mut self, windows: Vec<SavedWindow>, ending: Ending) -> io::Result<()> {
+        if !self.ended {
+            self.save(windows, ending)?;
+            self.ended = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn resume(&mut self, windows: Vec<SavedWindow>) {
+        if self.ended {
+            self.ended = false;
+            self.note(windows);
+        }
+    }
+
+    fn save(&mut self, windows: Vec<SavedWindow>, ending: Ending) -> io::Result<()> {
+        let windows = windows
+            .into_iter()
+            .filter(|window| window.primary)
+            .map(|window| window.placement)
+            .filter(|placement| !placement.app_id.is_empty() && !placement.app_id.contains('/'))
+            .collect();
+        let page = serde_json::to_string(&Record { ending, windows })?;
+        if page == self.written {
+            return Ok(());
+        }
+        let folder = folder().ok_or_else(|| io::Error::other("Missing state directory"))?;
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)?;
+        super::note::write(&folder, &page, true)?;
+        self.written = page;
+        Ok(())
+    }
 }
 
-pub(super) fn take(reopen: bool) -> Vec<SavedWindow> {
+pub(super) fn read(reopen: bool) -> Vec<SavedWindow> {
     let Some(folder) = folder() else {
         return Vec::new();
     };
-    let path = folder.join(super::note::NOTE);
-    let Ok(data) = fs::read(&path) else {
+    let Ok(data) = fs::read(folder.join(super::note::NOTE)) else {
         return Vec::new();
     };
-    let _ = fs::remove_file(path);
-    match serde_json::from_slice::<Session>(&data) {
-        Ok(session) if session.update || reopen => session.windows,
+    match serde_json::from_slice::<Record>(&data) {
+        Ok(record) if record.ending != Ending::Ordinary || reopen => record
+            .windows
+            .into_iter()
+            .map(SavedWindow::at_login)
+            .collect(),
         _ => Vec::new(),
     }
 }

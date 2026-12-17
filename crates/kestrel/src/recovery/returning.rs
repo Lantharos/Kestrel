@@ -106,7 +106,7 @@ impl Returning {
             let saved = &self.awaited[*index];
             self.claimed[*index].is_none()
                 && (saved.pid == 0 || saved.pid == pid)
-                && saved.app_id == app_id
+                && saved.placement.app_id == app_id
         };
         let candidates: Vec<usize> = (0..self.awaited.len()).filter(open).collect();
         let index = candidates
@@ -131,15 +131,15 @@ impl Returning {
 fn lost_apps(gone: Vec<SavedWindow>, remaining: &[SavedWindow]) -> Vec<String> {
     let returning: HashSet<&str> = remaining
         .iter()
-        .map(|saved| saved.app_id.as_str())
+        .map(|saved| saved.placement.app_id.as_str())
         .collect();
     let mut lost: Vec<String> = Vec::new();
     for saved in gone {
-        if !saved.app_id.is_empty()
-            && !returning.contains(saved.app_id.as_str())
-            && !lost.contains(&saved.app_id)
+        if !saved.placement.app_id.is_empty()
+            && !returning.contains(saved.placement.app_id.as_str())
+            && !lost.contains(&saved.placement.app_id)
         {
-            lost.push(saved.app_id);
+            lost.push(saved.placement.app_id);
         }
     }
     lost
@@ -176,7 +176,7 @@ impl State {
         else {
             return;
         };
-        let saved = self.recovery.returning.awaited[index].clone();
+        let saved = self.recovery.returning.awaited[index].placement.clone();
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
@@ -198,7 +198,7 @@ impl State {
         let Some(index) = self.recovery.returning.index_of(id) else {
             return;
         };
-        let saved = self.recovery.returning.awaited[index].clone();
+        let saved = self.recovery.returning.awaited[index].placement.clone();
         self.restore_workspace(id, saved.workspace, saved.sticky);
         if saved.above {
             self.set_always_on_top(id, true);
@@ -213,7 +213,7 @@ impl State {
             .awaited
             .iter()
             .zip(&self.recovery.returning.claimed)
-            .find(|(saved, _)| saved.focused && !saved.minimized)
+            .find(|(saved, _)| saved.placement.focused && !saved.placement.minimized)
             .and_then(|(_, claimed)| claimed.clone())
             .filter(|claimed| {
                 self.windows

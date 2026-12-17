@@ -13,6 +13,7 @@ ash.workspace = true
 bytemuck.workspace = true
 drm.workspace = true
 drm-ffi.workspace = true
+futures-channel = "0.3"
 futures-lite.workspace = true
 gvdb.workspace = true
 input.workspace = true

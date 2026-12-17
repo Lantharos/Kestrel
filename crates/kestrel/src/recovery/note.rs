@@ -1,12 +1,14 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
+use futures_channel::oneshot;
 use serde::{Deserialize, Serialize};
 
+use super::session::{Ending, Session};
 use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{Snapped, Window};
@@ -45,10 +47,16 @@ impl SavedSnap {
 pub(crate) struct SavedWindow {
     pub(crate) pid: i32,
     pub(crate) primary: bool,
+    pub(crate) title: String,
+    #[serde(flatten)]
+    pub(super) placement: Placement,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Placement {
     pub(crate) workspace: usize,
     pub(crate) sticky: bool,
     pub(crate) app_id: String,
-    pub(crate) title: String,
     pub(crate) position: (i32, i32),
     pub(crate) size: (i32, i32),
     pub(crate) maximized: bool,
@@ -60,6 +68,15 @@ pub(crate) struct SavedWindow {
 }
 
 impl SavedWindow {
+    pub(super) fn at_login(placement: Placement) -> Self {
+        Self {
+            pid: 0,
+            primary: true,
+            title: String::new(),
+            placement,
+        }
+    }
+
     fn of(window: &Window, pid: i32, focused: bool, frame: Rect, workspace: usize) -> Self {
         let (position, size) = match window.restore {
             Some(restore) if window.maximized || window.fullscreen => (
@@ -74,18 +91,20 @@ impl SavedWindow {
                 && !window.x11_dialog
                 && !window.modal
                 && window.listed(),
-            workspace,
-            sticky: window.sticky,
-            app_id: window.listing.app_id.clone(),
             title: window.listing.title.clone(),
-            position,
-            size,
-            maximized: window.maximized,
-            fullscreen: window.fullscreen,
-            minimized: window.minimized,
-            above: window.always_on_top,
-            snapped: window.snapped.as_ref().map(SavedSnap::of),
-            focused,
+            placement: Placement {
+                workspace,
+                sticky: window.sticky,
+                app_id: window.listing.app_id.clone(),
+                position,
+                size,
+                maximized: window.maximized,
+                fullscreen: window.fullscreen,
+                minimized: window.minimized,
+                above: window.always_on_top,
+                snapped: window.snapped.as_ref().map(SavedSnap::of),
+                focused,
+            },
         }
     }
 }
@@ -97,48 +116,104 @@ pub(crate) fn read(folder: &Path) -> Vec<SavedWindow> {
         .unwrap_or_default()
 }
 
-pub(crate) struct Writer {
-    pages: Sender<String>,
-    written: String,
+enum Change {
+    Windows(Vec<SavedWindow>),
+    End(Vec<SavedWindow>, Ending, oneshot::Sender<io::Result<()>>),
+    Resume(Vec<SavedWindow>),
 }
 
+#[derive(Clone)]
+pub(crate) struct Writer(Sender<Change>);
+
 impl Writer {
-    pub(crate) fn start(folder: PathBuf) -> Self {
-        let (pages, waiting) = mpsc::channel::<String>();
+    pub(super) fn start(folder: PathBuf, durable: bool) -> Self {
+        let (pages, waiting) = mpsc::channel();
         thread::spawn(move || {
-            while let Ok(mut page) = waiting.recv() {
-                while let Ok(newer) = waiting.try_recv() {
-                    page = newer;
-                }
-                if let Err(error) = write(&folder, &page) {
-                    eprintln!("kestrel: the open windows couldn't be noted: {error}");
+            let mut session = durable.then(Session::default);
+            let mut written = String::new();
+            let mut pending = None;
+            while let Some(change) = pending.take().or_else(|| waiting.recv().ok()) {
+                match change {
+                    Change::Windows(mut windows) => {
+                        while let Ok(change) = waiting.try_recv() {
+                            let Change::Windows(newer) = change else {
+                                pending = Some(change);
+                                break;
+                            };
+                            windows = newer;
+                        }
+                        let page =
+                            serde_json::to_string(&windows).expect("windows always serialize");
+                        if page != written {
+                            match write(&folder, &page, false) {
+                                Ok(()) => written = page,
+                                Err(error) => eprintln!(
+                                    "kestrel: the open windows couldn't be noted: {error}"
+                                ),
+                            }
+                        }
+                        if let Some(session) = &mut session {
+                            session.note(windows);
+                        }
+                    }
+                    Change::End(windows, ending, done) => {
+                        let result = match &mut session {
+                            Some(session) => session.end(windows, ending),
+                            None => Err(io::Error::other("Not a desktop session")),
+                        };
+                        let _ = done.send(result);
+                    }
+                    Change::Resume(windows) => {
+                        if let Some(session) = &mut session {
+                            session.resume(windows);
+                        }
+                    }
                 }
             }
         });
-        Self {
-            pages,
-            written: String::new(),
-        }
+        Self(pages)
     }
 
-    pub(crate) fn write(&mut self, page: String) {
-        if page != self.written {
-            self.written = page.clone();
-            let _ = self.pages.send(page);
-        }
+    pub(super) fn write(&self, windows: Vec<SavedWindow>) {
+        let _ = self.0.send(Change::Windows(windows));
+    }
+
+    pub(crate) async fn end(&self, windows: Vec<SavedWindow>, update: bool) -> io::Result<()> {
+        let (done, wait) = oneshot::channel();
+        let ending = if update {
+            Ending::Update
+        } else {
+            Ending::Ordinary
+        };
+        self.0
+            .send(Change::End(windows, ending, done))
+            .map_err(|_| io::Error::other("Window recorder stopped"))?;
+        wait.await.map_err(io::Error::other)?
+    }
+
+    pub(crate) fn resume(&self, windows: Vec<SavedWindow>) {
+        let _ = self.0.send(Change::Resume(windows));
     }
 }
 
-pub(super) fn write(folder: &Path, page: &str) -> std::io::Result<()> {
+pub(super) fn write(folder: &Path, page: &str, durable: bool) -> io::Result<()> {
     let draft = folder.join(DRAFT);
-    OpenOptions::new()
+    let mut file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
-        .open(&draft)?
-        .write_all(page.as_bytes())?;
-    fs::rename(draft, folder.join(NOTE))
+        .open(&draft)?;
+    file.write_all(page.as_bytes())?;
+    if durable {
+        file.sync_all()?;
+    }
+    fs::rename(draft, folder.join(NOTE))?;
+    if durable {
+        File::open(folder)?.sync_all()?;
+    }
+    Ok(())
 }
 
 impl State {

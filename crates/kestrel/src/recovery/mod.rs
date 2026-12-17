@@ -3,8 +3,7 @@ mod processes;
 mod returning;
 mod session;
 
-pub(crate) use note::SavedWindow;
-pub(crate) use session::save_session;
+pub(crate) use note::{SavedWindow, Writer};
 
 use std::cell::Cell;
 use std::env;
@@ -26,7 +25,6 @@ use wayland_server::Resource;
 use crate::Error;
 use crate::poller::Poller;
 use crate::state::State;
-use note::Writer;
 use returning::Returning;
 
 const RESTARTED: &str = "KESTREL_RESTARTED";
@@ -35,7 +33,7 @@ const NOTE_AFTER: Duration = Duration::from_millis(500);
 
 pub(crate) struct Recovery {
     folder: PathBuf,
-    writer: Writer,
+    pub(crate) writer: Writer,
     changed: Cell<bool>,
     unpublished: Cell<bool>,
     timer: OwnedFd,
@@ -72,7 +70,7 @@ impl Recovery {
         } else {
             let _ = fs::remove_file(&locked);
             let (returning, lost) = Returning::at_login(if session {
-                session::take(reopen)
+                session::read(reopen)
             } else {
                 Vec::new()
             });
@@ -85,9 +83,9 @@ impl Recovery {
         let token = poller.reserve();
         poller.watch(&timer, token)?;
         let mut recovery = Self {
-            writer: Writer::start(folder.clone()),
+            writer: Writer::start(folder.clone(), session),
             folder,
-            changed: Cell::new(false),
+            changed: Cell::new(session),
             unpublished: Cell::new(false),
             timer,
             token,
@@ -180,8 +178,7 @@ impl State {
         }
         self.recovery.returning.end(&mut self.poller);
         self.recovery.changed.set(false);
-        let page = serde_json::to_string(&self.open_windows()).expect("windows always serialize");
-        self.recovery.writer.write(page);
+        self.recovery.writer.write(self.open_windows());
         true
     }
 }
