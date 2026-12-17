@@ -245,7 +245,7 @@ impl Renderer {
             for effect in items.iter().filter_map(|i| i.effect.as_ref()) {
                 for (index, (divisor, _)) in effect.passes.iter().enumerate() {
                     if let std::collections::hash_map::Entry::Vacant(entry) =
-                        blur.filters.entry((index % 2, *divisor))
+                        blur.filters.entry((index, *divisor))
                     {
                         let extent = (size.0.div_ceil(*divisor), size.1.div_ceil(*divisor));
                         entry.insert(Level::new(

@@ -1,41 +1,63 @@
 use crate::{
     Error,
     rect::Rect,
-    render::texture::{ClientFormat, ShmUpload},
+    render::{
+        TextureId,
+        texture::{ClientFormat, ShmUpload},
+    },
     state::State,
 };
-use std::{fs::File, io::BufReader, os::unix::net::UnixDatagram, sync::mpsc, thread};
+use image::{ImageReader, Limits};
+use std::{os::unix::net::UnixDatagram, sync::mpsc, thread};
+pub(super) struct Sheet {
+    pub(super) texture: TextureId,
+    alpha: Vec<u64>,
+    width: usize,
+    height: usize,
+}
+
+impl Sheet {
+    pub(super) fn opaque(&self, u: f32, v: f32) -> bool {
+        let x = ((u * self.width as f32) as usize).min(self.width - 1);
+        let y = ((v * self.height as f32) as usize).min(self.height - 1);
+        let i = y * self.width + x;
+        self.alpha[i / 64] & (1 << (i % 64)) != 0
+    }
+}
+
 struct Image {
+    alpha: Vec<u64>,
     id: u64,
     width: u32,
     height: u32,
     pixels: Vec<u8>,
 }
 fn read(id: u64, path: String) -> Result<Image, Error> {
-    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
-    decoder.set_transformations(
-        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
-    );
-    let mut reader = decoder.read_info()?;
-    let mut pixels = vec![
-        0;
-        reader
-            .output_buffer_size()
-            .filter(|n| *n <= 32 << 20)
-            .ok_or("sheet too large")?
-    ];
-    let info = reader.next_frame(&mut pixels)?;
-    if info.color_type != png::ColorType::Rgba {
-        return Err("expected RGBA sprites".into());
+    let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(64 << 20);
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    reader.limits(limits);
+    let image = reader.decode()?;
+    let (width, height) = (image.width(), image.height());
+    if width * height > 8388608 || width == 0 || height == 0 {
+        return Err("invalid sheet dimensions".into());
     }
-    for pixel in pixels.as_chunks_mut::<4>().0 {
+    let mut pixels = image.into_rgba8().into_raw();
+    let mut alpha = vec![0u64; (width as usize * height as usize).div_ceil(64)];
+    for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if pixel[3] > 0 {
+            alpha[i / 64] |= 1 << (i % 64);
+        }
         let [r, g, b, a] = pixel.map(u16::from);
         *pixel = [b * a / 255, g * a / 255, r * a / 255, a].map(|v| v as u8);
     }
     Ok(Image {
         id,
-        width: info.width,
-        height: info.height,
+        width,
+        height,
+        alpha,
         pixels,
     })
 }
@@ -69,6 +91,7 @@ impl Loader {
 impl State {
     pub(super) fn upload_sheets(&mut self) -> Result<(), Error> {
         while let Ok(Image {
+            alpha,
             id,
             width,
             height,
@@ -89,7 +112,12 @@ impl State {
                     damage: &[Rect::new(0, 0, width as i32, height as i32)],
                 },
             )?;
-            *slot = Some(tex);
+            *slot = Some(Sheet {
+                texture: tex,
+                alpha,
+                width: width as usize,
+                height: height as usize,
+            });
             for s in self.visuals.sprites.values().filter(|s| s.sheet == id) {
                 if let Some(o) = self.outputs.iter_mut().find(|o| o.key() == s.display) {
                     o.damage

@@ -95,12 +95,13 @@ pub(crate) struct Pipelines {
     pub(crate) rina: vk::Pipeline,
     pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
+    pub(crate) pixelated: vk::Sampler,
 }
 
 impl Pipelines {
     pub(crate) fn new(gpu: &Gpu, format: vk::Format) -> Result<Self, Error> {
         let device = &gpu.device;
-        let bindings = [
+        let mut bindings = vec![
             vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
@@ -122,6 +123,13 @@ impl Pipelines {
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
         ];
+        bindings.extend((4..12).map(|binding| {
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(binding)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT)
+        }));
         let set_layout = unsafe {
             device.create_descriptor_set_layout(
                 &vk::DescriptorSetLayoutCreateInfo::default()
@@ -147,16 +155,16 @@ impl Pipelines {
                 None,
             )?
         };
-        let sampler = unsafe {
+        let sampler = |filter| unsafe {
             device.create_sampler(
                 &vk::SamplerCreateInfo::default()
-                    .mag_filter(vk::Filter::LINEAR)
-                    .min_filter(vk::Filter::LINEAR)
+                    .mag_filter(filter)
+                    .min_filter(filter)
                     .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                     .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                     .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
                 None,
-            )?
+            )
         };
         Ok(Self {
             surface: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_main", true)?,
@@ -170,7 +178,8 @@ impl Pipelines {
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
             layout,
-            sampler,
+            sampler: sampler(vk::Filter::LINEAR)?,
+            pixelated: sampler(vk::Filter::NEAREST)?,
         })
     }
 
@@ -190,6 +199,7 @@ impl Pipelines {
                 gpu.device.destroy_pipeline(pipeline, None);
             }
             gpu.device.destroy_sampler(self.sampler, None);
+            gpu.device.destroy_sampler(self.pixelated, None);
             gpu.device.destroy_pipeline_layout(self.layout, None);
             gpu.device
                 .destroy_descriptor_set_layout(self.set_layout, None);

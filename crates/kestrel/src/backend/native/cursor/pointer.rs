@@ -55,20 +55,19 @@ impl Pointer {
         state: &mut State,
         moved: bool,
     ) -> Result<(), Error> {
-        if state.captures.paint_cursors()
-            || state.pointer_scaled()
-            || state.color.toned()
-            || drm.heads().iter().any(|head| head.cursor.is_none())
-        {
+        let Some((x, y)) = state.plane_cursor_position().filter(|_| {
+            !state.pointer_scaled()
+                && !state.color.toned()
+                && drm.heads().iter().all(|head| head.cursor.is_some())
+        }) else {
             show_on_plane(state, false);
             drm.log
                 .note("pointer", || "drawn into the picture".to_owned());
             return self.paint(drm, state, moved);
-        }
+        };
         if self.painter.stop(state)? {
             self.drawn.clear();
         }
-        let (x, y) = state.seat.position;
         let mut on_plane = false;
         let mut seen_on = None;
         let heads: Vec<(u32, (u32, u32))> = drm

@@ -38,6 +38,7 @@ impl State {
         self.pads_follow_focus();
         if focused {
             self.announce_selection();
+            self.finish_insertion();
         }
     }
 
@@ -151,6 +152,7 @@ impl State {
         for keyboard in self.seat.keyboards_for(&focus) {
             keyboard.modifiers(serial, depressed, latched, locked, group);
         }
+        self.finish_insertion();
     }
 
     pub(crate) fn repeat_changed(&mut self, rate: i32, delay: i32) {
@@ -172,7 +174,7 @@ impl State {
     }
 }
 
-fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
+pub(super) fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
     let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
     keyboard.keymap(format, keymap.fd.as_fd(), keymap.size);
 }

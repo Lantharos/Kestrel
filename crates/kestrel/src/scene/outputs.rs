@@ -110,7 +110,7 @@ impl State {
 
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
         if self.visual_frame_due(output) {
-            self.visuals.tick(time);
+            self.visuals.tick(time, self.idle.effects_resting());
         }
         let time = time.as_millis() as u32;
         let seen: Vec<ObjectId> = self

@@ -59,6 +59,17 @@ pub(crate) struct Element {
 }
 
 impl Element {
+    pub(crate) fn accepts_input(
+        &self,
+        surfaces: &HashMap<ObjectId, Surface>,
+        (x, y): (f64, f64),
+    ) -> bool {
+        self.input
+            && surfaces.get(&self.surface).is_some_and(|surface| {
+                surface.accepts_input(x - f64::from(self.rect.x0), y - f64::from(self.rect.y0))
+            })
+    }
+
     pub(crate) fn moved(&mut self, motion: Motion) {
         self.motion = Motion {
             opacity: self.motion.opacity * motion.opacity,
@@ -108,15 +119,7 @@ impl Scene {
         self.elements
             .iter()
             .rev()
-            .filter(|element| element.input)
-            .find(|element| {
-                surfaces.get(&element.surface).is_some_and(|surface| {
-                    surface.accepts_input(
-                        x - f64::from(element.rect.x0),
-                        y - f64::from(element.rect.y0),
-                    )
-                })
-            })
+            .find(|element| element.accepts_input(surfaces, (x, y)))
             .map(|element| element.surface.clone())
     }
 }
@@ -149,7 +152,9 @@ impl State {
                 self.push_root(&layer.surface, &mut elements);
             }
         }
+        let cursor = elements.len();
         self.push_cursor(&mut elements);
+        self.warp_cursor(&mut elements, wallpaper, cursor);
         (elements, wallpaper)
     }
 

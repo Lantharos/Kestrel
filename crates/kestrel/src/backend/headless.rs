@@ -179,7 +179,7 @@ impl Headless {
                 CursorRequest::HideCursor | CursorRequest::Surface => None,
             };
         }
-        if state.captures.paint_cursors() {
+        if state.paint_cursor() {
             return self.painter.paint(state, self.shape, moved);
         }
         self.painter.stop(state)?;

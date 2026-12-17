@@ -62,6 +62,8 @@ pub(crate) struct DrawItem {
     pub(crate) effect: Option<Effect>,
     pub(crate) window: Option<String>,
     pub(crate) spin: [f32; 2],
+    pub(crate) pixelated: bool,
+    pub(crate) bar: bool,
     pub(crate) texture: TextureId,
     pub(crate) destination: Area,
     pub(crate) source: [f32; 4],
@@ -86,6 +88,8 @@ impl DrawItem {
             texture,
             destination,
             spin: pipeline::UPRIGHT,
+            pixelated: false,
+            bar: false,
             effect: None,
             window: None,
             source,
@@ -100,6 +104,11 @@ impl DrawItem {
 
     pub(crate) fn bounds(&self) -> Rect {
         let content = self.destination.rotated_bounds(self.spin);
+        if self.bar
+            && let Some(reach) = self.effect.as_ref().and_then(|e| e.backdrop)
+        {
+            return content.grow(reach);
+        }
         match &self.shadow {
             Some(shadow) => content.union(shadow.bounds()),
             None => content,
@@ -392,6 +401,22 @@ impl Renderer {
         self.flush_copies();
         Draw::new(self, size, None).snapshot(items, texture);
         Ok(texture)
+    }
+
+    pub(crate) fn redraw_snapshot(
+        &mut self,
+        items: &[DrawItem],
+        size: (u32, u32),
+        texture: &mut TextureId,
+    ) -> Result<(), Error> {
+        if self.textures.get(*texture).size != size {
+            self.textures.remove(*texture);
+            *texture = self.snapshot(items, size)?;
+        } else {
+            self.flush_copies();
+            Draw::new(self, size, None).snapshot(items, *texture);
+        }
+        Ok(())
     }
 
     pub(crate) fn freeze(

@@ -289,6 +289,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         let wakes = wakes_displays(&event);
         if is_input(&event) {
             state.idle.input();
+            state.visuals.wake();
         }
         if let Some(pointing) = pointing(&event) {
             state.set_pointing(pointing);

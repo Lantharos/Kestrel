@@ -168,6 +168,7 @@ impl Draw<'_> {
         image: vk::Image,
         view: vk::ImageView,
         region: Rect,
+        work: Rect,
     ) -> vk::ImageView {
         unsafe {
             self.renderer.gpu.device.cmd_end_rendering(self.cmd);
@@ -179,7 +180,7 @@ impl Draw<'_> {
             .and_then(|blur| blur.backdrop.as_ref())
             .expect("screen filter backdrop");
         let (source, texture) = (backdrop.image, backdrop.view);
-        self.copy_backdrop(image, source, region);
+        self.copy_backdrop(image, source, work);
         self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
         self.begin(view, self.size, region, None);
         texture

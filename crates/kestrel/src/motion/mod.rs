@@ -193,6 +193,7 @@ impl State {
         for id in waiting {
             self.start_opening(&id, now);
         }
+        self.damage_transitions();
         self.flash.advance(now);
         self.advance_slide(now);
         self.motions

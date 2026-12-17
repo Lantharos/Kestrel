@@ -108,6 +108,10 @@ impl Idle {
             .retain(|notification| notification.resource.id() != *id);
     }
 
+    pub(crate) fn effects_resting(&self) -> bool {
+        self.last_input.elapsed() >= Duration::from_secs(30)
+    }
+
     pub(crate) fn input(&mut self) {
         let now = Instant::now();
         self.last_input = now;

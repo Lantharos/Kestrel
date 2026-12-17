@@ -34,8 +34,13 @@ impl State {
                 .copied()
                 .is_some_and(|pos| self.visual_pointer(slot + 1, time, pos, "up")),
             TouchEvent::Cancel => {
-                self.visuals.pointers.inside.clear();
-                self.visuals.pointers.pressed.clear();
+                let p = &mut self.visuals.pointers;
+                p.inside.retain(|&id,_| {
+                    if id == 0 { return true; }
+                    let event = json!({"pointer":{"id":id,"kind":"touch","phase":"gone","time":0,"x":0,"y":0,"display":0,"sprite":p.pressed.remove(&id)}});
+                    let _ = self.visuals.socket.send(event.to_string().as_bytes());
+                    false
+                });
                 false
             }
             TouchEvent::Frame => false,
@@ -74,8 +79,17 @@ impl State {
             }
             let [left, top, w, h] = s.rect;
             let (dx, dy) = (x as f32 - left - w * 0.5, y as f32 - top - h * 0.5);
-            let [c, s] = s.spin;
-            (dx * c + dy * s).abs() < w * 0.5 && (dy * c - dx * s).abs() < h * 0.5
+            let [c, sin] = s.spin;
+            let u = (dx * c + dy * sin) / w + 0.5;
+            let t = (dy * c - dx * sin) / h + 0.5;
+            if !(0.0..1.).contains(&u) || !(0.0..1.).contains(&t) {
+                return false;
+            }
+            let [x0, y0, du, dv] = s.uv;
+            v.sheets
+                .get(&s.sheet)
+                .and_then(Option::as_ref)
+                .is_some_and(|sheet| sheet.opaque(x0 + u * du, y0 + t * dv))
         });
         let in_area = p.areas.iter().any(|a| {
             a.display == display && x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height
@@ -85,6 +99,17 @@ impl State {
                 self.scene.elements[..self.scene.wallpaper]
                     .iter()
                     .any(|e| e.surface == surface)
+                    || hit
+                        .and_then(|sprite| sprite.target.as_ref())
+                        .is_some_and(|target| {
+                            self.scene
+                                .elements
+                                .iter()
+                                .find(|e| e.surface == surface)
+                                .and_then(|e| e.window.as_ref())
+                                .and_then(|root| self.windows.window(root))
+                                .is_some_and(|w| w.listing.identifier == *target)
+                        })
             });
         let mut phase = phase;
         if held.is_none() && !bare && !hit.is_some_and(|s| s.lifted) {
@@ -97,7 +122,8 @@ impl State {
         } else {
             p.inside.insert(id, pos);
         }
-        let sprite = held.or_else(|| hit.map(|s| s.id));
+        let sprite = held.or_else(|| (phase == "down").then(|| hit.map(|s| s.id)).flatten());
+        let (x, y) = if phase == "gone" { (0., 0.) } else { (x, y) };
         let consume = match phase {
             "down" if let Some(sprite) = sprite => {
                 p.pressed.insert(id, sprite);

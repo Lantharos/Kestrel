@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::motion::channel::{Channel, Sampled};
 use crate::motion::curve::{self, Bezier};
@@ -15,6 +15,11 @@ const SMALLEST_SCALE: f32 = 0.04;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ends {
+    Opening,
+    Shader {
+        started: Instant,
+        duration: Duration,
+    },
     All,
     Opacity,
 }
@@ -27,9 +32,38 @@ pub(crate) struct Animation {
 }
 
 impl Animation {
+    pub(crate) fn opening(&self) -> bool {
+        matches!(self.ends, Ends::Opening)
+    }
+    pub(crate) fn shader(started: Instant, duration: Duration) -> Self {
+        let (scale, translation) = still();
+        Self {
+            transform: Transform {
+                pivot: (0., 0.),
+                scale,
+                translation,
+                opacity: Channel::Still(1.0),
+            },
+            ends: Ends::Shader { started, duration },
+            hides: false,
+        }
+    }
+    pub(crate) fn shader_progress(&self, now: Instant) -> Option<f32> {
+        let Ends::Shader { started, duration } = self.ends else {
+            return None;
+        };
+        Some(
+            (now.saturating_duration_since(started).as_secs_f32() / duration.as_secs_f32())
+                .min(1.0),
+        )
+    }
+
     pub(crate) fn finished(&self, now: Instant) -> bool {
         match self.ends {
-            Ends::All => self.transform.done(now),
+            Ends::All | Ends::Opening => self.transform.done(now),
+            Ends::Shader { started, duration } => {
+                now.saturating_duration_since(started) >= duration
+            }
             Ends::Opacity => self.transform.opacity.done(now),
         }
     }
@@ -161,7 +195,7 @@ pub(crate) fn open(
     };
     Animation {
         transform,
-        ends: Ends::All,
+        ends: Ends::Opening,
         hides: false,
     }
 }

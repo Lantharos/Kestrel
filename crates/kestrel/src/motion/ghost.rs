@@ -65,6 +65,7 @@ pub(crate) struct Ghost {
     pub(crate) root: ObjectId,
     pub(crate) depth: usize,
     pub(crate) animation: Animation,
+    pub(crate) transition: Option<crate::visuals::Transition>,
     pub(crate) picture: Picture,
 }
 
@@ -128,15 +129,21 @@ impl State {
         let Some(picture) = self.picture_of(root) else {
             return;
         };
-        let animation = window::close(
-            picture.frame(),
-            self.animations == Animations::Full,
-            Instant::now(),
-        );
+        let transition = self
+            .windows
+            .window(root)
+            .filter(|_| self.animations == Animations::Full)
+            .and_then(|w| self.visuals.transition(&w.listing.identifier, false));
+        let now = Instant::now();
+        let animation = match &transition {
+            Some(effect) => Animation::shader(now, effect.duration),
+            None => window::close(picture.frame(), self.animations == Animations::Full, now),
+        };
         self.motions.ghosts.push(Ghost {
             root: root.clone(),
             depth,
             animation,
+            transition,
             picture,
         });
         self.damaged = true;

@@ -2,6 +2,7 @@ mod constraint;
 mod drag;
 mod gesture;
 mod idle;
+mod insert;
 mod keyboard;
 mod pointer;
 mod sources;
@@ -118,6 +119,7 @@ pub(crate) struct Keymap {
 }
 
 pub(crate) struct Seat {
+    insertion: Option<insert::Insertion>,
     pub(crate) strikes: strikes::Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
@@ -163,6 +165,7 @@ impl Default for Seat {
             busy: false,
             buttons: 0,
             keyboard_focus: None,
+            insertion: None,
             keymap: None,
             modifiers: [0; 4],
             pressed: Vec::new(),

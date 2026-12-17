@@ -16,7 +16,12 @@ impl Draw<'_> {
     pub(crate) fn snapshot(&mut self, items: &[DrawItem], into: TextureId) {
         let target = self.renderer.textures.get(into);
         let (image, view, size) = (target.image, target.view, target.size);
-        self.draw_items(items, image, view, size, &ATTACHMENT, &SAMPLED);
+        let before = if target.layout == Layout::Sampled {
+            &SAMPLED
+        } else {
+            &FRESH
+        };
+        self.draw_items(items, image, view, size, (before, &ATTACHMENT, &SAMPLED));
         let snapshot = self.renderer.textures.get_mut(into);
         snapshot.layout = Layout::Sampled;
         snapshot.last_used = self.renderer.serial;
@@ -47,7 +52,7 @@ impl Draw<'_> {
         size: (u32, u32),
     ) {
         let drawn = attachment(self.renderer.gpu.family);
-        self.draw_items(items, image, view, size, &drawn, &SHARED);
+        self.draw_items(items, image, view, size, (&FRESH, &drawn, &SHARED));
     }
 
     fn draw_items(
@@ -56,8 +61,7 @@ impl Draw<'_> {
         image: vk::Image,
         view: vk::ImageView,
         size: (u32, u32),
-        drawn: &Access,
-        after: &Access,
+        (before, drawn, after): (&Access, &Access, &Access),
     ) {
         let mut imported: Vec<TextureId> = items
             .iter()
@@ -69,7 +73,7 @@ impl Draw<'_> {
         for &id in &imported {
             self.acquire(id);
         }
-        self.barrier(image, &FRESH, &ATTACHMENT);
+        self.barrier(image, before, &ATTACHMENT);
         self.begin(
             view,
             size,
@@ -77,6 +81,9 @@ impl Draw<'_> {
             Some([0.0; 4]),
         );
         for item in items {
+            if let Some(shadow) = item.shadow {
+                self.shadow(shadow);
+            }
             self.texture(item);
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };

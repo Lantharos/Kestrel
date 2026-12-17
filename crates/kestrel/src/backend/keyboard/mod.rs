@@ -354,7 +354,7 @@ impl Keyboard {
     }
 }
 
-fn sealed_memfd(text: &str) -> Result<OwnedFd, Error> {
+pub(crate) fn sealed_memfd(text: &str) -> Result<OwnedFd, Error> {
     let fd = rustix::fs::memfd_create(
         "kestrel-keymap",
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,

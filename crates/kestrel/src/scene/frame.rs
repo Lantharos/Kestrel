@@ -90,6 +90,12 @@ impl State {
                 .map(|&rect| output.to_physical(rect))
                 .collect();
             let (view, wallpaper_changed) = (output.view, output.wallpaper_changed);
+            if !self.visuals.layers_empty() {
+                self.visuals.monitor.observe(&items);
+            }
+            self.visuals
+                .windows
+                .compose(&mut self.renderer, key, &mut items)?;
             self.renderer.stage_lenses(&mut items)?;
             let pass = Pass {
                 items: &items,
@@ -154,6 +160,7 @@ impl State {
                 output.wallpaper_changed = true;
             }
         }
+        self.changed_windows(&elements);
         let mut damage = self.scene_damage(&elements);
         if self.scene.scheme != self.scheme {
             self.scene.scheme = self.scheme;
@@ -242,7 +249,26 @@ impl State {
                 DrawItem {
                     texture: element.texture,
                     spin: [1., 0.],
-                    effect: None,
+                    pixelated: false,
+                    bar: element.window.is_none()
+                        && !self.visuals.layers_empty()
+                        && self.visuals.on_bar(
+                            output.key(),
+                            f64::from(element.rect.x0 - output.origin.0)
+                                + f64::from(element.rect.width()) * 0.5,
+                            f64::from(element.rect.y0 - output.origin.1)
+                                + f64::from(element.rect.height()) * 0.5,
+                        )
+                        && self
+                            .windows
+                            .layers
+                            .iter()
+                            .any(|layer| layer.surface == element.surface),
+                    effect: if target_windows || !self.motions.ghosts.is_empty() {
+                        self.transition_effect(element)
+                    } else {
+                        None
+                    },
                     window: if target_windows {
                         element
                             .window
@@ -373,6 +399,7 @@ impl State {
     fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {
         let token = self.poller.own(fence.try_clone()?)?;
         self.frame_tokens.insert(token);
+        self.visuals.monitor.submitted(token);
         self.frame_fences.push_back((self.renderer.serial(), fence));
         while self.frame_fences.len() > KEPT_FENCES {
             self.frame_fences.pop_front();
@@ -384,6 +411,7 @@ impl State {
         if !self.frame_tokens.remove(&token) {
             return false;
         }
+        self.check_effects(token);
         self.poller.forget(token);
         self.release_finished();
         self.deliver_captures();

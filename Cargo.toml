@@ -25,7 +25,7 @@ naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 pipewire = "0.10"
 png = "0.18"
 reis = "0.7"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "process", "time"] }
 udev = { version = "0.9", features = ["hwdb"] }

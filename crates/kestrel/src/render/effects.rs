@@ -23,13 +23,21 @@ fn compile(source: &str) -> Result<Vec<u32>, String> {
     spv::write_vec(&module, &info, &Default::default(), None).map_err(|e| e.to_string())
 }
 
+#[derive(Clone)]
 pub(crate) struct Effect {
+    pub(crate) clips: Vec<crate::rect::Rect>,
+    pub(crate) program: u64,
+    pub(crate) watch: bool,
+    pub(crate) frame: Option<(usize, [f32; 4])>,
+    source: Option<[f32; 4]>,
+    pub(crate) progress: Option<(usize, f32)>,
+    pub(crate) pictures: Vec<super::TextureId>,
     pub(crate) captured: bool,
     pub(crate) passes: Vec<(u32, Effect)>,
     pub(crate) backdrop: Option<i32>,
     pub(super) pipeline: vk::Pipeline,
     pub(super) buffer: vk::DescriptorBufferInfo,
-    data: Arc<[f32]>,
+    pub(crate) data: Arc<[f32]>,
 }
 
 type Job = (u64, String, UnixDatagram);
@@ -122,6 +130,13 @@ impl Renderer {
         let pipeline = (*self.effects.loaded.get(&id)?)?;
         Some(Effect {
             passes: Vec::new(),
+            clips: Vec::new(),
+            program: id,
+            watch: true,
+            progress: None,
+            frame: None,
+            source: None,
+            pictures: Vec::new(),
             captured: true,
             backdrop: None,
             pipeline,
@@ -130,8 +145,15 @@ impl Renderer {
         })
     }
     pub(super) fn stage_effects(&mut self, items: &mut [DrawItem]) -> Result<(), Error> {
-        for effect in items.iter_mut().filter_map(|item| item.effect.as_mut()) {
+        for item in items {
+            let Some(effect) = &mut item.effect else {
+                continue;
+            };
+            if item.bar {
+                effect.source = Some(item.source);
+            }
             for (_, pass) in &mut effect.passes {
+                pass.source = effect.source;
                 self.stage_effect(pass)?;
             }
             self.stage_effect(effect)?;
@@ -143,6 +165,17 @@ impl Renderer {
         let size = bytes.len() as u64;
         let slice = self.uniforms[self.current].allocate(&self.gpu, size)?;
         slice.bytes[..bytes.len()].copy_from_slice(bytes);
+        if let Some((index, frame)) = effect.frame {
+            slice.bytes[index * 4..][..16].copy_from_slice(bytemuck::bytes_of(&frame));
+            if let Some(source) = effect.source
+                && let Some(region) = slice.bytes.get_mut(index * 4 + 16..index * 4 + 32)
+            {
+                region.copy_from_slice(bytemuck::bytes_of(&source));
+            }
+        }
+        if let Some((index, value)) = effect.progress {
+            slice.bytes[index * 4..][..4].copy_from_slice(&value.to_ne_bytes());
+        }
         effect.buffer = vk::DescriptorBufferInfo::default()
             .buffer(slice.buffer)
             .offset(slice.offset)

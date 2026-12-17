@@ -227,6 +227,7 @@ impl State {
             None => self.set_cursor(Cursor::Shape(DEFAULT_SHAPE)),
         }
         self.seat.pointer_focus = target;
+        self.refresh_cursor_warp();
         self.update_constraints();
     }
 

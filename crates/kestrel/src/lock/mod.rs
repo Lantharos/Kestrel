@@ -152,6 +152,7 @@ impl State {
     }
 
     fn lock_changed(&mut self) {
+        self.cursor_moved = true;
         for output in &mut self.outputs {
             output.damage_all();
         }

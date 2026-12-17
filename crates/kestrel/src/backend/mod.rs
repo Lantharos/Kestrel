@@ -9,7 +9,7 @@ pub(crate) mod tablet;
 mod touch;
 
 pub(crate) use event::{DisplayMode, DisplayRequest, Event, KeysFeature, OutputInfo};
-pub(crate) use keyboard::Xkb;
+pub(crate) use keyboard::{Xkb, sealed_memfd};
 pub(crate) use planes::{Placed, Placement};
 pub(crate) use tablet::TabletEvent;
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};

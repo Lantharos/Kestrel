@@ -195,7 +195,9 @@ impl<'a> Draw<'a> {
     ) {
         let sampled: Vec<&DrawItem> = items
             .iter()
-            .filter(|item| !self.capturing || item.effect.as_ref().is_none_or(|e| e.captured))
+            .filter(|item| {
+                !self.capturing || item.bar || item.effect.as_ref().is_none_or(|e| e.captured)
+            })
             .filter(|item| !item.bounds().intersect(region).is_empty())
             .collect();
         let mut imported: Vec<TextureId> = sampled
@@ -215,6 +217,11 @@ impl<'a> Draw<'a> {
         let serial = self.renderer.serial;
         for item in &sampled {
             self.renderer.textures.get_mut(item.texture).last_used = serial;
+            if let Some(effect) = &item.effect {
+                for &id in &effect.pictures {
+                    self.renderer.textures.get_mut(id).last_used = serial;
+                }
+            }
         }
     }
 
@@ -259,34 +266,77 @@ impl<'a> Draw<'a> {
                     self.glass(image, view, glass, &pieces, region);
                 }
             }
-            if item.effect.as_ref().is_some_and(|e| e.backdrop.is_some()) {
-                let source = self.filter_source(image, view, region);
+            if item
+                .effect
+                .as_ref()
+                .is_some_and(|e| e.backdrop.is_some() && (!self.capturing || e.captured))
+            {
                 let effect = item.effect.as_ref().expect("filter");
-                let mut previous = source;
+                let work = if effect.clips.is_empty() {
+                    region
+                } else {
+                    let visible = effect
+                        .clips
+                        .iter()
+                        .map(|clip| clip.intersect(region))
+                        .fold(Rect::default(), Rect::union);
+                    if visible.is_empty() {
+                        continue;
+                    }
+                    visible
+                        .grow(effect.backdrop.unwrap_or_default())
+                        .intersect(region)
+                };
+                let source = if item.bar {
+                    self.renderer.textures.get(item.texture).view
+                } else {
+                    self.filter_source(image, view, region, work)
+                };
+                let mut previous = [source; 8];
                 for (index, (divisor, stage)) in effect.passes.iter().enumerate() {
                     let level =
-                        &self.blur.as_ref().expect("filter images").filters[&(index % 2, *divisor)];
+                        &self.blur.as_ref().expect("filter images").filters[&(index, *divisor)];
                     let (image, dest, size) = (level.image, level.view, level.size);
                     unsafe {
                         self.renderer.gpu.device.cmd_end_rendering(self.cmd);
                     }
                     self.barrier(image, &glass::RELEASED, &ATTACHMENT);
-                    let partial = region.scale_down(*divisor as i32).intersect(Rect::new(
+                    let partial = work.scale_down(*divisor as i32).intersect(Rect::new(
                         0,
                         0,
                         size.0 as i32,
                         size.1 as i32,
                     ));
                     self.begin(dest, size, partial, Some([0.; 4]));
-                    self.textured(item, source, previous, true, Some(stage));
+                    self.textured(item, source, &previous[..index], true, Some(stage));
                     unsafe {
                         self.renderer.gpu.device.cmd_end_rendering(self.cmd);
                     }
                     self.barrier(image, &ATTACHMENT, &SAMPLED);
-                    previous = dest;
+                    previous[index] = dest;
                     self.begin(view, self.size, region, None);
                 }
-                self.textured(item, source, previous, true, Some(effect));
+                let paint = || {
+                    self.textured(
+                        item,
+                        source,
+                        &previous[..effect.passes.len()],
+                        true,
+                        Some(effect),
+                    )
+                };
+                if effect.clips.is_empty() {
+                    paint();
+                } else {
+                    for rect in &effect.clips {
+                        let clip = rect.intersect(region);
+                        if !clip.is_empty() {
+                            self.scissor(clip);
+                            paint();
+                        }
+                    }
+                    self.scissor(region);
+                }
             } else {
                 self.texture(item);
             }
@@ -370,7 +420,7 @@ impl<'a> Draw<'a> {
     }
 
     pub(super) fn bind_source(&self, pipeline: vk::Pipeline, view: vk::ImageView) {
-        self.bind_sources(pipeline, view, view);
+        self.bind_sources(pipeline, view, view, false);
     }
 
     pub(super) fn bind_sources(
@@ -378,6 +428,7 @@ impl<'a> Draw<'a> {
         pipeline: vk::Pipeline,
         view: vk::ImageView,
         second: vk::ImageView,
+        pixelated: bool,
     ) {
         let device = &self.renderer.gpu.device;
         let pipelines = &self.renderer.pipelines;
@@ -387,7 +438,11 @@ impl<'a> Draw<'a> {
                 .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
         };
         let (image, second) = (sampled(view), sampled(second));
-        let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
+        let sampler = [vk::DescriptorImageInfo::default().sampler(if pixelated {
+            pipelines.pixelated
+        } else {
+            pipelines.sampler
+        })];
         unsafe {
             device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
             device.cmd_push_descriptor_set(
@@ -432,24 +487,54 @@ impl<'a> Draw<'a> {
         self.textured(
             item,
             texture.view,
-            texture.view,
+            &[],
             texture.format.opaque,
-            item.effect.as_ref(),
+            item.effect
+                .as_ref()
+                .filter(|e| !self.capturing || e.captured),
         )
     }
     fn textured(
         &self,
         item: &DrawItem,
         view: vk::ImageView,
-        second: vk::ImageView,
+        previous: &[vk::ImageView],
         opaque: bool,
         effect: Option<&crate::render::Effect>,
     ) {
         let (shape, see_through) = (item.shape, item.see_through);
         let size = self.output;
         let pipeline = effect.map_or(self.renderer.pipelines.surface, |effect| effect.pipeline);
-        self.bind_sources(pipeline, view, second);
+        self.bind_sources(pipeline, view, view, item.pixelated);
         if let Some(effect) = effect {
+            let mut samples = [vk::DescriptorImageInfo::default(); 8];
+            let count = previous.len() + effect.pictures.len();
+            if count > 0 {
+                let views = previous.iter().copied().chain(
+                    effect
+                        .pictures
+                        .iter()
+                        .map(|&id| self.renderer.textures.get(id).view),
+                );
+                for (sample, view) in samples.iter_mut().zip(views) {
+                    *sample = sample
+                        .image_view(view)
+                        .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+                }
+                let images = [vk::WriteDescriptorSet::default()
+                    .dst_binding(4)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                    .image_info(&samples[..count])];
+                unsafe {
+                    self.renderer.gpu.device.cmd_push_descriptor_set(
+                        self.cmd,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.renderer.pipelines.layout,
+                        0,
+                        &images,
+                    );
+                }
+            }
             let buffer = [effect.buffer];
             let descriptor = [vk::WriteDescriptorSet::default()
                 .dst_binding(3)
@@ -469,12 +554,16 @@ impl<'a> Draw<'a> {
             output: [size.0 as f32, size.1 as f32],
             opacity: item.opacity,
             ignore_alpha: if opaque { 1.0 } else { 0.0 },
-            destination: if effect.is_some() && size != self.size {
+            destination: if effect.is_some() && (item.bar || size != self.size) {
                 [0., 0., size.0 as f32, size.1 as f32]
             } else {
                 item.destination.array()
             },
-            source: item.source,
+            source: if item.bar && effect.is_some() {
+                [0., 0., 1., 1.]
+            } else {
+                item.source
+            },
             shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
