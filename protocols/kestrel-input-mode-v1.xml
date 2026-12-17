@@ -116,5 +116,11 @@
       </description>
       <arg name="names" type="string"/>
     </event>
+    <event name="orientation_managed" since="6">
+      <description summary="the accelerometer controls the internal display">
+        Sent initially and when automatic panel rotation becomes available or ends.
+      </description>
+      <arg name="managed" type="uint" summary="1 while the compositor controls panel rotation"/>
+    </event>
   </interface>
 </protocol>
