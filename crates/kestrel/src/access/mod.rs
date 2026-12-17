@@ -1,3 +1,4 @@
+mod focus;
 mod growth;
 mod shake;
 mod zoom;
@@ -24,6 +25,7 @@ const LARGEST_ZOOMED_SCALE_120: u32 = 4 * 120;
 pub(crate) struct Access {
     pub(crate) settings: Settings,
     growth: Growth,
+    focus: focus::Focus,
     shake: Shake,
     zoom: Zoom,
     shown: Option<View>,
@@ -38,6 +40,7 @@ impl Access {
             zoom: Zoom::new(settings.magnifier),
             settings,
             growth: Growth::default(),
+            focus: focus::Focus::default(),
             shake: Shake::default(),
             shown: None,
             timer: Timer::new()?,
@@ -105,6 +108,7 @@ impl State {
             Instant::now(),
         );
         let after = self.access.zoom.settings;
+        self.access.focus.follow(after.enabled, &self.poller);
         if (scales_before.enabled, scales_before.factor) != (after.enabled, after.factor) {
             self.surface_scales_changed();
         }

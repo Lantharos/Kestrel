@@ -58,6 +58,7 @@ impl State {
             surfaces: Vec::new(),
             managers: std::mem::take(&mut self.lock.managers),
         };
+        self.lock_shortcuts();
         self.recovery.note_locked(true);
         if taking_over {
             self.announce_lock();

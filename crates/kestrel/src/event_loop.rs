@@ -10,8 +10,8 @@ use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::options::Options;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
-    POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS,
+    ACCESS, BACKEND, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE,
+    PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS,
     WORKSPACES, XWAYLAND,
 };
 use crate::recovery::Recovery;
@@ -212,6 +212,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     backend.input_settings_changed(&mut state);
                 }
                 ACCESS => state.access_timer_fired(),
+                FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();
                     handle_events(&mut state, events)?;

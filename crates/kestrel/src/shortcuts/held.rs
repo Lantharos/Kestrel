@@ -63,6 +63,32 @@ impl State {
         self.shortcuts.held.pressed.push(resource);
     }
 
+    pub(crate) fn lock_shortcuts(&mut self) {
+        let shortcuts = &mut self.shortcuts;
+        let keep = |resource: &KestrelShortcutV1| {
+            if shortcuts
+                .bound
+                .iter()
+                .any(|binding| binding.resource == *resource && binding.lock_screen)
+            {
+                return true;
+            }
+            if resource.is_alive() {
+                resource.cancelled();
+            }
+            false
+        };
+        shortcuts.held.pressed.retain(keep);
+        for (_, taken) in &mut shortcuts.taken {
+            if let Some(resource) = taken
+                && !keep(resource)
+            {
+                shortcuts.repeat.forget(resource);
+                *taken = None;
+            }
+        }
+    }
+
     pub(crate) fn cancel_held_shortcuts(&mut self) {
         for resource in self.shortcuts.held.pressed.drain(..) {
             if resource.is_alive() {

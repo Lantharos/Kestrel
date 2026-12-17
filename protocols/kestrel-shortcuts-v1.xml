@@ -126,9 +126,11 @@
     </event>
 
     <event name="cancelled">
-      <description summary="a held shortcut was used for something else">
+      <description summary="a pressed shortcut was cancelled">
         A shortcut of modifiers alone gets this instead of released when
-        another key, button or scroll came while it was held.
+        another key, button or scroll came while it was held. Locking
+        cancels pressed shortcuts without the lock_screen flag and stops
+        their repeats.
       </description>
     </event>
   </interface>

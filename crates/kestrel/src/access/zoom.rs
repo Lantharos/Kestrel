@@ -107,6 +107,7 @@ impl Zoom {
         self.settings = settings;
         if !settings.enabled || stage.is_empty() {
             self.shown = None;
+            self.following = false;
             self.ease = None;
             self.rest_until = None;
             self.delayed = None;
@@ -231,17 +232,28 @@ impl Zoom {
                     push(view.center.1, y, half.1),
                 )
             }
-            Tracking::Proportional => {
-                let (sx, sy) = stage_center(stage);
-                let padding = width.min(height) / 5.0 / view.factor;
-                let proportion = ((x - sx) / (width / 2.0), (y - sy) / (height / 2.0));
-                (
-                    x - proportion.0 * (width / view.factor / 2.0 - padding),
-                    y - proportion.1 * (height / view.factor / 2.0 - padding),
-                )
-            }
+            Tracking::Proportional => proportional(view, (x, y)),
         }
     }
+
+    pub(super) fn focus(&mut self, point: (f64, f64)) {
+        if let Some(view) = self.target().or(self.shown) {
+            self.scroll_to(proportional(view, point), Instant::now());
+        }
+    }
+}
+
+fn proportional(view: View, (x, y): (f64, f64)) -> (f64, f64) {
+    let stage = view.stage;
+    let (width, height) = (f64::from(stage.width()), f64::from(stage.height()));
+
+    let (sx, sy) = stage_center(stage);
+    let padding = width.min(height) / 5.0 / view.factor;
+    let proportion = ((x - sx) / (width / 2.0), (y - sy) / (height / 2.0));
+    (
+        x - proportion.0 * (width / view.factor / 2.0 - padding),
+        y - proportion.1 * (height / view.factor / 2.0 - padding),
+    )
 }
 
 fn clamped(view: View) -> View {

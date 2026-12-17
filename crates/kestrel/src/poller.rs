@@ -24,7 +24,8 @@ pub(crate) const PINGS: u64 = XWAYLAND.end;
 pub(crate) const WORKSPACES: u64 = PINGS + 1;
 pub(crate) const KEYS: u64 = WORKSPACES + 1;
 pub(crate) const VISUALS: u64 = KEYS + 1;
-const FIRST_DYNAMIC: u64 = VISUALS + 1;
+pub(crate) const FOCUS: u64 = VISUALS + 1;
+const FIRST_DYNAMIC: u64 = FOCUS + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,
