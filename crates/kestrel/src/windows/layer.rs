@@ -2,7 +2,6 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::LayerSurface;
 
 pub(crate) const LAYER_BACKGROUND: u32 = 0;
 pub(crate) const LAYER_BOTTOM: u32 = 1;
@@ -101,20 +100,17 @@ impl State {
         let mut usable_areas = Vec::with_capacity(self.outputs.len());
         for output in &self.outputs {
             let key = Some(output.key());
-            let on_output: Vec<&LayerSurface> = self
-                .windows
-                .layers
-                .iter()
-                .filter(|layer| {
-                    layer.committed && !layer.closed && layer.output.or(fallback) == key
-                })
-                .collect();
+            let on_output = self.windows.layers.iter().filter(|layer| {
+                layer.committed && !layer.closed && layer.output.or(fallback) == key
+            });
             let bounds = output.rect();
             let mut usable = bounds;
-            for layer in on_output
-                .iter()
+            let mut reserving: Vec<_> = on_output
+                .clone()
                 .filter(|layer| layer.current.exclusive_zone > 0)
-            {
+                .collect();
+            reserving.sort_by_key(|layer| layer.current.layer);
+            for layer in reserving {
                 let state = &layer.current;
                 placements.push((layer.surface.clone(), state.place(usable)));
                 let zone = state.exclusive_zone;
@@ -127,10 +123,7 @@ impl State {
                     _ => {}
                 }
             }
-            for layer in on_output
-                .iter()
-                .filter(|layer| layer.current.exclusive_zone <= 0)
-            {
+            for layer in on_output.filter(|layer| layer.current.exclusive_zone <= 0) {
                 let state = &layer.current;
                 let area = if state.exclusive_zone < 0 {
                     bounds
