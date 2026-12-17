@@ -71,7 +71,7 @@ impl State {
         }
         for rect in surface.opaque.iter().flat_map(Region::rects) {
             covered.add(
-                rect.translate(element.rect.x0, element.rect.y0)
+                rect.translate(element.origin().0, element.origin().1)
                     .intersect(element.rect),
             );
         }

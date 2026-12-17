@@ -17,7 +17,10 @@ impl State {
             .filter(|window| window.mapped)
             .filter_map(|window| {
                 let frame = window.outer(self.windows.frame(window, &self.surfaces)?);
-                let key = self.output_for(frame).map(|output| output.key());
+                let key = window
+                    .tile_output
+                    .filter(|key| self.output(*key).is_some())
+                    .or_else(|| self.output_for(frame).map(|output| output.key()));
                 (key != window.listing.output).then(|| (window.surface.clone(), key))
             })
             .collect();

@@ -1,6 +1,10 @@
 mod note;
 mod processes;
 mod returning;
+mod session;
+
+pub(crate) use note::SavedWindow;
+pub(crate) use session::save_session;
 
 use std::cell::Cell;
 use std::env;
@@ -33,6 +37,7 @@ pub(crate) struct Recovery {
     folder: PathBuf,
     writer: Writer,
     changed: Cell<bool>,
+    unpublished: Cell<bool>,
     timer: OwnedFd,
     token: u64,
     armed: bool,
@@ -44,7 +49,12 @@ pub(crate) struct Recovery {
 }
 
 impl Recovery {
-    pub(crate) fn open(socket: &OsStr, poller: &mut Poller) -> Result<Self, Error> {
+    pub(crate) fn open(
+        socket: &OsStr,
+        poller: &mut Poller,
+        reopen: bool,
+        session: bool,
+    ) -> Result<Self, Error> {
         let folder =
             PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?)
                 .join("kestrel")
@@ -61,7 +71,12 @@ impl Recovery {
             (returning, lost, locked.exists())
         } else {
             let _ = fs::remove_file(&locked);
-            (Returning::none(), Vec::new(), false)
+            let (returning, lost) = Returning::at_login(if session {
+                session::take(reopen)
+            } else {
+                Vec::new()
+            });
+            (returning, lost, false)
         };
         let timer = timerfd_create(
             TimerfdClockId::Monotonic,
@@ -73,6 +88,7 @@ impl Recovery {
             writer: Writer::start(folder.clone()),
             folder,
             changed: Cell::new(false),
+            unpublished: Cell::new(false),
             timer,
             token,
             armed: false,
@@ -111,6 +127,7 @@ impl Recovery {
 
     pub(crate) fn windows_changed(&self) {
         self.changed.set(true);
+        self.unpublished.set(true);
     }
 
     pub(crate) fn note_locked(&self, locked: bool) {
@@ -142,6 +159,9 @@ impl Recovery {
 
 impl State {
     pub(crate) fn schedule_note(&mut self) {
+        if self.recovery.unpublished.replace(false) {
+            self.publish_windows();
+        }
         if self.recovery.changed.get() && !self.recovery.armed {
             self.recovery.arm(NOTE_AFTER);
         }

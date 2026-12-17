@@ -1,3 +1,7 @@
+mod arrange;
+mod keyboard;
+pub(crate) use arrange::Grid;
+pub(crate) use keyboard::KeyboardGrab;
 mod edges;
 mod snap;
 mod throw;
@@ -69,14 +73,19 @@ impl State {
             return;
         };
         let start = window.position;
+        let size = self
+            .windows
+            .frame(window, &self.surfaces)
+            .map_or(window.size, |frame| (frame.width(), frame.height()));
         self.windows.grab = Some(Grab::Move {
             window: id.clone(),
             pointer: self.seat.position,
             start,
-            size: window.size,
+            size,
             zone: None,
             throw: Throw::default(),
         });
+        self.tell_interaction(id, 16);
     }
 
     pub(crate) fn start_resize(&mut self, id: &ObjectId, edges: u32) {
@@ -100,13 +109,23 @@ impl State {
             pointer: self.seat.position,
             start: Rect::new(window.position.0, window.position.1, size.0, size.1),
         });
+        self.tell_interaction(id, edges);
     }
 
     pub(crate) fn update_grab(&mut self) -> bool {
         let Some(grab) = &self.windows.grab else {
             return false;
         };
-        let (x, y) = self.seat.position;
+        let keyboard = self.windows.keyboard_grab.as_ref().map(|k| k.delta);
+        let (x, y) = match keyboard {
+            Some(keyboard) => {
+                let pointer = match grab {
+                    Grab::Move { pointer, .. } | Grab::Resize { pointer, .. } => pointer,
+                };
+                (pointer.0 + keyboard.0, pointer.1 + keyboard.1)
+            }
+            None => self.seat.position,
+        };
         match grab {
             Grab::Move {
                 window,
@@ -127,9 +146,19 @@ impl State {
                     && window.position != position
                 {
                     window.position = position;
+                    window.tile_output = None;
                     self.damaged = true;
                 }
-                let wanted = self.snap_zone();
+                let wanted = if keyboard.is_some()
+                    || self
+                        .windows
+                        .window(&id)
+                        .is_some_and(|window| window.floating.is_some())
+                {
+                    None
+                } else {
+                    self.snap_zone()
+                };
                 if wanted != shown {
                     if let Some(Grab::Move { zone, .. }) = &mut self.windows.grab {
                         *zone = wanted;
@@ -166,17 +195,14 @@ impl State {
                 let Some(window) = self.windows.window_mut(&id) else {
                     return true;
                 };
-                let clamp = |value: i32, min: i32, max: i32| {
-                    let value = value.max(min.max(1));
-                    if max > 0 { value.min(max) } else { value }
-                };
-                let size = (
-                    clamp(width, window.min_size.0, window.max_size.0),
-                    clamp(height, window.min_size.1, window.max_size.1),
-                );
+                let size = window.constrained(width, height);
                 if window.size != size {
                     window.size = size;
+                    let grid = window.grid.increment;
                     self.configure_window(&id);
+                    if grid.0 > 1 || grid.1 > 1 {
+                        self.tell_interaction(&id, edges);
+                    }
                 }
             }
         }
@@ -187,6 +213,8 @@ impl State {
         let Some(grab) = self.windows.grab.take() else {
             return false;
         };
+        self.windows.keyboard_grab = None;
+        self.tell_interaction(grab.window(), 0);
         self.recovery.windows_changed();
         self.workspaces.dirty = true;
         match grab {

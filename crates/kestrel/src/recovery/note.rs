@@ -11,7 +11,7 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{Snapped, Window};
 
-const NOTE: &str = "windows.json";
+pub(super) const NOTE: &str = "windows.json";
 const DRAFT: &str = "windows.json.part";
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -44,6 +44,9 @@ impl SavedSnap {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct SavedWindow {
     pub(crate) pid: i32,
+    pub(crate) primary: bool,
+    pub(crate) workspace: usize,
+    pub(crate) sticky: bool,
     pub(crate) app_id: String,
     pub(crate) title: String,
     pub(crate) position: (i32, i32),
@@ -57,16 +60,22 @@ pub(crate) struct SavedWindow {
 }
 
 impl SavedWindow {
-    fn of(window: &Window, pid: i32, focused: bool) -> Self {
+    fn of(window: &Window, pid: i32, focused: bool, frame: Rect, workspace: usize) -> Self {
         let (position, size) = match window.restore {
             Some(restore) if window.maximized || window.fullscreen => (
                 (restore.x0, restore.y0),
                 (restore.width(), restore.height()),
             ),
-            _ => (window.position, window.size),
+            _ => (window.position, (frame.width(), frame.height())),
         };
         Self {
             pid,
+            primary: window.parent.is_none()
+                && !window.x11_dialog
+                && !window.modal
+                && window.listed(),
+            workspace,
+            sticky: window.sticky,
             app_id: window.listing.app_id.clone(),
             title: window.listing.title.clone(),
             position,
@@ -120,7 +129,7 @@ impl Writer {
     }
 }
 
-fn write(folder: &Path, page: &str) -> std::io::Result<()> {
+pub(super) fn write(folder: &Path, page: &str) -> std::io::Result<()> {
     let draft = folder.join(DRAFT);
     OpenOptions::new()
         .write(true)
@@ -141,7 +150,9 @@ impl State {
             .filter_map(|window| {
                 let pid = window.pid.filter(|pid| *pid > 0)?;
                 let focused = self.windows.focused.as_ref() == Some(&window.surface);
-                Some(SavedWindow::of(window, pid, focused))
+                let frame = self.windows.frame(window, &self.surfaces)?;
+                let workspace = self.workspaces.index_of(window.workspace).unwrap_or(0);
+                Some(SavedWindow::of(window, pid, focused, frame, workspace))
             })
             .collect()
     }

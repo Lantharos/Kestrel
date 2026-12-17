@@ -51,15 +51,19 @@ impl State {
             element.copy = Some(preview.id.clone());
         }
         if let Some(clip) = preview.clip {
-            let kept = unshown(motion, clip.translate(origin.0, origin.1));
-            let mut index = start;
-            while index < elements.len() {
-                if crop(&mut elements[index], kept) {
-                    index += 1;
-                } else {
-                    elements.remove(index);
-                }
-            }
+            crop_elements(elements, start, motion, clip.translate(origin.0, origin.1));
+        }
+    }
+}
+
+pub(super) fn crop_elements(elements: &mut Vec<Element>, start: usize, motion: Motion, clip: Rect) {
+    let kept = unshown(motion, clip);
+    let mut index = start;
+    while index < elements.len() {
+        if crop(&mut elements[index], kept) {
+            index += 1;
+        } else {
+            elements.remove(index);
         }
     }
 }
@@ -94,6 +98,8 @@ fn crop(element: &mut Element, kept: Rect) -> bool {
             width * cropped.width() as f32 / w,
             height * cropped.height() as f32 / h,
         ];
+        element.crop_offset.0 += cropped.x0 - rect.x0;
+        element.crop_offset.1 += cropped.y0 - rect.y0;
         element.rect = cropped;
         if let Some(glass) = &mut element.glass {
             for piece in &mut glass.pieces {

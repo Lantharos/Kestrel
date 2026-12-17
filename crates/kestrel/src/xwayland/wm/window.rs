@@ -38,6 +38,8 @@ impl X11Window {
 pub(crate) struct Logical {
     pub(crate) inner: Rect,
     pub(crate) geometry: Option<Rect>,
+    pub(crate) increment: (i32, i32),
+    pub(crate) base: (i32, i32),
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
 }
@@ -55,6 +57,8 @@ pub(crate) struct Properties {
     pub(crate) ping: bool,
     pub(crate) input: bool,
     pub(crate) urgent: bool,
+    pub(crate) increment: (i32, i32),
+    pub(crate) base: (i32, i32),
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) positioned: bool,
@@ -93,6 +97,8 @@ impl Properties {
             geometry: self
                 .geometry(outer)
                 .map(|geometry| Space::uniform(space.density).logical_rect(geometry)),
+            increment: space.logical_size(self.increment),
+            base: space.logical_size(self.base),
             min_size: space.logical_size(self.min_size),
             max_size: space.logical_size(self.max_size),
         }
@@ -179,6 +185,8 @@ impl Wm {
                     .and_then(|cookie| cookie.reply().ok().flatten())
                 {
                     properties.min_size = hints.min_size.unwrap_or((0, 0));
+                    properties.increment = hints.size_increment.unwrap_or_default();
+                    properties.base = hints.base_size.unwrap_or(properties.min_size);
                     properties.max_size = hints.max_size.unwrap_or((0, 0));
                     properties.positioned = matches!(
                         hints.position,

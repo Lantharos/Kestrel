@@ -108,6 +108,13 @@ impl State {
         };
         let active = symbols.modifiers(self.seat.modifiers);
         let pressed = symbols.symbols(key, group);
+        if self.windows.keyboard_grab.is_some() && !self.lock.locked {
+            if self.key_grab(pressed[0], active) {
+                self.shortcuts.repeat.start(key, None, self.seat.repeat);
+            }
+            self.shortcuts.taken.push((key, None));
+            return true;
+        }
         let matches = |accelerator: &Accelerator| {
             accelerator.modifiers == active
                 && matches!(accelerator.trigger, Trigger::Key(sym) if pressed.contains(&sym))
@@ -122,7 +129,16 @@ impl State {
                 !locked && matches(accelerator) && (!inhibited || action.unmaskable())
             })
             .map(|(_, action)| *action);
+        let shell_handles = matches!(
+            action,
+            Some(Action::Maximize | Action::Unmaximize | Action::Workspace(_))
+        ) && self
+            .shortcuts
+            .bound
+            .iter()
+            .any(|bound| matches(&bound.accelerator) && bound.active(inhibited, locked));
         if let Some(action) = action
+            && !shell_handles
             && self.run_action(action)
         {
             self.shortcuts.taken.push((key, None));
@@ -142,7 +158,7 @@ impl State {
         if repeats {
             self.shortcuts
                 .repeat
-                .start(key, resource.clone(), self.seat.repeat);
+                .start(key, Some(resource.clone()), self.seat.repeat);
         }
         self.shortcuts.taken.push((key, Some(resource)));
         true

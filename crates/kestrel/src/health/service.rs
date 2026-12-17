@@ -40,6 +40,7 @@ async fn serve(
     peer: std::os::unix::net::UnixDatagram,
 ) -> zbus::Result<()> {
     let connection = Connection::session().await?;
+    super::windows::serve(&connection, shared.windows.clone()).await?;
     connection.object_server().at(PATH, Service(shared)).await?;
     connection
         .request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE)

@@ -34,6 +34,18 @@ impl Returning {
         (returning, lost)
     }
 
+    pub(super) fn at_login(awaited: Vec<SavedWindow>) -> (Self, Vec<String>) {
+        let mut lost = lost_apps(awaited.clone(), &[]);
+        lost.retain(|id| !super::session::autostarts(id));
+        let returning = Self {
+            claimed: vec![None; awaited.len()],
+            awaited,
+            until: Instant::now() + RETURN_WITHIN,
+            processes: Processes::default(),
+        };
+        (returning, lost)
+    }
+
     pub(super) fn none() -> Self {
         Self {
             awaited: Vec::new(),
@@ -92,7 +104,9 @@ impl Returning {
         }
         let open = |index: &usize| {
             let saved = &self.awaited[*index];
-            self.claimed[*index].is_none() && saved.pid == pid && saved.app_id == app_id
+            self.claimed[*index].is_none()
+                && (saved.pid == 0 || saved.pid == pid)
+                && saved.app_id == app_id
         };
         let candidates: Vec<usize> = (0..self.awaited.len()).filter(open).collect();
         let index = candidates
@@ -185,6 +199,7 @@ impl State {
             return;
         };
         let saved = self.recovery.returning.awaited[index].clone();
+        self.restore_workspace(id, saved.workspace, saved.sticky);
         if saved.above {
             self.set_always_on_top(id, true);
         }

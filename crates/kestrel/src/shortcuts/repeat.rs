@@ -13,7 +13,7 @@ use crate::state::State;
 
 pub(crate) struct Repeat {
     timer: OwnedFd,
-    held: Option<(u32, KestrelShortcutV1)>,
+    held: Option<(u32, Option<KestrelShortcutV1>)>,
 }
 
 impl Repeat {
@@ -34,7 +34,7 @@ impl Repeat {
     pub(crate) fn start(
         &mut self,
         key: u32,
-        resource: KestrelShortcutV1,
+        resource: Option<KestrelShortcutV1>,
         (rate, delay): (i32, i32),
     ) {
         if rate <= 0 {
@@ -59,7 +59,11 @@ impl Repeat {
     }
 
     pub(crate) fn forget(&mut self, resource: &KestrelShortcutV1) {
-        if self.held.as_ref().is_some_and(|(_, held)| held == resource) {
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|(_, held)| held.as_ref() == Some(resource))
+        {
             self.stop();
         }
     }
@@ -78,10 +82,22 @@ impl State {
     pub(crate) fn repeat_shortcut(&mut self) {
         let mut buffer = [0u8; 8];
         let _ = rustix::io::read(&self.shortcuts.repeat.timer, &mut buffer);
-        let Some((_, resource)) = &self.shortcuts.repeat.held else {
+        let Some((key, resource)) = &self.shortcuts.repeat.held else {
             return;
         };
-        let resource = resource.clone();
+        let Some(resource) = resource.clone() else {
+            if !self.lock.locked
+                && let Some(symbols) = &self.shortcuts.symbols
+                && self.key_grab(
+                    symbols.symbols(*key, self.seat.modifiers[3])[0],
+                    symbols.modifiers(self.seat.modifiers),
+                )
+            {
+                return;
+            }
+            self.shortcuts.repeat.stop();
+            return;
+        };
         if !resource.is_alive() {
             self.shortcuts.repeat.stop();
             return;

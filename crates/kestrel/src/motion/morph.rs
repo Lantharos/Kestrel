@@ -173,6 +173,7 @@ impl Morph {
                         piece.height / height,
                     ],
                     input: false,
+                    crop_offset: (0, 0),
                     glass: None,
                     look: Some(look),
                     shadow: false,

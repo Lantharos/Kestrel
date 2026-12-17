@@ -150,6 +150,11 @@ impl State {
     }
 
     fn window_output(&self, window: &Window) -> Option<u32> {
+        if let Some(key) = window.tile_output
+            && self.output(key).is_some()
+        {
+            return Some(key);
+        }
         let rect = match window.restore {
             Some(restore) if window.maximized || window.fullscreen => restore,
             _ => self
@@ -158,6 +163,20 @@ impl State {
                 .unwrap_or_else(|| Rect::new(window.position.0, window.position.1, 1, 1)),
         };
         self.output_for(rect).map(|output| output.key())
+    }
+
+    pub(crate) fn restore_workspace(&mut self, id: &ObjectId, index: usize, sticky: bool) {
+        let index = index.min(99);
+        while index >= self.workspaces.ids.len() {
+            let workspace = self.workspaces.create();
+            self.workspaces.ids.push(workspace);
+            self.workspaces.keep_for(workspace, tracker::GRACE);
+        }
+        if let Some(window) = self.windows.window_mut(id) {
+            window.workspace = self.workspaces.ids[index];
+            window.sticky = sticky;
+            self.workspaces.dirty = true;
+        }
     }
 
     pub(crate) fn adopt_window(&mut self, id: &ObjectId) {
@@ -215,6 +234,7 @@ impl State {
             self.check_workspaces();
         }
         self.tell_windows(&places);
+        self.sync_work_areas();
         self.tell_workspaces();
         if refocus {
             self.refocus();

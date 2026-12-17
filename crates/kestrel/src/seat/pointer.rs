@@ -242,6 +242,11 @@ impl State {
         if self.dragging() {
             if pressed {
                 self.seat.buttons += 1;
+                if self.windows.keyboard_grab.is_some() {
+                    self.end_grab();
+                    self.seat.swallowed.push(button);
+                    return;
+                }
             } else {
                 self.seat.buttons = self.seat.buttons.saturating_sub(1);
                 if self.seat.buttons == 0 {
@@ -263,6 +268,11 @@ impl State {
         if pressed {
             self.cancel_held_shortcuts();
             self.seat.buttons += 1;
+            if self.windows.keyboard_grab.is_some() {
+                self.end_grab();
+                self.seat.swallowed.push(button);
+                return;
+            }
             if let Some(edge) = self.seat.edge.clone() {
                 self.focus(Some(edge.window.clone()));
                 self.start_resize(&edge.window, edge.edges);

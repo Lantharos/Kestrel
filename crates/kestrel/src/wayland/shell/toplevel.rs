@@ -88,11 +88,13 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
             xdg_toplevel::Request::SetMaxSize { width, height } => {
                 if let Some(window) = state.windows.window_mut(surface) {
                     window.max_size = (width, height);
+                    state.workspaces.dirty = true;
                 }
             }
             xdg_toplevel::Request::SetMinSize { width, height } => {
                 if let Some(window) = state.windows.window_mut(surface) {
                     window.min_size = (width, height);
+                    state.workspaces.dirty = true;
                 }
             }
             xdg_toplevel::Request::SetTitle { title } => {

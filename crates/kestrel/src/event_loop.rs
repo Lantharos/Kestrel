@@ -48,7 +48,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     }
 
     let mut poller = Poller::new()?;
-    let recovery = Recovery::open(&socket, &mut poller)?;
+    let session =
+        matches!(backend, Backend::Native(_)) || std::env::var_os("KESTREL_SESSION_DIR").is_some();
+    let recovery = Recovery::open(&socket, &mut poller, settings.reopen_apps(), session)?;
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;

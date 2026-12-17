@@ -38,6 +38,8 @@ impl State {
         let moved = carry(Rect::new(x, y, window.size.0, window.size.1));
         window.position = (moved.x0, moved.y0);
         window.restore = window.restore.map(carry);
+        window.floating = window.floating.map(carry);
+        window.tile_output = None;
         self.fit_windows();
         self.configure_window(id);
         self.workspaces.dirty = true;

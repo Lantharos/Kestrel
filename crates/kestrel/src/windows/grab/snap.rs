@@ -152,3 +152,53 @@ impl State {
         self.finish_morph(id, start);
     }
 }
+
+impl State {
+    pub(crate) fn raise_snap_group(&mut self, id: &ObjectId) {
+        let Some(window) = self.windows.window(id) else {
+            return;
+        };
+        let Some(snap) = window
+            .snapped
+            .filter(|_| !window.maximized && !window.fullscreen)
+        else {
+            return;
+        };
+        let mut members = vec![snap.tile];
+        let mut ids = Vec::new();
+        for other in self.windows.stack.iter().rev() {
+            let Some(candidate) = other.snapped else {
+                continue;
+            };
+            if !other.mapped
+                || other.maximized
+                || other.fullscreen
+                || other.workspace != window.workspace
+                || other.listing.output != window.listing.output
+                || members
+                    .iter()
+                    .any(|tile| !tile.intersect(candidate.tile).is_empty())
+            {
+                continue;
+            }
+            members.push(candidate.tile);
+            ids.push(other.surface.clone());
+        }
+        for member in ids.into_iter().rev() {
+            let Some(index) = self
+                .windows
+                .stack
+                .iter()
+                .position(|window| window.surface == member)
+            else {
+                continue;
+            };
+            let mut raised = self.windows.stack.remove(index);
+            let restored = std::mem::take(&mut raised.minimized);
+            self.windows.stack.push(raised);
+            if restored {
+                self.window_state_changed(&member);
+            }
+        }
+    }
+}

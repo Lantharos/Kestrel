@@ -179,6 +179,7 @@ impl State {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
+            crop_offset: (0, 0),
             glass: Some(ElementGlass {
                 material: self.glass_choice.transient,
                 wallpaper: self.wallpaper_glass(),

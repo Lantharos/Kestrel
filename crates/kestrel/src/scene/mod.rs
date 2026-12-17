@@ -47,6 +47,7 @@ pub(crate) struct Element {
     pub(crate) texture: TextureId,
     pub(crate) source: [f32; 4],
     pub(crate) input: bool,
+    pub(crate) crop_offset: (i32, i32),
     pub(crate) glass: Option<ElementGlass>,
     pub(crate) look: Option<Look>,
     pub(crate) shadow: bool,
@@ -59,14 +60,23 @@ pub(crate) struct Element {
 }
 
 impl Element {
+    fn origin(&self) -> (i32, i32) {
+        (
+            self.rect.x0 - self.crop_offset.0,
+            self.rect.y0 - self.crop_offset.1,
+        )
+    }
+
     pub(crate) fn accepts_input(
         &self,
         surfaces: &HashMap<ObjectId, Surface>,
         (x, y): (f64, f64),
     ) -> bool {
         self.input
+            && self.rect.contains(x, y)
             && surfaces.get(&self.surface).is_some_and(|surface| {
-                surface.accepts_input(x - f64::from(self.rect.x0), y - f64::from(self.rect.y0))
+                let (ox, oy) = self.origin();
+                surface.accepts_input(x - f64::from(ox), y - f64::from(oy))
             })
     }
 
@@ -130,7 +140,7 @@ impl State {
             .elements
             .iter()
             .find(|element| element.surface == *surface && element.copy.is_none())
-            .map(|element| (element.rect.x0, element.rect.y0))
+            .map(Element::origin)
     }
 
     fn build_scene(&self) -> (Vec<Element>, usize) {
@@ -280,6 +290,11 @@ impl State {
                 element.moved(motion);
                 element.lane = lane;
                 element.dim = dim;
+            }
+            if self.outputs.len() > 1
+                && let Some(output) = window.tile_output.and_then(|key| self.output(key))
+            {
+                window_preview::crop_elements(elements, start, motion, output.rect());
             }
             if let Some(mut flash) = self.window_flash(window, frame) {
                 flash.motion = Motion {
@@ -445,6 +460,7 @@ impl State {
                         texture: content.texture,
                         source: surface.source(),
                         input,
+                        crop_offset: (0, 0),
                         glass: self.glass_of(surface, rect),
                         look: None,
                         shadow: false,

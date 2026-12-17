@@ -57,6 +57,12 @@ pub(crate) struct Window {
     pub(crate) size: (i32, i32),
     pub(crate) restore: Option<Rect>,
     pub(crate) snapped: Option<Snapped>,
+    pub(crate) grid: grab::Grid,
+    pub(crate) floating: Option<Rect>,
+    pub(crate) parked: bool,
+    pub(crate) tile_output: Option<u32>,
+    pub(crate) committed_size: (i32, i32),
+    pub(crate) work_area: Option<(Rect, bool)>,
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) minimized: bool,
@@ -107,6 +113,12 @@ impl Window {
             size: (0, 0),
             restore: None,
             snapped: None,
+            grid: grab::Grid::default(),
+            floating: None,
+            parked: false,
+            tile_output: None,
+            committed_size: (0, 0),
+            work_area: None,
             min_size: (0, 0),
             max_size: (0, 0),
             minimized: false,
@@ -138,7 +150,7 @@ impl Window {
     }
 
     pub(crate) fn visible(&self) -> bool {
-        self.mapped && !self.minimized && !self.away
+        self.mapped && !self.minimized && !self.away && !self.parked
     }
 
     pub(crate) fn listed(&self) -> bool {
@@ -214,6 +226,7 @@ pub(crate) struct Windows {
     pub(crate) focused: Option<ObjectId>,
     pub(crate) focused_layer: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
+    pub(crate) keyboard_grab: Option<grab::KeyboardGrab>,
     pub(crate) entries: DesktopEntries,
     pub(crate) lift: Option<(ObjectId, i32)>,
 }
@@ -371,6 +384,7 @@ impl State {
             .is_some_and(|grab| grab.window() == id)
         {
             self.windows.grab = None;
+            self.windows.keyboard_grab = None;
         }
         self.damaged = true;
     }

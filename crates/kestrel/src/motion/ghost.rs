@@ -79,6 +79,7 @@ impl Ghost {
             texture: self.picture.texture?,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
+            crop_offset: (0, 0),
             glass: None,
             look: Some(look),
             shadow: true,

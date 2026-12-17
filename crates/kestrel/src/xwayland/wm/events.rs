@@ -188,6 +188,8 @@ impl State {
         }
         if let Some(window) = self.windows.window_mut(&surface) {
             window.min_size = logical.min_size;
+            window.grid.increment = logical.increment;
+            window.grid.base = logical.base;
             window.max_size = logical.max_size;
             if window.geometry != logical.geometry {
                 window.geometry = logical.geometry;

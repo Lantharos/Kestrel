@@ -39,6 +39,7 @@ impl State {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
+                        || old.source != element.source
                         || old.look != element.look
                         || old.shadow != element.shadow
                         || old.motion != element.motion
@@ -57,7 +58,7 @@ impl State {
                                 .iter()
                                 .map(|rect| {
                                     let placed = rect
-                                        .translate(element.rect.x0, element.rect.y0)
+                                        .translate(element.origin().0, element.origin().1)
                                         .intersect(element.rect);
                                     element.motion.apply(Area::of(placed)).bounds()
                                 })

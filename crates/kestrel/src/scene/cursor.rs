@@ -107,6 +107,7 @@ impl State {
             texture: cursor.texture,
             source: [0.0, 0.0, 1.0, 1.0],
             input: false,
+            crop_offset: (0, 0),
             glass: None,
             look: None,
             shadow: false,

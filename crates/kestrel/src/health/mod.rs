@@ -1,4 +1,5 @@
 mod service;
+mod windows;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use crate::Error;
 const NOT_WAITING: u64 = u64::MAX;
 
 struct Shared {
+    windows: Arc<windows::Windows>,
     oldest_dispatch_us: AtomicU64,
     recovering: AtomicBool,
 }
@@ -40,6 +42,7 @@ impl Health {
         peer: std::os::unix::net::UnixDatagram,
     ) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
+            windows: Arc::default(),
             oldest_dispatch_us: AtomicU64::new(NOT_WAITING),
             recovering: AtomicBool::new(false),
         });

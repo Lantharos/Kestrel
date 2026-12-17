@@ -39,6 +39,14 @@ impl State {
             .geometry
             .map(|geometry| (geometry.width(), geometry.height()))
             .or(surface_size);
+        if let Some(size) = size
+            && window.committed_size != size
+        {
+            window.committed_size = size;
+            if !window.resizing {
+                self.recovery.windows_changed();
+            }
+        }
         match (has_content, mapped) {
             (true, false) => self.map_window(id, size.unwrap_or((0, 0))),
             (false, true) => {
@@ -63,6 +71,13 @@ impl State {
         else {
             return;
         };
+        let usable = self
+            .windows
+            .window(id)
+            .and_then(|window| window.requested)
+            .map_or(usable, |(x, y)| {
+                self.output_rects_for(Rect::new(x, y, size.0, size.1)).1
+            });
         let outer = (size.0, size.1 + bar);
         let placed = self.place_new(id, outer);
         let maximize = self.wants_auto_maximize(id, outer);

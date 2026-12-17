@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="9">
+  <interface name="kestrel_toplevel_control_manager_v1" version="10">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -68,7 +68,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="9">
+  <interface name="kestrel_toplevel_control_v1" version="10">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -268,6 +268,55 @@
         changes.
       </description>
       <arg name="directions" type="uint" enum="direction"/>
+    </event>
+    <enum name="arrangement" since="10">
+      <entry name="keyboard_move" value="0"/>
+      <entry name="keyboard_resize" value="1"/>
+      <entry name="snap" value="2"/>
+      <entry name="tile" value="3"/>
+      <entry name="float" value="4"/>
+      <entry name="park" value="5"/>
+    </enum>
+
+    <request name="arrange" since="10">
+      <description summary="change placement">
+        Snap and tile take a rectangle in logical output coordinates.
+        Tile remembers the floating frame until float restores it. Park
+        hides a tile that has scrolled out of view until tile or float.
+        The keyboard actions use arrows, Return and Escape.
+      </description>
+      <arg name="mode" type="uint" enum="arrangement"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <event name="work_area" since="10">
+      <description summary="the area available to this window">
+        The logical output coordinates of this window's work area.
+        A tileable window can participate in automatic tiling.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="tileable" type="uint"/>
+    </event>
+
+    <event name="interaction" since="10">
+      <description summary="a move or resize in progress">
+        Edges is 16 for move, the xdg resize edges for resize or zero
+        on release. Coordinates include decorations, relative to the
+        output. Columns and rows are zero without size increments.
+      </description>
+      <arg name="edges" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="columns" type="int"/>
+      <arg name="rows" type="int"/>
     </event>
   </interface>
 </protocol>

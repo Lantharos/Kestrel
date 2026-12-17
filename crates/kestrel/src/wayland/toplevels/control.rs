@@ -32,7 +32,7 @@ impl Controls {
         }
     }
 
-    pub(super) fn all(&self) -> &[KestrelToplevelControlV1] {
+    pub(crate) fn all(&self) -> &[KestrelToplevelControlV1] {
         &self.0
     }
 
@@ -214,6 +214,17 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
         {
             send_place(&control, workspace, displays);
         }
+        if let Some((area, tileable)) = window.work_area
+            && control.version() >= 10
+        {
+            control.work_area(
+                area.x0,
+                area.y0,
+                area.width(),
+                area.height(),
+                u32::from(tileable),
+            );
+        }
         window.listing.controls.0.push(control.clone());
         state.send_window_output(&control, &surface);
     }
@@ -251,6 +262,13 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             return;
         }
         match request {
+            kestrel_toplevel_control_v1::Request::Arrange {
+                mode: WEnum::Value(mode),
+                x,
+                y,
+                width,
+                height,
+            } => state.arrange_toplevel(surface, mode, [x, y, width, height]),
             kestrel_toplevel_control_v1::Request::Activate => state.activate_window(surface),
             kestrel_toplevel_control_v1::Request::Minimize => state.minimize_window(surface),
             kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {

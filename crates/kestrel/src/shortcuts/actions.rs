@@ -5,6 +5,10 @@ use crate::workspaces::{self, WorkspaceKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    SnapLeft,
+    SnapRight,
+    Move,
+    Resize,
     Close,
     Minimize,
     ToggleMaximized,
@@ -15,9 +19,24 @@ pub(crate) enum Action {
 }
 
 const WM: &str = "/org/gnome/desktop/wm/keybindings/";
+const MUTTER: &str = "/org/gnome/mutter/keybindings/";
 const MUTTER_WAYLAND: &str = "/org/gnome/mutter/wayland/keybindings/";
 
-const BINDINGS: [(&str, &str, Action, &[&str]); 6] = [
+const BINDINGS: [(&str, &str, Action, &[&str]); 10] = [
+    (
+        MUTTER,
+        "toggle-tiled-left",
+        Action::SnapLeft,
+        &["<Super>Left"],
+    ),
+    (
+        MUTTER,
+        "toggle-tiled-right",
+        Action::SnapRight,
+        &["<Super>Right"],
+    ),
+    (WM, "begin-move", Action::Move, &["<Alt>F7"]),
+    (WM, "begin-resize", Action::Resize, &["<Alt>F8"]),
     (WM, "close", Action::Close, &["<Alt>F4", "<Super>q"]),
     (WM, "minimize", Action::Minimize, &["<Super>h"]),
     (
@@ -90,10 +109,18 @@ impl State {
         };
         let maximized = window.maximized;
         match action {
+            Action::SnapLeft | Action::SnapRight => {
+                if !self.edge_tiling {
+                    return false;
+                }
+                self.snap_half(&id, action == Action::SnapRight);
+            }
+            Action::Move | Action::Resize => self.start_window_keys(&id, action == Action::Resize),
             Action::Close => self.close_window(&id),
             Action::Minimize => self.minimize_window(&id),
             Action::ToggleMaximized => self.set_maximized(&id, !maximized),
             Action::Maximize => self.set_maximized(&id, true),
+            Action::Unmaximize if !maximized && window.snapped.is_some() => self.unsnap(&id),
             Action::Unmaximize => self.set_maximized(&id, false),
             Action::RestoreShortcuts | Action::Workspace(_) => unreachable!("handled above"),
         }

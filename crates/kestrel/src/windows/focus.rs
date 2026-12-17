@@ -6,7 +6,12 @@ use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
 
 impl Windows {
     pub(crate) fn restack(&mut self) {
-        self.stack.sort_by_key(|window| window.always_on_top);
+        self.stack.sort_by_key(|window| {
+            (
+                window.always_on_top,
+                window.floating.is_none() || window.maximized || window.fullscreen,
+            )
+        });
     }
 }
 
@@ -95,9 +100,11 @@ impl State {
 
     pub(crate) fn activate_window(&mut self, id: &ObjectId) {
         self.come_to_workspace(id);
+        self.raise_snap_group(id);
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
+        window.parked = false;
         let restored = std::mem::replace(&mut window.minimized, false);
         if restored {
             self.animate(id, Kind::Restore);

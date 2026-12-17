@@ -46,7 +46,12 @@ impl State {
         };
         let (x, y) = self.seat.position;
         for window in self.windows.stack.iter().rev() {
-            if !window.visible() {
+            if !window.visible()
+                || window
+                    .tile_output
+                    .and_then(|key| self.output(key))
+                    .is_some_and(|display| !display.rect().contains(x, y))
+            {
                 continue;
             }
             let Some(frame) = self

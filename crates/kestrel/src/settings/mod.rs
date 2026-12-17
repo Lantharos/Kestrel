@@ -158,6 +158,10 @@ impl Settings {
         while rustix::io::read(&self.inotify, &mut buffer).is_ok_and(|read| read > 0) {}
     }
 
+    pub(crate) fn reopen_apps(&self) -> bool {
+        self.flag("/com/lantharos/kestrel/reopen-apps", false)
+    }
+
     fn flag(&self, key: &str, default: bool) -> bool {
         File::from_file(&self.database)
             .ok()
@@ -189,6 +193,9 @@ impl Settings {
 
     pub(crate) fn edge_tiling(&self) -> bool {
         self.flag(EDGE_TILING, true)
+            && self
+                .choice("/com/lantharos/kestrel/window-tiling")
+                .is_none_or(|mode| mode == "off")
     }
 
     pub(crate) fn attach_modal_dialogs(&self) -> bool {

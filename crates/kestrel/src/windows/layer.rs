@@ -145,6 +145,7 @@ impl State {
         }
         if changed {
             self.fit_windows();
+            self.workspaces.dirty = true;
         }
         self.configure_lock_surfaces();
         self.lift_for_text();

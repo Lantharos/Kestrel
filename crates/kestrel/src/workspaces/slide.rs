@@ -144,7 +144,7 @@ impl State {
     }
 
     pub(crate) fn slide_shift(&self, window: &Window) -> Option<f32> {
-        if !window.mapped || window.minimized {
+        if !window.mapped || window.minimized || window.parked {
             return None;
         }
         let Some(slide) = &self.workspaces.slide else {

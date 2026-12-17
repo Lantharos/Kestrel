@@ -44,6 +44,8 @@ impl State {
         window.geometry = logical.geometry;
         window.size = (inner.width(), inner.height());
         window.min_size = logical.min_size;
+        window.grid.increment = logical.increment;
+        window.grid.base = logical.base;
         window.max_size = logical.max_size;
         window.requested = properties.positioned.then_some((inner.x0, inner.y0));
         window.decorated = decorations && properties.framed();
