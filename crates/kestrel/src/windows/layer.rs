@@ -29,6 +29,12 @@ pub(crate) struct LayerState {
 }
 
 impl LayerState {
+    pub(super) fn reserves_bottom_overlay(&self) -> bool {
+        self.layer == LAYER_OVERLAY
+            && self.exclusive_zone > 0
+            && self.exclusive_edge() == Some(BOTTOM)
+    }
+
     fn exclusive_edge(&self) -> Option<u32> {
         if self.exclusive_edge != 0 {
             return Some(self.exclusive_edge);

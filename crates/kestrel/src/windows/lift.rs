@@ -71,29 +71,28 @@ impl State {
     }
 
     fn input_method_top(&self, left: i32, right: i32) -> Option<i32> {
-        let processes: Vec<i32> = self
-            .text
-            .methods
-            .iter()
-            .filter_map(|method| {
-                method
-                    .resource
-                    .client()?
-                    .get_credentials(&self.display)
-                    .ok()
-            })
-            .map(|credentials| credentials.pid)
-            .collect();
+        let owner = |client: wayland_server::Client| {
+            client
+                .get_credentials(&self.display)
+                .ok()
+                .map(|owner| owner.pid)
+        };
         self.windows
             .layers
             .iter()
-            .filter(|layer| layer.mapped && layer.rect.x0 < right && layer.rect.x1 > left)
             .filter(|layer| {
-                layer
-                    .resource
-                    .client()
-                    .and_then(|owner| owner.get_credentials(&self.display).ok())
-                    .is_some_and(|owner| processes.contains(&owner.pid))
+                layer.mapped
+                    && layer.current.reserves_bottom_overlay()
+                    && layer.rect.x0 < right
+                    && layer.rect.x1 > left
+            })
+            .filter(|layer| {
+                layer.resource.client().and_then(owner).is_some_and(|pid| {
+                    self.text
+                        .methods
+                        .iter()
+                        .any(|method| method.resource.client().and_then(owner) == Some(pid))
+                })
             })
             .map(|layer| layer.rect.y0)
             .min()
