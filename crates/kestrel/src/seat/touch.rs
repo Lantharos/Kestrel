@@ -156,12 +156,12 @@ impl State {
             self.resize_at(&edge.window, edge.edges, position, Some(slot));
             return;
         }
+        if self.seat.touch.points.is_empty() && self.activate_under(target.clone()) {
+            return;
+        }
         let Some(surface) = target else {
             return;
         };
-        if self.seat.touch.points.is_empty() {
-            self.activate_under(Some(surface.clone()));
-        }
         let (Some(resource), Some((x, y))) = (
             self.surfaces
                 .get(&surface)
