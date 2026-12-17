@@ -101,11 +101,8 @@ impl State {
             (output.x0, output.y0)
         } else if window.maximized {
             (usable.x0, usable.y0 + bar)
-        } else if let Some((x, y)) = window.requested.take() {
-            (
-                x.clamp(usable.x0, (usable.x1 - size.0).max(usable.x0)),
-                y.clamp(usable.y0 + bar, (usable.y1 - size.1).max(usable.y0 + bar)),
-            )
+        } else if let Some(position) = window.requested.take() {
+            super::place::fit_position(usable, position, size, bar)
         } else {
             (placed.0, placed.1 + bar)
         };

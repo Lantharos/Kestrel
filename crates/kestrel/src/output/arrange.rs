@@ -19,6 +19,7 @@ impl State {
         self.cursor_moved = true;
         self.arrange();
         self.fit_windows();
+        self.fit_floating_windows();
         self.damaged = true;
         self.workspaces.dirty = true;
         self.displays_changed();

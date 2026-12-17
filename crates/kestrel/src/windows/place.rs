@@ -12,6 +12,19 @@ fn fits(area: Rect, rect: Rect) -> bool {
     rect.x0 >= area.x0 && rect.y0 >= area.y0 && rect.x1 <= area.x1 && rect.y1 <= area.y1
 }
 
+pub(super) fn fit_position(
+    area: Rect,
+    (x, y): (i32, i32),
+    (width, height): (i32, i32),
+    bar: i32,
+) -> (i32, i32) {
+    let top = area.y0 + bar;
+    (
+        x.clamp(area.x0, (area.x1 - width).max(area.x0)),
+        y.clamp(top, (area.y1 - height).max(top)),
+    )
+}
+
 fn overlaps(rect: Rect, others: &[Rect]) -> bool {
     others
         .iter()
@@ -89,6 +102,60 @@ fn first_fit(area: Rect, others: &[Rect], size: (i32, i32)) -> Option<(i32, i32)
 }
 
 impl State {
+    pub(crate) fn fit_floating_windows(&mut self) {
+        let mut changed = false;
+        for index in 0..self.windows.stack.len() {
+            let window = &self.windows.stack[index];
+            if !window.mapped
+                || window.maximized
+                || window.fullscreen
+                || window.resizing
+                || window.tile_output.is_some()
+                || window.snapped.is_some()
+                || !window.listed()
+            {
+                continue;
+            }
+            let Some(frame) = self.windows.frame(window, &self.surfaces) else {
+                continue;
+            };
+            let outer = window.outer(frame);
+            let Some(output) = self.output_for(outer) else {
+                continue;
+            };
+            let area = output.usable;
+            if area.is_empty()
+                || fits(area, outer)
+                || self.outputs.iter().any(|other| {
+                    other.key() != output.key() && !outer.intersect(other.rect()).is_empty()
+                })
+            {
+                continue;
+            }
+            let bar = window.bar_height();
+            let size = if outer.width() > area.width() || outer.height() > area.height() {
+                window.constrained(
+                    frame.width().min(area.width()),
+                    frame.height().min(area.height() - bar),
+                )
+            } else {
+                window.committed_size
+            };
+            let position = fit_position(area, window.position, size, bar);
+            let window = &mut self.windows.stack[index];
+            changed |= window.position != position;
+            window.position = position;
+            if size != window.committed_size && size != window.size {
+                window.size = size;
+                let id = window.surface.clone();
+                self.configure_window(&id);
+            }
+        }
+        if changed {
+            self.recovery.windows_changed();
+        }
+    }
+
     pub(crate) fn place_new(&self, id: &ObjectId, outer: (i32, i32)) -> (i32, i32) {
         let usable = self.pointer_output_rects().1;
         if let Some(parent) = self
@@ -99,10 +166,7 @@ impl State {
         {
             let x = parent.x0 + parent.width() / 2 - outer.0 / 2;
             let y = parent.y0 + (parent.height() - outer.1) / 3;
-            return (
-                x.clamp(usable.x0, (usable.x1 - outer.0).max(usable.x0)),
-                y.clamp(usable.y0, (usable.y1 - outer.1).max(usable.y0)),
-            );
+            return fit_position(usable, (x, y), outer, 0);
         }
         let others: Vec<Rect> = self
             .windows

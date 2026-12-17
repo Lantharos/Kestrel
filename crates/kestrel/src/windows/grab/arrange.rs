@@ -35,7 +35,7 @@ impl Window {
             && (self.max_size.1 == 0 || self.max_size.1 > self.min_size.1)
     }
 
-    pub(super) fn constrained(&self, width: i32, height: i32) -> (i32, i32) {
+    pub(in crate::windows) fn constrained(&self, width: i32, height: i32) -> (i32, i32) {
         let axis = |value: i32, min: i32, max: i32, base: i32, step: i32| {
             let clamp = |v: i32| v.clamp(min.max(1), if max > 0 { max.max(min) } else { i32::MAX });
             let value = clamp(value);
