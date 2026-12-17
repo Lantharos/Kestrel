@@ -35,18 +35,30 @@ fn set(timer: &OwnedFd, wait: Duration) {
 }
 
 impl Wm {
-    fn alone(&self) -> bool {
+    fn alone(&self, ibus: Option<u32>) -> Result<bool, Error> {
         let ours = self.connection.setup().resource_id_base;
-        self.windows.is_empty()
-            && res::query_clients(&self.connection)
-                .ok()
-                .and_then(|cookie| cookie.reply().ok())
-                .is_some_and(|reply| {
-                    reply
-                        .clients
-                        .iter()
-                        .all(|client| [ours, SERVER].contains(&client.resource_base))
-                })
+        let others: Vec<_> = res::query_clients(&self.connection)?
+            .reply()?
+            .clients
+            .into_iter()
+            .filter(|client| ![ours, SERVER].contains(&client.resource_base))
+            .map(|client| res::ClientIdSpec {
+                client: client.resource_base,
+                mask: res::ClientIdMask::LOCAL_CLIENT_PID,
+            })
+            .collect();
+        if others.is_empty() {
+            return Ok(true);
+        }
+        let Some(ibus) = ibus else { return Ok(false) };
+        let owners = res::query_client_ids(&self.connection, &others)?
+            .reply()?
+            .ids;
+        Ok(others.iter().all(|client| {
+            owners
+                .iter()
+                .any(|owner| owner.spec.client == client.client && owner.value == [ibus])
+        }))
     }
 }
 
@@ -55,7 +67,7 @@ impl State {
         let (Some(wm), Some(timer)) = (&self.xwayland.wm, &self.xwayland.linger) else {
             return;
         };
-        let wait = if wm.windows.is_empty() {
+        let wait = if wm.windows.values().all(|window| window.surface.is_none()) {
             LINGER
         } else {
             Duration::ZERO
@@ -68,7 +80,18 @@ impl State {
             let mut expirations = [0; 8];
             let _ = rustix::io::read(timer, &mut expirations);
         }
-        if self.xwayland.wm.as_ref().is_some_and(Wm::alone) {
+        let ibus = self
+            .xwayland
+            .process
+            .as_ref()
+            .and_then(|process| process.ibus.as_ref())
+            .map(std::process::Child::id);
+        if self
+            .xwayland
+            .wm
+            .as_ref()
+            .is_some_and(|wm| wm.alone(ibus).unwrap_or(false))
+        {
             self.xwayland.process = None;
             return self.xwayland_exited();
         }

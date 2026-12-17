@@ -35,8 +35,8 @@ pub(crate) struct Text {
 }
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
-    display.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
+    display.create_global::<State, ZwpTextInputManagerV3, ()>(2, ());
     display.create_global::<State, ZwpInputMethodManagerV2, ()>(1, ());
     display.create_global::<State, ZwpVirtualKeyboardManagerV1, ()>(1, ());
-    display.create_global::<State, KestrelInputModeManagerV1, ()>(3, ());
+    display.create_global::<State, KestrelInputModeManagerV1, ()>(4, ());
 }

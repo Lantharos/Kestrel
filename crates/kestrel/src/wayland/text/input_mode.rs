@@ -9,6 +9,7 @@ use crate::wayland::unconfined;
 
 const POSTURE_SINCE: u32 = 2;
 const PEN_SINCE: u32 = 3;
+const PANEL_SINCE: u32 = 4;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Pointing {
@@ -112,6 +113,20 @@ impl Dispatch<KestrelInputModeV1, ()> for State {
 }
 
 impl State {
+    pub(super) fn request_input_panel(&self, visible: bool) {
+        for mode in &self.text.input_modes {
+            if mode.version() >= PANEL_SINCE
+                && self
+                    .text
+                    .methods
+                    .iter()
+                    .any(|method| method.resource.id().same_client_as(&mode.id()))
+            {
+                mode.input_panel(u32::from(visible));
+            }
+        }
+    }
+
     pub(crate) fn set_pointing(&mut self, pointing: Pointing) {
         if self.text.pointing == pointing {
             return;

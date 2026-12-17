@@ -139,6 +139,35 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                     }
                 }
             }
+            zwp_text_input_v3::Request::SetAvailableActions { available_actions } => {
+                let valid = available_actions.is_empty()
+                    || available_actions
+                        == u32::from(zwp_text_input_v3::Action::Submit).to_ne_bytes();
+                if !valid {
+                    resource.post_error(
+                        zwp_text_input_v3::Error::InvalidAction,
+                        "invalid or repeated input action",
+                    );
+                }
+            }
+            zwp_text_input_v3::Request::ShowInputPanel
+            | zwp_text_input_v3::Request::HideInputPanel => {
+                let Some(focus) = input.focus.clone() else {
+                    return;
+                };
+                if state.seat.keyboard_focus.as_ref() == Some(&focus)
+                    && (!state.lock.locked || state.lock.surface(&focus).is_some())
+                    && state
+                        .active_text_input()
+                        .and_then(|active| active.focus.as_ref())
+                        == Some(&focus)
+                {
+                    state.request_input_panel(matches!(
+                        request,
+                        zwp_text_input_v3::Request::ShowInputPanel
+                    ));
+                }
+            }
             zwp_text_input_v3::Request::Destroy => state.forget_text_input(resource),
             _ => {}
         }
@@ -230,7 +259,9 @@ impl State {
                     input.resource.leave(&surface.resource);
                 }
                 input.focus = None;
-                input.current.enabled = false;
+                input.current = Field::default();
+                input.pending = Field::default();
+                input.enabling = false;
             }
             if let Some(to) = to
                 && to.same_client_as(&input.resource.id())

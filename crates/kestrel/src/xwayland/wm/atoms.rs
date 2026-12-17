@@ -36,6 +36,7 @@ x11rb::atom_manager! {
         TEXT,
         INCR,
         MANAGER,
+        AT_SPI_BUS,
         _XSETTINGS_S0,
         _XSETTINGS_SETTINGS,
     }

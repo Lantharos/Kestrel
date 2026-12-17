@@ -170,11 +170,11 @@ impl Settings {
             .or_else(|| self.schemas.default(schema, key))
     }
 
-    fn value(&self, schema: &str, key: &str) -> Option<Value<'static>> {
+    pub(crate) fn value(&self, schema: &str, key: &str) -> Option<Value<'static>> {
         self.value_at(schema, &format!("/{}/{key}", schema.replace('.', "/")), key)
     }
 
-    fn get<T: TryFrom<Value<'static>>>(&self, schema: &str, key: &str) -> Option<T> {
+    pub(crate) fn get<T: TryFrom<Value<'static>>>(&self, schema: &str, key: &str) -> Option<T> {
         self.value(schema, key)?.try_into().ok()
     }
 

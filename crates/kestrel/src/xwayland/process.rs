@@ -17,6 +17,7 @@ use crate::xwayland::sockets::Sockets;
 
 pub(crate) struct Process {
     child: Child,
+    pub(super) ibus: Option<Child>,
     pub(crate) exited: OwnedFd,
     pub(crate) ready: OwnedFd,
     pub(crate) wm: Option<UnixStream>,
@@ -70,6 +71,7 @@ impl Process {
         let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
         Ok(Self {
             child,
+            ibus: None,
             exited,
             ready,
             wm: Some(UnixStream::from(wm)),
@@ -79,6 +81,10 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
+        if let Some(ibus) = &mut self.ibus {
+            let _ = ibus.kill();
+            let _ = ibus.wait();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

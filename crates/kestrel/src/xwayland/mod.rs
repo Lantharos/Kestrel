@@ -14,6 +14,7 @@ use wayland_server::backend::ObjectId;
 use x11rb::connection::Connection;
 
 use crate::Error;
+use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
 use crate::seat::Board;
 use crate::state::State;
@@ -28,7 +29,15 @@ const EXITED: u64 = XWAYLAND.start + 3;
 const CONNECTION: u64 = XWAYLAND.start + 4;
 const LINGERED: u64 = XWAYLAND.start + 5;
 
+const GTK: u64 = XWAYLAND.start + 6;
+const SESSION: u64 = XWAYLAND.start + 7;
+
 pub(crate) struct Xwayland {
+    gtk_feed: Option<Followed<settings::Gtk>>,
+    gtk: settings::Gtk,
+    loading: Option<settings::Loading>,
+    session: settings::Session,
+    wayland: std::ffi::OsString,
     pub(crate) scale: i32,
     pub(crate) upscaled_apps: Vec<String>,
     sockets: Option<Sockets>,
@@ -42,6 +51,11 @@ pub(crate) struct Xwayland {
 impl Default for Xwayland {
     fn default() -> Self {
         Self {
+            gtk_feed: None,
+            gtk: settings::Gtk::default(),
+            loading: None,
+            session: settings::Session::default(),
+            wayland: std::ffi::OsString::new(),
             scale: 1,
             upscaled_apps: Vec::new(),
             sockets: None,
@@ -55,7 +69,7 @@ impl Default for Xwayland {
 }
 
 impl Xwayland {
-    pub(crate) fn open(poller: &Poller) -> Self {
+    pub(crate) fn open(poller: &Poller, wayland: &std::ffi::OsStr) -> Self {
         match Sockets::open().and_then(|sockets| {
             listen(poller, &sockets)?;
             let linger = linger::timer()?;
@@ -63,6 +77,7 @@ impl Xwayland {
             Ok((sockets, linger))
         }) {
             Ok((sockets, linger)) => Self {
+                wayland: wayland.to_owned(),
                 sockets: Some(sockets),
                 linger: Some(linger),
                 ..Self::default()
@@ -114,6 +129,20 @@ impl State {
                 self.dispatch_x11();
                 Ok(())
             }
+            SESSION => {
+                if let Some(loading) = self.xwayland.loading.take() {
+                    self.xwayland.session = loading.finish();
+                    self.x11_settings_changed();
+                }
+                Ok(())
+            }
+            GTK => {
+                if let Some(gtk) = self.xwayland.gtk_feed.as_ref().and_then(Followed::latest) {
+                    self.xwayland.gtk = gtk;
+                    self.x11_settings_changed();
+                }
+                Ok(())
+            }
             LINGERED => self.xwayland_lingered(),
             _ => Ok(()),
         };
@@ -131,6 +160,14 @@ impl State {
         for listener in &sockets.listeners {
             self.poller.unwatch(listener)?;
         }
+        if self.xwayland.gtk_feed.is_none() {
+            let feed = settings::Gtk::follow()?;
+            self.poller.watch(feed.fd(), GTK)?;
+            self.xwayland.gtk_feed = Some(feed);
+        }
+        let loading = settings::Loading::start()?;
+        self.poller.watch(&loading.ready, SESSION)?;
+        self.xwayland.loading = Some(loading);
         let process = Process::spawn(sockets, &mut self.display, self.activation.inputs)?;
         self.poller.watch(&process.ready, READY)?;
         self.poller.watch(&process.exited, EXITED)?;
@@ -148,6 +185,17 @@ impl State {
         };
         let wm = Wm::connect(stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
+        if let Some(sockets) = &self.xwayland.sockets {
+            match std::process::Command::new("/usr/libexec/ibus-x11")
+                .env("DISPLAY", format!(":{}", sockets.display))
+                .env("GDK_BACKEND", "x11")
+                .env("WAYLAND_DISPLAY", &self.xwayland.wayland)
+                .spawn()
+            {
+                Ok(child) => process.ibus = Some(child),
+                Err(error) => eprintln!("kestrel: X11 input methods unavailable: {error}"),
+            }
+        }
         self.xwayland.wm = Some(wm);
         self.claim_x11_selection(Board::Clipboard);
         self.claim_x11_selection(Board::Primary);
@@ -159,6 +207,8 @@ impl State {
     fn xwayland_exited(&mut self) -> Result<(), Error> {
         self.xwayland.wm = None;
         self.xwayland.process = None;
+        self.xwayland.loading = None;
+        self.xwayland.session = settings::Session::default();
         self.xwayland.pending_serials.clear();
         self.xwayland.committed_serials.clear();
         self.forget_x11_selections();

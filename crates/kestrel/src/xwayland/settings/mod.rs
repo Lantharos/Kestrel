@@ -1,6 +1,11 @@
 mod cursor;
 mod encode;
+mod gtk;
+mod preferences;
 mod resources;
+mod session;
+
+pub(crate) use session::{Gtk, Loading, Session};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
@@ -45,7 +50,7 @@ impl Fonts {
     }
 }
 
-fn xsettings(desktop: &Desktop, scale: i32) -> Vec<(&'static str, Value)> {
+fn xsettings(desktop: &Desktop, scale: i32, contrast: bool) -> Vec<(&'static str, Value)> {
     let dpi = BASE_DPI * desktop.text_scaling;
     let fonts = Fonts::of(desktop);
     vec![
@@ -75,7 +80,14 @@ fn xsettings(desktop: &Desktop, scale: i32) -> Vec<(&'static str, Value)> {
             "Gtk/EnableAnimations",
             Value::Integer(desktop.animations.into()),
         ),
-        ("Net/ThemeName", Value::Text(desktop.gtk_theme.clone())),
+        (
+            "Net/ThemeName",
+            Value::Text(if contrast {
+                "HighContrast".into()
+            } else {
+                desktop.gtk_theme.clone()
+            }),
+        ),
         ("Net/IconThemeName", Value::Text(desktop.icon_theme.clone())),
     ]
 }
@@ -107,7 +119,18 @@ impl State {
         let desktop = self.settings.desktop();
         let scale = self.xwayland.scale;
         let atoms = wm.atoms;
-        if let Some(bytes) = wm.settings.update(xsettings(&desktop, scale)) {
+        let contrast = self
+            .settings
+            .get(gtk::A11Y_INTERFACE, "high-contrast")
+            .unwrap_or(false);
+        let mut values = xsettings(&desktop, scale, contrast);
+        gtk::append(
+            &mut values,
+            &self.settings,
+            &self.xwayland.gtk,
+            &self.xwayland.session,
+        );
+        if let Some(bytes) = wm.settings.update(values) {
             let _ = wm.connection.change_property8(
                 PropMode::REPLACE,
                 wm.settings_window,
@@ -130,7 +153,27 @@ impl State {
             .and_then(|cookie| cookie.reply().ok())
             .map(|reply| String::from_utf8_lossy(&reply.value).into_owned())
             .unwrap_or_default();
-        let merged = resources::merge(&existing, &resources(&desktop, scale));
+        let session = &mut self.xwayland.session;
+        let preferences = std::mem::take(&mut session.resources);
+        let accessibility = std::mem::take(&mut session.accessibility);
+        if !accessibility.is_empty() {
+            let _ = wm.connection.change_property8(
+                PropMode::REPLACE,
+                wm.root,
+                atoms.AT_SPI_BUS,
+                AtomEnum::STRING,
+                accessibility.as_bytes(),
+            );
+        }
+        let mut updates = preferences;
+        let desktop_resources = resources(&desktop, scale);
+        updates.retain(|(name, _)| !desktop_resources.iter().any(|(key, _)| key == name));
+        let mut pairs: Vec<_> = updates
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        pairs.extend(desktop_resources);
+        let merged = resources::merge(&existing, &pairs);
         if merged != existing {
             let _ = wm.connection.change_property8(
                 PropMode::REPLACE,

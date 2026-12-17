@@ -90,7 +90,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state.poller.watch(state.pings.fd(), PINGS)?;
     state.poller.watch(&state.visuals.socket, VISUALS)?;
     state.poller.watch(state.workspaces.fd(), WORKSPACES)?;
-    state.xwayland = Xwayland::open(&state.poller);
+    state.xwayland = Xwayland::open(&state.poller, &socket);
     if matches!(backend, Backend::Native(_)) {
         let colord = Colord::start()?;
         state.poller.watch(colord.fd(), PROFILES)?;
