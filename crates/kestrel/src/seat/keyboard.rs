@@ -156,7 +156,11 @@ impl State {
     }
 
     pub(crate) fn repeat_changed(&mut self, rate: i32, delay: i32) {
+        if self.seat.repeat == (rate, delay) {
+            return;
+        }
         self.seat.repeat = (rate, delay);
+        self.shortcuts.repeat.update(self.seat.repeat);
         for keyboard in self
             .seat
             .keyboards
@@ -164,6 +168,14 @@ impl State {
             .filter(|keyboard| keyboard.version() >= 4)
         {
             keyboard.repeat_info(rate, delay);
+        }
+        for grab in self
+            .text
+            .methods
+            .iter()
+            .filter_map(|method| method.grab.as_ref())
+        {
+            grab.repeat_info(rate, delay);
         }
     }
 

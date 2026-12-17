@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gvdb::read::File;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use zvariant::Value;
 
 use crate::Error;
 use schemas::Schemas;
@@ -28,24 +29,20 @@ pub(crate) use see_through::SeeThrough;
 pub(crate) use write::write_tablet_output;
 pub(crate) use writer::write_flag;
 
-const COLOR_SCHEME: &str = "/org/gnome/desktop/interface/color-scheme";
-const INPUT_SOURCES: &str = "/org/gnome/desktop/input-sources/sources";
-const RECENT_SOURCES: &str = "/org/gnome/desktop/input-sources/mru-sources";
-const XKB_OPTIONS: &str = "/org/gnome/desktop/input-sources/xkb-options";
-const XKB_MODEL: &str = "/org/gnome/desktop/input-sources/xkb-model";
-const PER_WINDOW: &str = "/org/gnome/desktop/input-sources/per-window";
-const NUM_LOCK: &str = "/org/gnome/desktop/peripherals/keyboard/numlock-state";
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const KESTREL: &str = "com.lantharos.kestrel";
+const MUTTER: &str = "org.gnome.mutter";
+const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
+const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 const DEFAULT_LAYOUT: &str = "us";
-const VARIABLE_REFRESH: &str = "/com/lantharos/kestrel/variable-refresh";
-const EDGE_TILING: &str = "/org/gnome/mutter/edge-tiling";
-const ATTACH_MODAL_DIALOGS: &str = "/org/gnome/mutter/attach-modal-dialogs";
-const CENTER_NEW_WINDOWS: &str = "/org/gnome/mutter/center-new-windows";
-const AUTO_MAXIMIZE: &str = "/org/gnome/mutter/auto-maximize";
-const ENABLE_ANIMATIONS: &str = "/org/gnome/desktop/interface/enable-animations";
-const REDUCED_MOTION: &str = "/org/gnome/desktop/a11y/interface/reduced-motion";
-const ORIENTATION_LOCK: &str = "/com/lantharos/kestrel/touchscreen/orientation-lock";
-const VISUAL_BELL: &str = "/org/gnome/desktop/wm/preferences/visual-bell";
-const VISUAL_BELL_TYPE: &str = "/org/gnome/desktop/wm/preferences/visual-bell-type";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Touchpad {
+    pub(crate) tap: bool,
+    pub(crate) drag: bool,
+    pub(crate) disable_while_typing: bool,
+    pub(crate) natural_scroll: bool,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Animations {
@@ -126,6 +123,7 @@ pub(crate) struct Sources {
 pub(crate) struct Settings {
     inotify: OwnedFd,
     database: PathBuf,
+    user: Option<File<'static>>,
     schemas: Schemas,
 }
 
@@ -140,10 +138,14 @@ impl Settings {
         inotify::add_watch(
             &inotify,
             folder,
-            WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::CREATE,
+            WatchFlags::CLOSE_WRITE
+                | WatchFlags::MOVED_TO
+                | WatchFlags::DELETE
+                | WatchFlags::MOVED_FROM,
         )?;
         Ok(Self {
             inotify,
+            user: File::from_file(&database).ok(),
             database,
             schemas: Schemas::open(),
         })
@@ -153,122 +155,130 @@ impl Settings {
         self.inotify.as_fd()
     }
 
-    pub(crate) fn drain(&self) {
+    pub(crate) fn drain(&mut self) {
         let mut buffer = [0u8; 4096];
         while rustix::io::read(&self.inotify, &mut buffer).is_ok_and(|read| read > 0) {}
+        self.user = File::from_file(&self.database).ok();
+    }
+
+    fn value_at(&self, schema: &str, path: &str, key: &str) -> Option<Value<'static>> {
+        self.user
+            .as_ref()
+            .and_then(|file| file.hash_table().ok())
+            .and_then(|table| table.get_value(path).ok()?.try_into_owned().ok())
+            .map(Value::from)
+            .or_else(|| self.schemas.default(schema, key))
+    }
+
+    fn value(&self, schema: &str, key: &str) -> Option<Value<'static>> {
+        self.value_at(schema, &format!("/{}/{key}", schema.replace('.', "/")), key)
+    }
+
+    fn get<T: TryFrom<Value<'static>>>(&self, schema: &str, key: &str) -> Option<T> {
+        self.value(schema, key)?.try_into().ok()
     }
 
     pub(crate) fn reopen_apps(&self) -> bool {
-        self.flag("/com/lantharos/kestrel/reopen-apps", false)
-    }
-
-    fn flag(&self, key: &str, default: bool) -> bool {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<bool>(key).ok())
-            .unwrap_or(default)
-    }
-
-    fn choice(&self, key: &str) -> Option<String> {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<String>(key).ok())
+        self.get(KESTREL, "reopen-apps").unwrap_or(false)
     }
 
     pub(crate) fn scheme(&self) -> Scheme {
-        if self
-            .choice(COLOR_SCHEME)
-            .is_some_and(|scheme| scheme == "prefer-dark")
-        {
-            Scheme::Dark
-        } else {
-            Scheme::Light
+        match self.get::<String>(INTERFACE, "color-scheme").as_deref() {
+            Some("prefer-dark") | None => Scheme::Dark,
+            Some(_) => Scheme::Light,
         }
     }
 
     pub(crate) fn refresh_follows_fullscreen(&self) -> bool {
-        self.choice(VARIABLE_REFRESH)
-            .is_some_and(|choice| choice == "fullscreen")
+        self.get::<String>(KESTREL, "variable-refresh").as_deref() == Some("fullscreen")
     }
 
     pub(crate) fn gapless_tiles(&self) -> bool {
-        self.choice("/com/lantharos/kestrel/tiling-gaps").as_deref() == Some("none")
+        self.get::<String>(KESTREL, "tiling-gaps").as_deref() == Some("none")
     }
 
     pub(crate) fn edge_tiling(&self) -> bool {
-        self.flag(EDGE_TILING, true)
+        self.get(MUTTER, "edge-tiling").unwrap_or(true)
             && self
-                .choice("/com/lantharos/kestrel/window-tiling")
+                .get::<String>(KESTREL, "window-tiling")
                 .is_none_or(|mode| mode == "off")
     }
 
     pub(crate) fn attach_modal_dialogs(&self) -> bool {
-        self.flag(ATTACH_MODAL_DIALOGS, true)
+        self.get(MUTTER, "attach-modal-dialogs").unwrap_or(true)
     }
 
     pub(crate) fn center_new_windows(&self) -> bool {
-        self.flag(CENTER_NEW_WINDOWS, true)
+        self.get(MUTTER, "center-new-windows").unwrap_or(true)
     }
 
     pub(crate) fn auto_maximize(&self) -> bool {
-        self.flag(AUTO_MAXIMIZE, true)
+        self.get(MUTTER, "auto-maximize").unwrap_or(true)
     }
 
     pub(crate) fn bell_flash(&self) -> Option<BellFlash> {
-        let file = File::from_file(&self.database).ok()?;
-        let table = file.hash_table().ok()?;
-        table.get::<bool>(VISUAL_BELL).ok().filter(|on| *on)?;
-        match table.get::<String>(VISUAL_BELL_TYPE).ok().as_deref() {
+        let preferences = "org.gnome.desktop.wm.preferences";
+        self.get::<bool>(preferences, "visual-bell")
+            .filter(|on| *on)?;
+        match self
+            .get::<String>(preferences, "visual-bell-type")
+            .as_deref()
+        {
             Some("frame-flash") => Some(BellFlash::Window),
             _ => Some(BellFlash::Screen),
         }
     }
 
     pub(crate) fn orientation_locked(&self) -> bool {
-        File::from_file(&self.database)
-            .ok()
-            .and_then(|file| file.hash_table().ok()?.get::<bool>(ORIENTATION_LOCK).ok())
+        self.get("com.lantharos.kestrel.touchscreen", "orientation-lock")
             .unwrap_or(false)
     }
 
     pub(crate) fn animations(&self) -> Animations {
-        let file = File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        let table = table.as_ref();
-        if table
-            .and_then(|table| table.get::<String>(REDUCED_MOTION).ok())
-            .is_some_and(|choice| choice == "reduce")
+        if self
+            .get::<String>("org.gnome.desktop.a11y.interface", "reduced-motion")
+            .as_deref()
+            == Some("reduce")
         {
             Animations::Reduced
-        } else if table.and_then(|table| table.get::<bool>(ENABLE_ANIMATIONS).ok()) == Some(false) {
+        } else if self.get(INTERFACE, "enable-animations") == Some(false) {
             Animations::Off
         } else {
             Animations::Full
         }
     }
 
-    pub(crate) fn string_lists(&self, keys: &[String]) -> Vec<Option<Vec<String>>> {
-        let file = File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        keys.iter()
-            .map(|key| table.as_ref()?.get::<Vec<String>>(key).ok())
-            .collect()
+    pub(crate) fn string_list(&self, schema: &str, key: &str) -> Option<Vec<String>> {
+        self.get(schema, key)
+    }
+
+    pub(crate) fn keyboard_repeat(&self) -> (i32, i32) {
+        let interval = self.get::<u32>(KEYBOARD, "repeat-interval").unwrap_or(30);
+        let delay = self.get::<u32>(KEYBOARD, "delay").unwrap_or(500);
+        let rate = if self.get(KEYBOARD, "repeat").unwrap_or(true) && interval > 0 {
+            (1000.0 / interval as f64).round().max(1.0) as i32
+        } else {
+            0
+        };
+        (rate, delay.min(i32::MAX as u32) as i32)
+    }
+
+    pub(crate) fn touchpad(&self) -> Touchpad {
+        let flag = |key| {
+            self.get("org.gnome.desktop.peripherals.touchpad", key)
+                .unwrap_or(true)
+        };
+        Touchpad {
+            tap: flag("tap-to-click"),
+            drag: flag("tap-and-drag"),
+            disable_while_typing: flag("disable-while-typing"),
+            natural_scroll: flag("natural-scroll"),
+        }
     }
 
     pub(crate) fn sources(&self) -> Sources {
-        let fallback = || Sources {
-            chosen: vec![Source::layout(DEFAULT_LAYOUT)],
-            ..Sources::default()
-        };
-        let Ok(file) = File::from_file(&self.database) else {
-            return fallback();
-        };
-        let Ok(table) = file.hash_table() else {
-            return fallback();
-        };
         let sources = |key| -> Vec<Source> {
-            table
-                .get::<Vec<(String, String)>>(key)
+            self.get::<Vec<(String, String)>>(INPUT_SOURCES, key)
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|(kind, id)| {
@@ -279,20 +289,20 @@ impl Settings {
                 })
                 .collect()
         };
-        let mut chosen = sources(INPUT_SOURCES);
+        let mut chosen = sources("sources");
         if chosen.is_empty() {
             chosen.push(Source::layout(DEFAULT_LAYOUT));
         }
         Sources {
             chosen,
-            recent: sources(RECENT_SOURCES),
-            options: table
-                .get::<Vec<String>>(XKB_OPTIONS)
+            recent: sources("mru-sources"),
+            options: self
+                .string_list(INPUT_SOURCES, "xkb-options")
                 .unwrap_or_default()
                 .join(","),
-            model: table.get::<String>(XKB_MODEL).unwrap_or_default(),
-            per_window: table.get::<bool>(PER_WINDOW).unwrap_or(false),
-            num_lock: table.get::<bool>(NUM_LOCK).ok(),
+            model: self.get(INPUT_SOURCES, "xkb-model").unwrap_or_default(),
+            per_window: self.get(INPUT_SOURCES, "per-window").unwrap_or(false),
+            num_lock: self.get(KEYBOARD, "numlock-state"),
         }
     }
 }

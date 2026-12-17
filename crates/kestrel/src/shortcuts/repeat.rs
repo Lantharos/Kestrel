@@ -35,15 +35,25 @@ impl Repeat {
         &mut self,
         key: u32,
         resource: Option<KestrelShortcutV1>,
-        (rate, delay): (i32, i32),
+        repeat: (i32, i32),
     ) {
+        if repeat.0 > 0 {
+            self.held = Some((key, resource));
+            self.update(repeat);
+        }
+    }
+
+    pub(crate) fn update(&mut self, (rate, delay): (i32, i32)) {
+        if self.held.is_none() {
+            return;
+        }
         if rate <= 0 {
+            self.stop();
             return;
         }
         let interval = Duration::from_secs(1) / rate as u32;
         let delay = Duration::from_millis(delay.max(1) as u64);
         self.set(delay, interval);
-        self.held = Some((key, resource));
     }
 
     pub(crate) fn stop(&mut self) {

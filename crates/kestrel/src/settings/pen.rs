@@ -1,9 +1,8 @@
-use gvdb::read::HashTable;
 use zvariant::Value;
 
 use crate::settings::Settings;
 
-const PEN: &str = "/com/lantharos/kestrel/pen/";
+const PEN: &str = "com.lantharos.kestrel.pen";
 pub(super) const TABLETS: &str = "/org/gnome/desktop/peripherals/tablets/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,9 +78,7 @@ pub(crate) fn tablet_id(vendor: u32, product: u32) -> String {
 
 impl Settings {
     pub(crate) fn pen(&self) -> PenSettings {
-        let file = gvdb::read::File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        let read = |key: &str| value(table.as_ref(), &format!("{PEN}{key}"));
+        let read = |key: &str| self.value(PEN, key);
         let button = |prefix: &str, fallback: PenAction| PenButton {
             action: match read(&format!("{prefix}-action")) {
                 Some(Value::Str(name)) => PenAction::named(&name).unwrap_or(fallback),
@@ -123,9 +120,13 @@ impl Settings {
     }
 
     pub(crate) fn tablet(&self, id: &str) -> TabletSettings {
-        let file = gvdb::read::File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        let read = |key: &str| value(table.as_ref(), &format!("{TABLETS}{id}/{key}"));
+        let read = |key: &str| {
+            self.value_at(
+                "org.gnome.desktop.peripherals.tablet",
+                &format!("{TABLETS}{id}/{key}"),
+                key,
+            )
+        };
         let output = read("output")
             .and_then(|value| Vec::<String>::try_from(value).ok())
             .filter(|output| output.len() == 3 && output.iter().any(|part| !part.is_empty()))
@@ -141,11 +142,4 @@ impl Settings {
             relative: matches!(read("mapping"), Some(Value::Str(mapping)) if mapping.as_str() == "relative"),
         }
     }
-}
-
-fn value(table: Option<&HashTable<'_, '_>>, path: &str) -> Option<Value<'static>> {
-    table?
-        .get_value(path)
-        .ok()
-        .and_then(|value| value.try_to_owned().ok().map(Value::from))
 }

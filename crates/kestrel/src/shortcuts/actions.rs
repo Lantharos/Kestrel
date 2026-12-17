@@ -18,9 +18,9 @@ pub(crate) enum Action {
     Workspace(WorkspaceKey),
 }
 
-const WM: &str = "/org/gnome/desktop/wm/keybindings/";
-const MUTTER: &str = "/org/gnome/mutter/keybindings/";
-const MUTTER_WAYLAND: &str = "/org/gnome/mutter/wayland/keybindings/";
+const WM: &str = "org.gnome.desktop.wm.keybindings";
+const MUTTER: &str = "org.gnome.mutter.keybindings";
+const MUTTER_WAYLAND: &str = "org.gnome.mutter.wayland.keybindings";
 
 const BINDINGS: [(&str, &str, Action, &[&str]); 10] = [
     (
@@ -61,17 +61,12 @@ const BINDINGS: [(&str, &str, Action, &[&str]); 10] = [
 ];
 
 pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, Action)> {
-    let paths: Vec<String> = BINDINGS
-        .iter()
-        .map(|(folder, key, ..)| format!("{folder}{key}"))
-        .collect();
-    let chosen = settings.string_lists(&paths);
     BINDINGS
         .iter()
-        .zip(chosen)
-        .flat_map(|((_, _, action, defaults), chosen)| {
-            let accelerators =
-                chosen.unwrap_or_else(|| defaults.iter().map(|text| text.to_string()).collect());
+        .flat_map(|(schema, key, action, defaults)| {
+            let accelerators = settings
+                .string_list(schema, key)
+                .unwrap_or_else(|| defaults.iter().map(|text| text.to_string()).collect());
             accelerators
                 .into_iter()
                 .filter_map(|text| Accelerator::parse(&text))

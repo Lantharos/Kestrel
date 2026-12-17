@@ -151,8 +151,8 @@ pub(crate) struct Seat {
     pub(crate) host_position: Option<(f64, f64)>,
 }
 
-impl Default for Seat {
-    fn default() -> Self {
+impl Seat {
+    pub(crate) fn new(repeat: (i32, i32)) -> Self {
         Self {
             seats: Vec::new(),
             pointers: Vec::new(),
@@ -172,7 +172,7 @@ impl Default for Seat {
             strikes: strikes::Strikes::default(),
             swallowed: Vec::new(),
             edge: None,
-            repeat: (25, 600),
+            repeat,
             cursor: Cursor::Shape(DEFAULT_SHAPE),
             pointer_cursor: None,
             data_devices: Vec::new(),
@@ -186,9 +186,7 @@ impl Default for Seat {
             host_position: None,
         }
     }
-}
 
-impl Seat {
     pub(crate) fn board(&self, board: Board) -> &Option<Selection> {
         match board {
             Board::Clipboard => &self.selection,

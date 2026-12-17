@@ -16,12 +16,12 @@ pub(crate) enum WorkspaceKey {
     Move(Target),
 }
 
-const WM: &str = "/org/gnome/desktop/wm/keybindings/";
-const KESTREL: &str = "/com/lantharos/kestrel/keybindings/";
+const WM: &str = "org.gnome.desktop.wm.keybindings";
+const KESTREL: &str = "com.lantharos.kestrel.keybindings";
 const NUMBERED: usize = 12;
 const SHELL_NUMBERED: usize = 10;
 
-fn bindings() -> Vec<(String, WorkspaceKey, Vec<String>)> {
+pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, WorkspaceKey)> {
     let fixed: [(&str, WorkspaceKey, &[&str]); 6] = [
         (
             "switch-to-workspace-left",
@@ -74,57 +74,49 @@ fn bindings() -> Vec<(String, WorkspaceKey, Vec<String>)> {
             &["<Super><Shift>End"],
         ),
     ];
-    let owned = |defaults: &[&str]| defaults.iter().map(|text| text.to_string()).collect();
-    let mut bindings: Vec<(String, WorkspaceKey, Vec<String>)> = fixed
-        .iter()
-        .map(|(key, action, defaults)| (format!("{WM}{key}"), *action, owned(defaults)))
-        .collect();
+    let mut bindings = Vec::new();
+    let mut bind = |schema: &str, key: &str, action, defaults: &[&str]| {
+        let chosen = settings
+            .string_list(schema, key)
+            .unwrap_or_else(|| defaults.iter().map(|text| text.to_string()).collect());
+        bindings.extend(
+            chosen
+                .iter()
+                .filter_map(|text| Accelerator::parse(text))
+                .map(|accel| (accel, action)),
+        );
+    };
+    for (key, action, defaults) in fixed {
+        bind(WM, key, action, defaults);
+    }
     for number in 1..=NUMBERED {
-        let first = number == 1;
-        bindings.push((
-            format!("{WM}switch-to-workspace-{number}"),
-            WorkspaceKey::Switch(Target::Number(number - 1)),
-            if first {
-                owned(&["<Super>Home"])
+        let target = Target::Number(number - 1);
+        bind(
+            WM,
+            &format!("switch-to-workspace-{number}"),
+            WorkspaceKey::Switch(target),
+            if number == 1 { &["<Super>Home"] } else { &[] },
+        );
+        bind(
+            WM,
+            &format!("move-to-workspace-{number}"),
+            WorkspaceKey::Move(target),
+            if number == 1 {
+                &["<Super><Shift>Home"]
             } else {
-                Vec::new()
+                &[]
             },
-        ));
-        bindings.push((
-            format!("{WM}move-to-workspace-{number}"),
-            WorkspaceKey::Move(Target::Number(number - 1)),
-            if first {
-                owned(&["<Super><Shift>Home"])
-            } else {
-                Vec::new()
-            },
-        ));
+        );
     }
     for number in 1..=SHELL_NUMBERED {
-        bindings.push((
-            format!("{KESTREL}workspace-{number}"),
+        bind(
+            KESTREL,
+            &format!("workspace-{number}"),
             WorkspaceKey::Switch(Target::Number(number - 1)),
-            vec![format!("<Super>{}", number % 10)],
-        ));
+            &[&format!("<Super>{}", number % 10)],
+        );
     }
     bindings
-}
-
-pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, WorkspaceKey)> {
-    let bindings = bindings();
-    let paths: Vec<String> = bindings.iter().map(|(path, ..)| path.clone()).collect();
-    let chosen = settings.string_lists(&paths);
-    bindings
-        .into_iter()
-        .zip(chosen)
-        .flat_map(|((_, key, defaults), chosen)| {
-            chosen
-                .unwrap_or(defaults)
-                .into_iter()
-                .filter_map(|text| Accelerator::parse(&text))
-                .map(move |accelerator| (accelerator, key))
-        })
-        .collect()
 }
 
 impl State {

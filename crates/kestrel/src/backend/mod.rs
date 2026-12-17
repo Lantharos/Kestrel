@@ -19,7 +19,7 @@ use crate::color::Correction;
 use crate::poller::{BACKEND, KEYS, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
-use crate::settings::KeyboardAccess;
+use crate::settings::{KeyboardAccess, Settings};
 use crate::state::State;
 use headless::Headless;
 use host::Host;
@@ -48,7 +48,12 @@ fn nested_outputs() -> u32 {
 }
 
 impl Backend {
-    pub(crate) fn open(choice: Choice, xkb: &Xkb, group: u32) -> Result<Self, Error> {
+    pub(crate) fn open(
+        choice: Choice,
+        xkb: &Xkb,
+        group: u32,
+        settings: &Settings,
+    ) -> Result<Self, Error> {
         let nested = match choice {
             Choice::Headless(size) => {
                 return Ok(Self::Headless(Box::new(Headless::open(size, xkb, group)?)));
@@ -65,7 +70,7 @@ impl Backend {
                 group,
             )?))
         } else {
-            Self::Native(Box::new(Native::open(xkb, group)?))
+            Self::Native(Box::new(Native::open(xkb, group, settings.touchpad())?))
         })
     }
 
@@ -126,6 +131,16 @@ impl Backend {
             Self::Host(host) => poller.watch(host.fd(), BACKEND.start),
             Self::Headless(headless) => poller.watch(headless.fd(), BACKEND.start),
             Self::Native(native) => native.watch(poller),
+        }
+    }
+
+    pub(crate) fn input_settings_changed(&mut self, state: &mut State) {
+        if !matches!(self, Self::Host(_)) {
+            let (rate, delay) = state.settings.keyboard_repeat();
+            state.repeat_changed(rate, delay);
+        }
+        if let Self::Native(native) = self {
+            native.input.configure_touchpads(state.settings.touchpad());
         }
     }
 

@@ -8,14 +8,11 @@ use crate::windows::identify;
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 
-const UPSCALED_APPS: &str = "/com/lantharos/kestrel/x11-upscaled-apps";
 const DEFAULT_UPSCALED_APPS: [&str; 4] = ["XCalc", "XClock", "XEyes", "Xmessage"];
 
 pub(crate) fn upscaled_apps(settings: &Settings) -> Vec<String> {
     settings
-        .string_lists(&[UPSCALED_APPS.to_owned()])
-        .pop()
-        .flatten()
+        .string_list("com.lantharos.kestrel", "x11-upscaled-apps")
         .unwrap_or_else(|| DEFAULT_UPSCALED_APPS.map(str::to_owned).to_vec())
 }
 

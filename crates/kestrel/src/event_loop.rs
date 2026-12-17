@@ -37,7 +37,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let settings = Settings::new()?;
     let input_sources = InputSources::new(settings.sources(), Ibus::start(&socket)?);
     let (xkb, group) = input_sources.initial();
-    let mut backend = Backend::open(choice, &xkb, group)?;
+    let mut backend = Backend::open(choice, &xkb, group, &settings)?;
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
@@ -207,7 +207,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     deliver_remote(&mut state, &mut backend, Delivery::unconfined(injected))?;
                 }
                 token if Some(token) == session_token => state.running = false,
-                SETTINGS => state.settings_changed(),
+                SETTINGS => {
+                    state.settings_changed();
+                    backend.input_settings_changed(&mut state);
+                }
                 ACCESS => state.access_timer_fired(),
                 KEYS => {
                     let events = backend.keyboard_access_due();

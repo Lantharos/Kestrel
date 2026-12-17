@@ -20,16 +20,7 @@ pub(crate) struct Desktop {
 
 impl Settings {
     pub(crate) fn desktop(&self) -> Desktop {
-        let file = gvdb::read::File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        let value = |key: &str| {
-            let path = format!("/{}/{key}", INTERFACE.replace('.', "/"));
-            table
-                .as_ref()
-                .and_then(|table| table.get_value(&path).ok())
-                .and_then(|value| value.try_to_owned().ok().map(Value::from))
-                .or_else(|| self.schemas.default(INTERFACE, key))
-        };
+        let value = |key: &str| self.value(INTERFACE, key);
         let text = |key: &str, fallback: &str| match value(key) {
             Some(Value::Str(text)) => text.to_string(),
             _ => fallback.to_owned(),

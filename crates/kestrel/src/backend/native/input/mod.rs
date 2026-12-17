@@ -21,6 +21,7 @@ use crate::backend::keyboard::{KeyAction, Keyboard};
 use crate::backend::native::session::Session;
 use crate::backend::tablet::DeviceConfig;
 use crate::seat::Motion;
+use crate::settings::Touchpad;
 use posture::Posture;
 use tablet::Tablets;
 
@@ -48,12 +49,19 @@ pub(crate) struct Input {
     libinput: Libinput,
     pub(crate) keyboard: Keyboard,
     touchscreens: usize,
+    touchpad: Touchpad,
+    touchpads: Vec<input::Device>,
     posture: Posture,
     tablets: Tablets,
 }
 
 impl Input {
-    pub(crate) fn new(session: Rc<RefCell<Session>>, xkb: &Xkb, group: u32) -> Result<Self, Error> {
+    pub(crate) fn new(
+        session: Rc<RefCell<Session>>,
+        xkb: &Xkb,
+        group: u32,
+        touchpad: Touchpad,
+    ) -> Result<Self, Error> {
         let mut libinput = Libinput::new_with_udev(Interface(session));
         libinput
             .udev_assign_seat("seat0")
@@ -62,6 +70,8 @@ impl Input {
             libinput,
             keyboard: Keyboard::new(xkb, group)?,
             touchscreens: 0,
+            touchpad,
+            touchpads: Vec::new(),
             posture: Posture::default(),
             tablets: Tablets::new()?,
         })
@@ -77,6 +87,16 @@ impl Input {
 
     pub(crate) fn palm_expired(&mut self, events: &mut Vec<Event>) {
         self.tablets.palm.expired(events);
+    }
+
+    pub(crate) fn configure_touchpads(&mut self, touchpad: Touchpad) {
+        if self.touchpad == touchpad {
+            return;
+        }
+        self.touchpad = touchpad;
+        for device in &mut self.touchpads {
+            configure_touchpad(device, touchpad);
+        }
     }
 
     pub(crate) fn configure_tablets(&mut self, config: DeviceConfig) {
@@ -100,7 +120,10 @@ impl Input {
             match event {
                 input::Event::Device(DeviceEvent::Added(added)) => {
                     let mut device = added.device();
-                    configure(&mut device);
+                    if is_touchpad(&device) {
+                        configure_touchpad(&mut device, self.touchpad);
+                        self.touchpads.push(device.clone());
+                    }
                     self.posture.added(&device);
                     if device.has_capability(DeviceCapability::Touch) {
                         self.touchscreens += 1;
@@ -112,6 +135,7 @@ impl Input {
                 }
                 input::Event::Device(DeviceEvent::Removed(removed)) => {
                     let device = removed.device();
+                    self.touchpads.retain(|known| known != &device);
                     self.posture.removed(&device);
                     if device.has_capability(DeviceCapability::Touch) {
                         self.touchscreens -= 1;
@@ -154,13 +178,32 @@ impl Input {
     }
 }
 
-fn configure(device: &mut input::Device) {
+fn is_touchpad(device: &input::Device) -> bool {
+    device.has_capability(DeviceCapability::Pointer)
+        && unsafe { device.udev_device() }.is_some_and(|udev| {
+            udev.property_value("ID_INPUT_TOUCHPAD")
+                .is_some_and(|value| value == "1")
+        })
+}
+
+fn configure_touchpad(device: &mut input::Device, settings: Touchpad) {
     if device.config_tap_finger_count() > 0 {
-        let _ = device.config_tap_set_enabled(true);
-        let _ = device.config_tap_set_drag_enabled(true);
+        if device.config_tap_enabled() != settings.tap {
+            let _ = device.config_tap_set_enabled(settings.tap);
+        }
+        if device.config_tap_drag_enabled() != settings.drag {
+            let _ = device.config_tap_set_drag_enabled(settings.drag);
+        }
     }
-    if device.has_capability(DeviceCapability::Pointer) && device.config_dwt_is_available() {
-        let _ = device.config_dwt_set_enabled(true);
+    if device.config_dwt_is_available()
+        && device.config_dwt_enabled() != settings.disable_while_typing
+    {
+        let _ = device.config_dwt_set_enabled(settings.disable_while_typing);
+    }
+    if device.config_scroll_has_natural_scroll()
+        && device.config_scroll_natural_scroll_enabled() != settings.natural_scroll
+    {
+        let _ = device.config_scroll_set_natural_scroll_enabled(settings.natural_scroll);
     }
 }
 

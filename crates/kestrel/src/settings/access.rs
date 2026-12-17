@@ -57,26 +57,16 @@ pub(crate) struct Access {
 
 impl Settings {
     pub(crate) fn access(&self) -> Access {
-        let file = gvdb::read::File::from_file(&self.database).ok();
-        let table = file.as_ref().and_then(|file| file.hash_table().ok());
-        let value = |schema: &str, key: &str| {
-            let path = format!("/{}/{key}", schema.replace('.', "/"));
-            table
-                .as_ref()
-                .and_then(|table| table.get_value(&path).ok())
-                .and_then(|value| value.try_to_owned().ok().map(Value::from))
-                .or_else(|| self.schemas.default(schema, key))
-        };
-        let flag = |schema: &str, key: &str, fallback: bool| match value(schema, key) {
+        let flag = |schema: &str, key: &str, fallback: bool| match self.value(schema, key) {
             Some(Value::Bool(flag)) => flag,
             _ => fallback,
         };
-        let millis = |key: &str, fallback: u32| match value(KEYBOARD, key) {
+        let millis = |key: &str, fallback: u32| match self.value(KEYBOARD, key) {
             Some(Value::I32(millis)) => millis.max(0) as u32,
             _ => fallback,
         };
         let keys = |key: &str| flag(KEYBOARD, key, false);
-        let tracking = match value(MAGNIFIER, "mouse-tracking") {
+        let tracking = match self.value(MAGNIFIER, "mouse-tracking") {
             Some(Value::Str(mode)) => match mode.as_str() {
                 "none" => Tracking::None,
                 "centered" => Tracking::Centered,
@@ -88,7 +78,7 @@ impl Settings {
         Access {
             magnifier: Magnifier {
                 enabled: flag(APPLICATIONS, "screen-magnifier-enabled", false),
-                factor: match value(MAGNIFIER, "mag-factor") {
+                factor: match self.value(MAGNIFIER, "mag-factor") {
                     Some(Value::F64(factor)) => factor.clamp(1.0, 32.0),
                     _ => 2.0,
                 },

@@ -135,7 +135,7 @@ impl State {
         recovery: Recovery,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
-        let seat = Seat::default();
+        let seat = Seat::new(settings.keyboard_repeat());
         let (visuals, peer) = crate::visuals::Visuals::open()?;
         let health = Health::serve(seat.strikes.clone(), peer)?;
         let desktop = settings.desktop();
