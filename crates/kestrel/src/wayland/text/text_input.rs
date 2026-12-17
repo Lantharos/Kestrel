@@ -23,8 +23,15 @@ pub(crate) struct TextInput {
     pub(crate) focus: Option<ObjectId>,
     pending: Field,
     enabling: bool,
+    composing: bool,
     pub(crate) current: Field,
     pub(crate) commits: u32,
+}
+
+impl TextInput {
+    fn active(&self) -> bool {
+        self.focus.is_some() && self.current.enabled
+    }
 }
 
 impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
@@ -57,6 +64,7 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
                 focus: None,
                 pending: Field::default(),
                 enabling: false,
+                composing: false,
                 current: Field::default(),
                 commits: 0,
             };
@@ -126,6 +134,9 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 input.commits = input.commits.wrapping_add(1);
                 let enabling = std::mem::take(&mut input.enabling);
                 let was_enabled = input.current.enabled && !enabling;
+                if enabling || !input.pending.enabled {
+                    input.composing = false;
+                }
                 let caret_moved = input.pending.cursor != input.current.cursor;
                 input.current = input.pending.clone();
                 input.pending.cause = None;
@@ -192,10 +203,7 @@ fn known<T>(value: WEnum<T>) -> Option<T> {
 
 impl State {
     pub(crate) fn active_text_input(&self) -> Option<&TextInput> {
-        self.text
-            .inputs
-            .iter()
-            .find(|input| input.focus.is_some() && input.current.enabled)
+        self.text.inputs.iter().find(|input| input.active())
     }
 
     fn field_committed(&mut self, input: ObjectId, was_enabled: bool, enabled: bool) {
@@ -262,6 +270,7 @@ impl State {
                 input.current = Field::default();
                 input.pending = Field::default();
                 input.enabling = false;
+                input.composing = false;
             }
             if let Some(to) = to
                 && to.same_client_as(&input.resource.id())
@@ -284,13 +293,17 @@ impl State {
         delete: Option<(u32, u32)>,
         commit: Option<String>,
     ) {
-        let Some(input) = self.active_text_input() else {
+        let Some(input) = self.text.inputs.iter_mut().find(|input| input.active()) else {
             return;
         };
         let resource = &input.resource;
-        match preedit {
-            Some((text, begin, end)) => resource.preedit_string(Some(text), begin, end),
-            None => resource.preedit_string(None, 0, 0),
+        if let Some((text, begin, end)) = preedit.filter(|(text, ..)| !text.is_empty()) {
+            resource.preedit_string(Some(text), begin, end);
+            input.composing = true;
+        } else if std::mem::take(&mut input.composing) {
+            resource.preedit_string(None, 0, 0);
+        } else if delete.is_none() && commit.is_none() {
+            return;
         }
         if let Some((before, after)) = delete {
             resource.delete_surrounding_text(before, after);
