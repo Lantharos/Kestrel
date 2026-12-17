@@ -128,6 +128,7 @@ impl State {
             || window.max_size.0 > window.min_size.0
             || window.max_size.1 > window.min_size.1;
         self.auto_maximize
+            && !window.fullscreen
             && resizable
             && window.parent.is_none()
             && f64::from(outer.0) * f64::from(outer.1)
