@@ -140,10 +140,7 @@ impl<'a> Draw<'a> {
                 )
             };
             self.barrier(image, &transfer, &sampled);
-            let serial = self.renderer.serial;
-            let texture = self.renderer.textures.get_mut(copy.texture);
-            texture.layout = Layout::Sampled;
-            texture.last_used = serial;
+            self.renderer.textures.get_mut(copy.texture).layout = Layout::Sampled;
         }
     }
 

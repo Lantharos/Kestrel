@@ -395,6 +395,7 @@ impl Renderer {
             self.textures
                 .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?;
         if !copy.regions.is_empty() {
+            self.textures.get_mut(texture).last_used = self.serial;
             self.copies.push(copy);
         }
         Ok(())
