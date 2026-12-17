@@ -31,7 +31,7 @@
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="5">
+  <interface name="kestrel_input_mode_manager_v1" version="6">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="5">
+  <interface name="kestrel_input_mode_v1" version="6">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -107,6 +107,14 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
       <arg name="centered" type="uint"/>
+    </event>
+
+    <event name="direct_outputs" since="6">
+      <description summary="outputs with a touchscreen or pen display">
+        Sent initially and whenever the assignment changes. Connector names
+        are separated by line feeds. An empty string means none are present.
+      </description>
+      <arg name="names" type="string"/>
     </event>
   </interface>
 </protocol>

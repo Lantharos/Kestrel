@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_lock_manager_v1" version="3">
+  <interface name="kestrel_lock_manager_v1" version="4">
     <description summary="animate a session lock away">
       A lock screen made with ext_session_lock_v1 can only cover the session
       until it unlocks, so it can't fade itself away to reveal it. Once it
@@ -69,6 +69,17 @@
         covered until a client takes the lock over with
         ext_session_lock_manager_v1. Sent once the manager is bound while
         the session is in this state, and each time it gets into it.
+      </description>
+    </event>
+    <event name="administrator_requested" since="4">
+      <description summary="request an administrator in a confined session">
+        Sent after the administrator shortcut or a five-second touch in the
+        start corner. The session guard must authenticate before offering actions.
+      </description>
+    </event>
+    <event name="kiosk_idle" since="4">
+      <description summary="the kiosk has been idle since a visitor used it">
+        The guard should ask the kiosk service to start a fresh session.
       </description>
     </event>
   </interface>
