@@ -31,7 +31,7 @@
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="4">
+  <interface name="kestrel_input_mode_manager_v1" version="5">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="4">
+  <interface name="kestrel_input_mode_v1" version="5">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -87,6 +87,26 @@
         Showing the panel still follows the seat and accessibility settings.
       </description>
       <arg name="visible" type="uint" summary="1 to show, 0 to hide"/>
+    </event>
+
+    <request name="locate" since="5">
+      <description summary="locate an input picker">
+        Returns one spot at the active text caret, or at the focused
+        window when there is no caret, or at the pointer otherwise.
+      </description>
+    </request>
+
+    <event name="spot" since="5">
+      <description summary="anchor in logical coordinates relative to an output">
+        Place the picker beside the anchor or, when centered is set, center
+        it inside the anchor. An empty output name means no anchor is available.
+      </description>
+      <arg name="output" type="string"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="centered" type="uint"/>
     </event>
   </interface>
 </protocol>

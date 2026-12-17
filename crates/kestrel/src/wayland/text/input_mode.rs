@@ -4,6 +4,7 @@ use kestrel_protocols::input_mode::server::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
+use crate::rect::Rect;
 use crate::state::State;
 use crate::wayland::unconfined;
 
@@ -97,8 +98,12 @@ impl Dispatch<KestrelInputModeV1, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let kestrel_input_mode_v1::Request::Destroy = request {
-            state.text.input_modes.retain(|mode| mode != resource);
+        match request {
+            kestrel_input_mode_v1::Request::Destroy => {
+                state.text.input_modes.retain(|mode| mode != resource)
+            }
+            kestrel_input_mode_v1::Request::Locate => state.locate_picker(resource),
+            _ => {}
         }
     }
 
@@ -113,6 +118,49 @@ impl Dispatch<KestrelInputModeV1, ()> for State {
 }
 
 impl State {
+    fn picker_anchor(&self) -> (Rect, bool) {
+        if let Some(input) = self.active_text_input()
+            && let Some((x, y, w, h)) = input.current.cursor
+            && let Some(origin) = input.focus.as_ref().and_then(|id| self.global_origin(id))
+        {
+            return (
+                Rect::new(origin.0.saturating_add(x), origin.1.saturating_add(y), w, h),
+                false,
+            );
+        }
+        if let Some(focus) = &self.seat.keyboard_focus
+            && let Some(window) = self.windows.window(focus)
+            && let Some(frame) = self.windows.frame(window, &self.surfaces)
+        {
+            return (frame, true);
+        }
+        let (x, y) = self.seat.position;
+        (Rect::new(x as i32, y as i32, 0, 0), false)
+    }
+
+    fn locate_picker(&self, mode: &KestrelInputModeV1) {
+        let (anchor, centered) = self.picker_anchor();
+        let center = (
+            f64::from(anchor.x0.midpoint(anchor.x1)),
+            f64::from(anchor.y0.midpoint(anchor.y1)),
+        );
+        let output = self
+            .output_at(center)
+            .or_else(|| self.output_at(self.seat.position));
+        if let Some(output) = output.filter(|_| !self.lock.locked) {
+            mode.spot(
+                output.info.name.clone(),
+                anchor.x0.saturating_sub(output.origin.0),
+                anchor.y0.saturating_sub(output.origin.1),
+                anchor.width(),
+                anchor.height(),
+                u32::from(centered),
+            );
+        } else {
+            mode.spot(String::new(), 0, 0, 0, 0, 0);
+        }
+    }
+
     pub(super) fn request_input_panel(&self, visible: bool) {
         for mode in &self.text.input_modes {
             if mode.version() >= PANEL_SINCE
