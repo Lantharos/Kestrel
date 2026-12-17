@@ -31,7 +31,7 @@
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="3">
+  <interface name="kestrel_input_mode_manager_v1" version="4">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="3">
+  <interface name="kestrel_input_mode_v1" version="4">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -78,6 +78,15 @@
         pointing with a mouse, touchpad or finger turns it off.
       </description>
       <arg name="pen" type="uint" summary="1 in pen mode, 0 otherwise"/>
+    </event>
+
+    <event name="input_panel" since="4">
+      <description summary="the focused client asks to show or hide its input panel">
+        Sent only to an input method on this connection. The request applies
+        to its active field until the field is deactivated or replaced.
+        Showing the panel still follows the seat and accessibility settings.
+      </description>
+      <arg name="visible" type="uint" summary="1 to show, 0 to hide"/>
     </event>
   </interface>
 </protocol>
