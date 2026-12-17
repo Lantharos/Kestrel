@@ -47,16 +47,20 @@ fn panes(items: &[DrawItem], full: Rect) -> Vec<Pane> {
             .chain([item.destination.bounds()])
             .chain(rects.iter().copied())
             .collect();
-        panes.extend(rects.iter().map(|&rect| {
+        for rect in rects {
+            let visible = rect.intersect(full);
+            if visible.is_empty() {
+                continue;
+            }
             let seen = rect.grow(reach).intersect(full);
-            Pane {
-                rect: rect.intersect(full),
+            panes.push(Pane {
+                rect: visible,
                 seen,
                 covered: above
                     .iter()
                     .any(|&other| sticks_out(other.intersect(seen), rect)),
-            }
-        }));
+            });
+        }
     }
     panes
 }
