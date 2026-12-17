@@ -67,11 +67,10 @@ fn edges_against(tile: Rect, usable: Rect) -> u32 {
 }
 
 impl State {
-    pub(super) fn snap_zone(&self) -> Option<Rect> {
+    pub(super) fn snap_zone(&self, (x, y): (f64, f64)) -> Option<Rect> {
         if !self.edge_tiling {
             return None;
         }
-        let (x, y) = self.seat.position;
         let output = self.output_at((x, y))?;
         zone_at(
             (x.floor() as i32, y.floor() as i32),
@@ -110,8 +109,7 @@ impl State {
         self.finish_morph(id, start);
     }
 
-    pub(super) fn loosen_for_move(&mut self, id: &ObjectId) {
-        let pointer = self.seat.position.0;
+    pub(super) fn loosen_for_move(&mut self, id: &ObjectId, pointer: f64) {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };

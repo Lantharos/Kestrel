@@ -180,6 +180,7 @@ impl State {
                     .find(|tablet| tablet.device == device)
                 {
                     tablet.info.screen = screen;
+                    self.map_screens();
                     self.announce_pens();
                 }
             }
@@ -321,6 +322,7 @@ impl State {
 
     fn configure_tablets(&mut self) {
         self.tablets.configured = Some(self.tablets.device_config());
+        self.map_screens();
     }
 
     pub(crate) fn tablet_forget(&mut self, surface: &ObjectId) {

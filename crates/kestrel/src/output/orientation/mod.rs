@@ -3,6 +3,7 @@ mod turning;
 
 use std::os::fd::BorrowedFd;
 
+use wayland_server::Resource;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
@@ -93,19 +94,27 @@ impl State {
             orientation.wanted = wanted;
             orientation.accelerometer.want(wanted);
         }
-        if std::mem::replace(&mut orientation.managed, managed) && !managed {
-            self.turn(None);
+        if std::mem::replace(&mut orientation.managed, managed) != managed {
+            for mode in &self.text.input_modes {
+                if mode.version() >= 6 {
+                    mode.orientation_managed(u32::from(managed));
+                }
+            }
+            if !managed {
+                self.turn(None);
+            }
         }
     }
 
-    fn orientation_managed(&self) -> bool {
+    pub(crate) fn orientation_managed(&self) -> bool {
         self.orientation.tablet
             && self.orientation.sensed.accelerometer
             && self.outputs.iter().any(Output::built_in)
     }
 
     fn portrait_panel_with_touch(&self) -> bool {
-        self.seat.touch.available
+        self.seat_capabilities()
+            .contains(wayland_server::protocol::wl_seat::Capability::Touch)
             && self.orientation.sensed.accelerometer
             && self.outputs.iter().any(|output| {
                 let (width, height) = output.info.preferred.size;

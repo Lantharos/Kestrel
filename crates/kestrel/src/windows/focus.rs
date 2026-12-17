@@ -115,6 +115,9 @@ impl State {
     }
 
     pub(crate) fn minimize_window(&mut self, id: &ObjectId) {
+        if crate::confinement::kiosk() {
+            return;
+        }
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };

@@ -39,12 +39,19 @@ impl Edge {
 
 impl State {
     pub(crate) fn edge_at(&self, target: Option<&ObjectId>) -> Option<Edge> {
+        self.resize_edge_at(target, self.seat.position)
+    }
+
+    pub(crate) fn resize_edge_at(
+        &self,
+        target: Option<&ObjectId>,
+        (x, y): (f64, f64),
+    ) -> Option<Edge> {
         let owner = match target.map(|surface| self.under(surface)) {
             None | Some(Under::Desktop) => None,
             Some(Under::Window(window)) => Some(window),
             Some(Under::Shell) => return None,
         };
-        let (x, y) = self.seat.position;
         for window in self.windows.stack.iter().rev() {
             if !window.visible()
                 || window

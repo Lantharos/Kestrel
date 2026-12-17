@@ -30,9 +30,36 @@ pub(super) fn group_of(device: &Device) -> u64 {
     device.device_group().as_raw() as u64
 }
 
+fn screen_info(device: &Device) -> crate::backend::tablet::Screen {
+    crate::backend::tablet::Screen {
+        connector: device.output_name().map(|name| name.into_owned()),
+        name: device.name().into_owned(),
+        size_mm: device.size(),
+        internal: matches!(device.id_bustype(), 0x18 | 0x11 | 0x1c),
+    }
+}
+
+fn integral_pen(device: &Device) -> bool {
+    device.output_name().is_some()
+        || unsafe { device.udev_device() }
+            .and_then(|node| node.parent())
+            .and_then(|input| {
+                input
+                    .attribute_value("properties")?
+                    .to_str()?
+                    .split_whitespace()
+                    .next_back()?
+                    .chars()
+                    .last()?
+                    .to_digit(16)
+            })
+            .is_some_and(|bits| bits & 2 != 0)
+}
+
 struct Tablet {
     device: Device,
     group: u64,
+    direct: bool,
     screen: bool,
 }
 
@@ -61,17 +88,24 @@ impl Tablets {
         let id = id_of(device);
         let group = group_of(device);
         if device.has_capability(DeviceCapability::Touch) {
+            events.push(Event::TouchscreenAdded {
+                device: id,
+                group,
+                screen: screen_info(device),
+            });
             self.touchscreens.insert(id, group);
             self.palm.touchscreen_added(id, group, device.size());
             self.update_screens(events);
         }
         if device.has_capability(DeviceCapability::TabletTool) {
             self.configure_tablet(device);
-            let screen = self.touchscreens.values().any(|&touch| touch == group);
+            let direct = integral_pen(device);
+            let screen = direct || self.touchscreens.values().any(|&touch| touch == group);
             self.tablets.insert(
                 id,
                 Tablet {
                     device: device.clone(),
+                    direct,
                     group,
                     screen,
                 },
@@ -80,6 +114,7 @@ impl Tablets {
                 device: id,
                 group,
                 info: TabletInfo {
+                    panel: direct.then(|| screen_info(device)),
                     name: device.name().into_owned(),
                     vendor: device.id_vendor(),
                     product: device.id_product(),
@@ -102,6 +137,7 @@ impl Tablets {
     pub(super) fn removed(&mut self, device: &Device, events: &mut Vec<Event>) {
         let id = id_of(device);
         if self.touchscreens.remove(&id).is_some() {
+            events.push(Event::TouchscreenRemoved(id));
             self.palm.touchscreen_removed(id);
             self.update_screens(events);
         }
@@ -118,10 +154,11 @@ impl Tablets {
 
     fn update_screens(&mut self, events: &mut Vec<Event>) {
         for (&id, tablet) in &mut self.tablets {
-            let screen = self
-                .touchscreens
-                .values()
-                .any(|&group| group == tablet.group);
+            let screen = tablet.direct
+                || self
+                    .touchscreens
+                    .values()
+                    .any(|&group| group == tablet.group);
             if screen != tablet.screen {
                 tablet.screen = screen;
                 events.push(Event::Tablet(TabletEvent::Screen { device: id, screen }));

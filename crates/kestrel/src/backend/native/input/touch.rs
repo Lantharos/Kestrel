@@ -20,12 +20,14 @@ pub(super) fn translate_touch(event: LibinputTouch) -> Option<Touched> {
     let micros = event.time_usec();
     let event = match event {
         LibinputTouch::Down(down) => TouchEvent::Down {
+            device,
             time: down.time(),
             slot: slot(&down),
             x: down.x_transformed(1),
             y: down.y_transformed(1),
         },
         LibinputTouch::Motion(motion) => TouchEvent::Motion {
+            device,
             time: motion.time(),
             slot: slot(&motion),
             x: motion.x_transformed(1),

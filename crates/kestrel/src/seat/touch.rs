@@ -1,3 +1,4 @@
+mod screens;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_seat::Capability;
@@ -8,6 +9,9 @@ use crate::output::{Output, inverse, map_point};
 use crate::state::State;
 
 struct Point {
+    serial: u32,
+    down: (f64, f64),
+    position: (f64, f64),
     slot: i32,
     surface: ObjectId,
 }
@@ -15,7 +19,8 @@ struct Point {
 #[derive(Default)]
 pub(crate) struct Touch {
     pub(crate) resources: Vec<WlTouch>,
-    pub(crate) available: bool,
+    pub(crate) direct_outputs: String,
+    screens: Vec<screens::Touchscreen>,
     points: Vec<Point>,
     framed: Vec<ObjectId>,
 }
@@ -41,56 +46,64 @@ impl Touch {
 impl State {
     pub(crate) fn seat_capabilities(&self) -> Capability {
         let mut capabilities = Capability::Pointer | Capability::Keyboard;
-        if self.seat.touch.available {
+        if !self.seat.touch.screens.is_empty() {
             capabilities |= Capability::Touch;
         }
         capabilities
     }
 
-    pub(crate) fn touchscreen_changed(&mut self, available: bool) {
-        self.seat.touch.available = available;
-        let capabilities = self.seat_capabilities();
-        for seat in &self.seat.seats {
-            seat.capabilities(capabilities);
+    pub(crate) fn touch(&mut self, mut event: TouchEvent) {
+        if let TouchEvent::Down { device, x, y, .. } | TouchEvent::Motion { device, x, y, .. } =
+            &mut event
+        {
+            let Some(output) = self.touchscreen_output(*device) else {
+                return;
+            };
+            (*x, *y) = on_output(output, (*x, *y));
         }
-    }
-
-    pub(crate) fn touch(&mut self, event: TouchEvent) {
-        let placed = match event {
-            TouchEvent::Down { time, slot, x, y } => {
-                let Some((x, y)) = self.touch_position((x, y)) else {
-                    return;
-                };
-                TouchEvent::Down { time, slot, x, y }
-            }
-            TouchEvent::Motion { time, slot, x, y } => {
-                let Some((x, y)) = self.touch_position((x, y)) else {
-                    return;
-                };
-                TouchEvent::Motion { time, slot, x, y }
-            }
-            event => event,
-        };
-        self.touch_at(placed);
+        self.touch_at(event);
     }
 
     pub(crate) fn touch_at(&mut self, event: TouchEvent) {
+        self.admin_touch(&event);
+        if let Some(held) = self.touch_grab() {
+            match event {
+                TouchEvent::Motion { slot, x, y, .. } if held == slot => {
+                    self.update_grab_at((x, y));
+                    return;
+                }
+                TouchEvent::Up { slot, .. } if held == slot => {
+                    self.finish_grab(false);
+                    return;
+                }
+                TouchEvent::Cancel => {
+                    self.finish_grab(true);
+                }
+                TouchEvent::Down { .. } => return,
+                _ => {}
+            }
+        }
         if self.visual_touch(&event) {
             return;
         }
         match event {
-            TouchEvent::Down { time, slot, x, y } => self.touch_down(time, slot, (x, y)),
-            TouchEvent::Motion { time, slot, x, y } => {
+            TouchEvent::Down {
+                time, slot, x, y, ..
+            } => self.touch_down(time, slot, (x, y)),
+            TouchEvent::Motion {
+                time, slot, x, y, ..
+            } => {
                 let position = (x, y);
                 let Some(point) = self
                     .seat
                     .touch
                     .points
-                    .iter()
+                    .iter_mut()
                     .find(|point| point.slot == slot)
                 else {
                     return;
                 };
+                point.position = position;
                 let surface = point.surface.clone();
                 let Some((x, y)) = self.client_position(&surface, position) else {
                     return;
@@ -133,7 +146,17 @@ impl State {
     }
 
     fn touch_down(&mut self, time: u32, slot: i32, position: (f64, f64)) {
-        let Some(surface) = self.scene.hit(&self.surfaces, position) else {
+        let target = self.scene.hit(&self.surfaces, position);
+        if !self.lock.locked
+            && self.windows.grab.is_none()
+            && self.seat.touch.points.is_empty()
+            && let Some(edge) = self.resize_edge_at(target.as_ref(), position)
+        {
+            self.focus(Some(edge.window.clone()));
+            self.resize_at(&edge.window, edge.edges, position, Some(slot));
+            return;
+        }
+        let Some(surface) = target else {
             return;
         };
         if self.seat.touch.points.is_empty() {
@@ -152,18 +175,52 @@ impl State {
             touch.down(serial, time, &resource, slot, x, y);
         }
         self.seat.touch.touched(&surface);
-        self.seat.touch.points.push(Point { slot, surface });
+        self.seat.touch.points.push(Point {
+            serial,
+            down: position,
+            position,
+            slot,
+            surface,
+        });
     }
 
-    fn touch_position(&self, position: (f64, f64)) -> Option<(f64, f64)> {
-        Some(on_output(self.built_in_output()?, position))
-    }
-
-    pub(crate) fn built_in_output(&self) -> Option<&Output> {
-        self.outputs
-            .iter()
-            .find(|output| output.built_in())
-            .or(self.outputs.first())
+    pub(crate) fn grab_touch(
+        &mut self,
+        window: &ObjectId,
+        source: &ObjectId,
+        serial: u32,
+        edges: Option<u32>,
+    ) -> bool {
+        if self.lock.locked || self.windows.grab.is_some() || self.dragging() {
+            return false;
+        }
+        let Some(point) =
+            self.seat.touch.points.iter().find(|point| {
+                point.serial == serial && self.root_surface(&point.surface) == *source
+            })
+        else {
+            return false;
+        };
+        let (slot, down, position) = (point.slot, point.down, point.position);
+        match edges {
+            Some(edges) => self.resize_at(window, edges, down, Some(slot)),
+            None => self.move_at(window, down, Some(slot)),
+        }
+        if self.touch_grab() == Some(slot) {
+            for resource in self.seat.touch.for_surface(source) {
+                resource.cancel();
+            }
+            self.seat
+                .touch
+                .points
+                .retain(|point| !point.surface.same_client_as(source));
+            self.seat
+                .touch
+                .framed
+                .retain(|surface| !surface.same_client_as(source));
+            self.update_grab_at(position);
+        }
+        true
     }
 
     pub(crate) fn touch_forget(&mut self, surface: &ObjectId) {

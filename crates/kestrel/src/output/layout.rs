@@ -26,6 +26,7 @@ struct Saved {
 pub(crate) struct Layouts {
     path: Option<PathBuf>,
     saved: Vec<Saved>,
+    pub(super) primary: Option<u32>,
 }
 
 impl Layouts {
@@ -36,7 +37,18 @@ impl Layouts {
             .and_then(|path| fs::read_to_string(path).ok())
             .map(|text| text.lines().filter_map(parse).collect())
             .unwrap_or_default();
-        Self { path, saved }
+        Self {
+            path,
+            saved,
+            primary: None,
+        }
+    }
+
+    pub(super) fn first_enabled(&self, set: &str) -> Option<&str> {
+        self.saved
+            .iter()
+            .find(|entry| entry.set == set && entry.placement.enabled)
+            .map(|entry| entry.identity.as_str())
     }
 
     pub(crate) fn placement(&self, set: &str, identity: &str) -> Option<Placement> {

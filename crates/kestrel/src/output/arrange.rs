@@ -33,7 +33,14 @@ impl State {
             .iter()
             .map(|output| (&output.info, Some(output.placement())))
             .chain(self.disabled_outputs.iter().map(|info| (info, None)));
-        let remembered = current
+        let first = placements
+            .iter()
+            .find(|(_, p)| p.enabled)
+            .map(|(key, _)| *key);
+        let mut ordered: Vec<_> = current.collect();
+        ordered.sort_by_key(|(info, _)| Some(info.key) != first);
+        let remembered = ordered
+            .into_iter()
             .filter_map(|(info, placement)| {
                 let placement = placements
                     .iter()
@@ -59,6 +66,11 @@ impl State {
 
     fn place_outputs(&mut self) {
         let set = self.monitor_set();
+        self.layouts.primary = self
+            .layouts
+            .first_enabled(&set)
+            .and_then(|first| self.outputs.iter().find(|o| identity(&o.info) == first))
+            .map(|o| o.key());
         let x11_scale = self.xwayland.scale;
         for info in &self.disabled_outputs {
             if self

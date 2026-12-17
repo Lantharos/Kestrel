@@ -142,9 +142,10 @@ impl State {
     }
 
     pub(crate) fn main_output(&self) -> Option<&Output> {
-        self.outputs
-            .iter()
-            .find(|output| output.built_in())
+        self.layouts
+            .primary
+            .and_then(|key| self.output(key))
+            .or_else(|| self.outputs.iter().find(|output| output.built_in()))
             .or(self.outputs.first())
     }
 

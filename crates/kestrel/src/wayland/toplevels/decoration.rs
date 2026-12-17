@@ -116,8 +116,13 @@ impl Dispatch<KestrelDecorationV1, Option<ObjectId>> for State {
             return;
         };
         match request {
-            kestrel_decoration_v1::Request::Move { .. } if state.seat.buttons > 0 => {
-                state.start_move(id);
+            kestrel_decoration_v1::Request::Move { serial, .. } => {
+                let bar = window.bar.as_ref().map(|bar| bar.surface.clone());
+                if !bar.is_some_and(|bar| state.grab_touch(id, &bar, serial, None))
+                    && state.seat.buttons > 0
+                {
+                    state.start_move(id);
+                }
             }
             kestrel_decoration_v1::Request::ToggleMaximized => {
                 let maximized = window.maximized;

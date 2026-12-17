@@ -13,6 +13,9 @@ use crate::state::State;
 use crate::wayland::unconfined;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
+    if crate::confinement::kiosk() {
+        return;
+    }
     display.create_global::<State, KestrelShortcutManagerV1, ()>(2, ());
     inhibit::create_globals(display);
     prompter::create_global(display);

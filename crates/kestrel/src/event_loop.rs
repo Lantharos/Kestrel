@@ -26,6 +26,7 @@ use crate::wayland::{self, ClientState, Listener};
 use crate::xwayland::Xwayland;
 
 pub(crate) fn run(options: Options) -> Result<(), Error> {
+    crate::confinement::read_policy()?;
     let Options {
         choice,
         socket,
@@ -50,7 +51,12 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let mut poller = Poller::new()?;
     let session =
         matches!(backend, Backend::Native(_)) || std::env::var_os("KESTREL_SESSION_DIR").is_some();
-    let recovery = Recovery::open(&socket, &mut poller, settings.reopen_apps(), session)?;
+    let recovery = Recovery::open(
+        &socket,
+        &mut poller,
+        settings.reopen_apps() && !crate::confinement::kiosk(),
+        session,
+    )?;
     backend.watch(&poller)?;
     poller.watch(&listener, LISTENER)?;
     poller.watch(display.backend().poll_fd(), DISPLAY)?;
@@ -69,6 +75,11 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.access.fd(), ACCESS)?;
+    if let Some(visitor) = &state.visitor {
+        state
+            .poller
+            .watch(visitor.timer.fd(), crate::poller::VISITOR)?;
+    }
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
         .poller
@@ -105,6 +116,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     {
         let desktop = state.settings.desktop();
         let mut child = Command::new(program);
+        crate::confinement::configure(&mut child);
         child
             .args(arguments)
             .env("WAYLAND_DISPLAY", &socket)
@@ -212,6 +224,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     backend.input_settings_changed(&mut state);
                 }
                 ACCESS => state.access_timer_fired(),
+                crate::poller::VISITOR => state.visitor_timer(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();
@@ -300,6 +313,9 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         let wakes = wakes_displays(&event);
         if is_input(&event) {
             state.idle.input();
+            if let Some(visitor) = &mut state.visitor {
+                visitor.input();
+            }
             state.visuals.wake();
         }
         if let Some(pointing) = pointing(&event) {
@@ -373,7 +389,12 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::PointerFrame => state.pointer_frame(),
             Event::Touch(event) => state.touch(event),
             Event::TouchAt(event) => state.touch_at(event),
-            Event::Touchscreen(available) => state.touchscreen_changed(available),
+            Event::TouchscreenAdded {
+                device,
+                group,
+                screen,
+            } => state.touchscreen_added(device, group, screen),
+            Event::TouchscreenRemoved(device) => state.touchscreen_removed(device),
             Event::Posture { tablet, keyboard } => state.set_posture(tablet, keyboard),
             Event::Gesture(event) => state.gesture(event),
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),

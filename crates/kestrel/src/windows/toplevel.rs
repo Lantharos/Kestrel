@@ -27,7 +27,13 @@ impl State {
                 );
                 return;
             }
-            self.place_returning(id);
+            if crate::confinement::kiosk() {
+                if window.parent.is_none() {
+                    self.set_fullscreen(id, true, None);
+                }
+            } else {
+                self.place_returning(id);
+            }
             self.configure_window(id);
             return;
         }
@@ -314,6 +320,13 @@ impl State {
     pub(crate) fn set_fullscreen(&mut self, id: &ObjectId, fullscreen: bool, asked: Option<u32>) {
         let Some(window) = self.windows.window(id) else {
             return;
+        };
+        let pinned = crate::confinement::kiosk() && window.parent.is_none() && !window.x11_dialog;
+        let fullscreen = fullscreen || pinned;
+        let asked = if pinned {
+            self.main_output().map(Output::key)
+        } else {
+            asked
         };
         let target = fullscreen
             .then(|| self.fullscreen_target(window, asked))

@@ -20,12 +20,12 @@ pub(super) struct Pointers {
 impl State {
     pub(crate) fn visual_touch(&mut self, event: &TouchEvent) -> bool {
         match *event {
-            TouchEvent::Down { time, slot, x, y } => {
-                self.visual_pointer(slot + 1, time, (x, y), "down")
-            }
-            TouchEvent::Motion { time, slot, x, y } => {
-                self.visual_pointer(slot + 1, time, (x, y), "move")
-            }
+            TouchEvent::Down {
+                time, slot, x, y, ..
+            } => self.visual_pointer(slot + 1, time, (x, y), "down"),
+            TouchEvent::Motion {
+                time, slot, x, y, ..
+            } => self.visual_pointer(slot + 1, time, (x, y), "move"),
             TouchEvent::Up { time, slot } => self
                 .visuals
                 .pointers

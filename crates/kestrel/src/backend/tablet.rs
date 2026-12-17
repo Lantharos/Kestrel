@@ -31,7 +31,16 @@ pub(crate) struct ToolInfo {
 }
 
 #[derive(Clone)]
+pub(crate) struct Screen {
+    pub(crate) connector: Option<String>,
+    pub(crate) name: String,
+    pub(crate) size_mm: Option<(f64, f64)>,
+    pub(crate) internal: bool,
+}
+
+#[derive(Clone)]
 pub(crate) struct TabletInfo {
+    pub(crate) panel: Option<Screen>,
     pub(crate) name: String,
     pub(crate) vendor: u32,
     pub(crate) product: u32,

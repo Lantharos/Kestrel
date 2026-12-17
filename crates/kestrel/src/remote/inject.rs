@@ -181,7 +181,13 @@ impl Connection {
                 };
                 track(&mut self.held.touches, touch.touch_id, true);
                 let slot = FIRST_SLOT + touch.touch_id as i32;
-                event(Event::TouchAt(TouchEvent::Down { time, slot, x, y }))
+                event(Event::TouchAt(TouchEvent::Down {
+                    device: 0,
+                    time,
+                    slot,
+                    x,
+                    y,
+                }))
             }
             EisRequest::TouchMotion(touch) => {
                 let at = (f64::from(touch.x), f64::from(touch.y));
@@ -189,7 +195,13 @@ impl Connection {
                     return Vec::new();
                 };
                 let slot = FIRST_SLOT + touch.touch_id as i32;
-                event(Event::TouchAt(TouchEvent::Motion { time, slot, x, y }))
+                event(Event::TouchAt(TouchEvent::Motion {
+                    device: 0,
+                    time,
+                    slot,
+                    x,
+                    y,
+                }))
             }
             EisRequest::TouchUp(touch) => self.lift(touch.touch_id, time),
             EisRequest::TouchCancel(touch) => self.lift(touch.touch_id, time),

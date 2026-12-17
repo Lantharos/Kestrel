@@ -117,7 +117,12 @@ pub(crate) enum Event {
     PointerFrame,
     Touch(TouchEvent),
     TouchAt(TouchEvent),
-    Touchscreen(bool),
+    TouchscreenAdded {
+        device: u64,
+        group: u64,
+        screen: super::tablet::Screen,
+    },
+    TouchscreenRemoved(u64),
     Posture {
         tablet: bool,
         keyboard: bool,

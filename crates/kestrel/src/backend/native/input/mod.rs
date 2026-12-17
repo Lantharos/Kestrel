@@ -48,7 +48,6 @@ impl LibinputInterface for Interface {
 pub(crate) struct Input {
     libinput: Libinput,
     pub(crate) keyboard: Keyboard,
-    touchscreens: usize,
     touchpad: Touchpad,
     touchpads: Vec<input::Device>,
     posture: Posture,
@@ -69,7 +68,6 @@ impl Input {
         Ok(Self {
             libinput,
             keyboard: Keyboard::new(xkb, group)?,
-            touchscreens: 0,
             touchpad,
             touchpads: Vec::new(),
             posture: Posture::default(),
@@ -125,24 +123,12 @@ impl Input {
                         self.touchpads.push(device.clone());
                     }
                     self.posture.added(&device);
-                    if device.has_capability(DeviceCapability::Touch) {
-                        self.touchscreens += 1;
-                        if self.touchscreens == 1 {
-                            events.push(Event::Touchscreen(true));
-                        }
-                    }
                     self.tablets.added(&device, events);
                 }
                 input::Event::Device(DeviceEvent::Removed(removed)) => {
                     let device = removed.device();
                     self.touchpads.retain(|known| known != &device);
                     self.posture.removed(&device);
-                    if device.has_capability(DeviceCapability::Touch) {
-                        self.touchscreens -= 1;
-                        if self.touchscreens == 0 {
-                            events.push(Event::Touchscreen(false));
-                        }
-                    }
                     self.tablets.removed(&device, events);
                 }
                 input::Event::Keyboard(KeyboardEvent::Key(key)) => {

@@ -1,12 +1,14 @@
 #[derive(Clone, Copy)]
 pub(crate) enum TouchEvent {
     Down {
+        device: u64,
         time: u32,
         slot: i32,
         x: f64,
         y: f64,
     },
     Motion {
+        device: u64,
         time: u32,
         slot: i32,
         x: f64,

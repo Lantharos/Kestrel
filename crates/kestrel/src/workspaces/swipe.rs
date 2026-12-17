@@ -84,7 +84,7 @@ impl State {
     }
 
     pub(crate) fn slide_to(&mut self, position: f32) {
-        if self.workspaces.swipe.is_some() || self.lock.locked {
+        if self.workspaces.swipe.is_some() || self.lock.locked || crate::confinement::kiosk() {
             return;
         }
         if self

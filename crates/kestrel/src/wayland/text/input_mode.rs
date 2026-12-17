@@ -83,6 +83,10 @@ impl Dispatch<KestrelInputModeManagerV1, ()> for State {
             let mode = data_init.init(id, ());
             state.text.pointing.send(&mode);
             state.text.posture.send(&mode);
+            if mode.version() >= 6 {
+                mode.direct_outputs(state.seat.touch.direct_outputs.clone());
+                mode.orientation_managed(u32::from(state.orientation_managed()));
+            }
             state.text.input_modes.push(mode);
         }
     }

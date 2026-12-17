@@ -3,6 +3,7 @@ mod activation;
 mod backend;
 mod capture;
 mod color;
+mod confinement;
 mod event_loop;
 mod follow;
 mod gpu;

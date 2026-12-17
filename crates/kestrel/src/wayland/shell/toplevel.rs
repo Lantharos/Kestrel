@@ -75,14 +75,19 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            xdg_toplevel::Request::Move { .. } => {
-                if state.pointer_grab_allowed(surface) {
+            xdg_toplevel::Request::Move { serial, .. } => {
+                if !state.grab_touch(surface, surface, serial, None)
+                    && state.pointer_grab_allowed(surface)
+                {
                     state.start_move(surface);
                 }
             }
-            xdg_toplevel::Request::Resize { edges, .. } => {
-                if state.pointer_grab_allowed(surface) {
-                    state.start_resize(surface, raw(edges));
+            xdg_toplevel::Request::Resize { edges, serial, .. } => {
+                let edges = raw(edges);
+                if !state.grab_touch(surface, surface, serial, Some(edges))
+                    && state.pointer_grab_allowed(surface)
+                {
+                    state.start_resize(surface, edges);
                 }
             }
             xdg_toplevel::Request::SetMaxSize { width, height } => {

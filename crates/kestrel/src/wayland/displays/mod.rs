@@ -27,6 +27,7 @@ pub(crate) fn create_global(display: &DisplayHandle) {
 
 impl State {
     pub(crate) fn displays_changed(&mut self) {
+        self.map_screens();
         self.display_serial = self.display_serial.wrapping_add(1);
         for index in 0..self.display_managers.len() {
             let manager = &mut self.display_managers[index];
@@ -41,6 +42,7 @@ impl State {
     }
 
     fn announce(&mut self, index: usize) {
+        let primary = self.main_output().map(Output::key);
         let manager = &mut self.display_managers[index];
         let Some(client) = manager.resource.client() else {
             return;
@@ -48,6 +50,8 @@ impl State {
         let heads = self
             .outputs
             .iter()
+            .filter(|o| Some(o.key()) == primary)
+            .chain(self.outputs.iter().filter(|o| Some(o.key()) != primary))
             .map(|output| (&output.info, Some(output)))
             .chain(self.disabled_outputs.iter().map(|info| (info, None)));
         for (info, output) in heads {

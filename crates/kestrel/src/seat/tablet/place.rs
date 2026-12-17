@@ -49,22 +49,10 @@ impl State {
         if self.outputs.is_empty() {
             return None;
         }
-        let chosen = tablet
-            .settings
-            .output
-            .as_ref()
-            .and_then(|[make, model, serial]| {
-                self.outputs.iter().find(|output| {
-                    &output.info.make == make
-                        && &output.info.model == model
-                        && &output.info.serial == serial
-                })
-            });
-        Some(match chosen {
-            Some(output) => Area::Output(output),
-            None if tablet.info.screen => Area::Output(self.built_in_output()?),
-            None => Area::Layout,
-        })
+        if let Some(output) = self.tablet_output(tablet) {
+            return Some(Area::Output(output));
+        }
+        (!tablet.info.screen).then_some(Area::Layout)
     }
 
     fn moved_by(&self, (dx, dy): (f64, f64)) -> Option<(f64, f64)> {

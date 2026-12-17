@@ -26,6 +26,7 @@ pub(crate) enum Grab {
     Move {
         window: ObjectId,
         pointer: (f64, f64),
+        slot: Option<i32>,
         start: (i32, i32),
         size: (i32, i32),
         zone: Option<Rect>,
@@ -35,11 +36,18 @@ pub(crate) enum Grab {
         window: ObjectId,
         edges: u32,
         pointer: (f64, f64),
+        slot: Option<i32>,
         start: Rect,
     },
 }
 
 impl Grab {
+    pub(crate) fn slot(&self) -> Option<i32> {
+        match self {
+            Grab::Move { slot, .. } | Grab::Resize { slot, .. } => *slot,
+        }
+    }
+
     pub(crate) fn window(&self) -> &ObjectId {
         match self {
             Grab::Move { window, .. } | Grab::Resize { window, .. } => window,
@@ -61,13 +69,20 @@ impl Grab {
 
 impl State {
     pub(crate) fn start_move(&mut self, id: &ObjectId) {
+        self.move_at(id, self.seat.position, None);
+    }
+
+    pub(crate) fn move_at(&mut self, id: &ObjectId, pointer: (f64, f64), slot: Option<i32>) {
+        if self.touch_grab().is_some() {
+            return;
+        }
         let Some(window) = self.windows.window(id) else {
             return;
         };
         if window.fullscreen {
             return;
         }
-        self.loosen_for_move(id);
+        self.loosen_for_move(id, pointer.0);
         self.let_go_of_lift(id);
         let Some(window) = self.windows.window(id) else {
             return;
@@ -79,7 +94,8 @@ impl State {
             .map_or(window.size, |frame| (frame.width(), frame.height()));
         self.windows.grab = Some(Grab::Move {
             window: id.clone(),
-            pointer: self.seat.position,
+            pointer,
+            slot,
             start,
             size,
             zone: None,
@@ -89,6 +105,19 @@ impl State {
     }
 
     pub(crate) fn start_resize(&mut self, id: &ObjectId, edges: u32) {
+        self.resize_at(id, edges, self.seat.position, None);
+    }
+
+    pub(crate) fn resize_at(
+        &mut self,
+        id: &ObjectId,
+        edges: u32,
+        pointer: (f64, f64),
+        slot: Option<i32>,
+    ) {
+        if self.touch_grab().is_some() {
+            return;
+        }
         let surface_size = self.surfaces.get(id).and_then(|surface| surface.size());
         let Some(window) = self.windows.window_mut(id) else {
             return;
@@ -106,13 +135,22 @@ impl State {
         self.windows.grab = Some(Grab::Resize {
             window: id.clone(),
             edges,
-            pointer: self.seat.position,
+            pointer,
+            slot,
             start: Rect::new(window.position.0, window.position.1, size.0, size.1),
         });
         self.tell_interaction(id, edges);
     }
 
+    pub(crate) fn touch_grab(&self) -> Option<i32> {
+        self.windows.grab.as_ref().and_then(Grab::slot)
+    }
+
     pub(crate) fn update_grab(&mut self) -> bool {
+        self.touch_grab().is_none() && self.update_grab_at(self.seat.position)
+    }
+
+    pub(crate) fn update_grab_at(&mut self, position: (f64, f64)) -> bool {
         let Some(grab) = &self.windows.grab else {
             return false;
         };
@@ -124,7 +162,7 @@ impl State {
                 };
                 (pointer.0 + keyboard.0, pointer.1 + keyboard.1)
             }
-            None => self.seat.position,
+            None => position,
         };
         match grab {
             Grab::Move {
@@ -157,7 +195,7 @@ impl State {
                 {
                     None
                 } else {
-                    self.snap_zone()
+                    self.snap_zone((x, y))
                 };
                 if wanted != shown {
                     if let Some(Grab::Move { zone, .. }) = &mut self.windows.grab {
@@ -171,6 +209,7 @@ impl State {
                 edges,
                 pointer,
                 start,
+                ..
             } => {
                 let (dx, dy) = (
                     (x - pointer.0).round() as i32,
@@ -210,6 +249,10 @@ impl State {
     }
 
     pub(crate) fn end_grab(&mut self) -> bool {
+        self.touch_grab().is_none() && self.finish_grab(false)
+    }
+
+    pub(crate) fn finish_grab(&mut self, cancel: bool) -> bool {
         let Some(grab) = self.windows.grab.take() else {
             return false;
         };
@@ -226,7 +269,9 @@ impl State {
                 ..
             } => {
                 self.preview_tile(&window, None);
-                self.snap(&window, zone, size, throw.velocity(Instant::now()));
+                if !cancel {
+                    self.snap(&window, zone, size, throw.velocity(Instant::now()));
+                }
             }
             Grab::Resize { window, .. } => {
                 if let Some(state) = self.windows.window_mut(&window) {

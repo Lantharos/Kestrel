@@ -117,6 +117,7 @@ impl Native {
 
     fn dispatch_input(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
         match self.input.dispatch(events)? {
+            Some(_) if crate::confinement::kiosk() => {}
             Some(KeyAction::SwitchSession(target)) => self.session.borrow_mut().switch_to(target),
             Some(KeyAction::Terminate) => events.push(Event::Close),
             None => {}

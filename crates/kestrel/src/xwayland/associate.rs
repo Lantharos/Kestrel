@@ -53,7 +53,10 @@ impl State {
         window.pid = properties.pid;
         window.x11_dialog = properties.dialog;
         let class = properties.class.clone();
-        let (maximized, fullscreen) = (x11.wants_maximized, x11.wants_fullscreen);
+        let (maximized, fullscreen) = (
+            x11.wants_maximized,
+            x11.wants_fullscreen || (crate::confinement::kiosk() && !properties.dialog),
+        );
         self.set_role(&surface, Role::Toplevel);
         self.windows.stack.insert(0, window);
         self.describe_window(&surface, None, Some(class));

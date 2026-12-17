@@ -108,6 +108,12 @@ impl State {
         };
         let active = symbols.modifiers(self.seat.modifiers);
         let pressed = symbols.symbols(key, group);
+        if let Some(consume) = self.confined_key(active, pressed) {
+            if consume {
+                self.shortcuts.taken.push((key, None));
+            }
+            return consume;
+        }
         if self.windows.keyboard_grab.is_some() && !self.lock.locked {
             if self.key_grab(pressed[0], active) {
                 self.shortcuts.repeat.start(key, None, self.seat.repeat);
