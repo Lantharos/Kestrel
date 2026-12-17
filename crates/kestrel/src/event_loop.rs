@@ -11,8 +11,8 @@ use crate::gpu::is_device_lost;
 use crate::options::Options;
 use crate::poller::{
     ACCESS, BACKEND, DISPLAY, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS,
-    POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, WORKSPACES,
-    XWAYLAND,
+    POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS,
+    WORKSPACES, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::{Delivery, Injected};
@@ -86,6 +86,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         .poller
         .watch(state.activation.launches.fd(), LAUNCHES)?;
     state.poller.watch(state.pings.fd(), PINGS)?;
+    state.poller.watch(&state.visuals.socket, VISUALS)?;
     state.poller.watch(state.workspaces.fd(), WORKSPACES)?;
     state.xwayland = Xwayland::open(&state.poller);
     if matches!(backend, Backend::Native(_)) {
@@ -210,6 +211,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
                 PINGS => state.pings_due(),
+                VISUALS => state.update_visuals()?,
                 WORKSPACES => state.workspaces_timer(),
                 IBUS => state.input_sources.ibus_changed(),
                 ORIENTATION => state.orientation_sensed(),

@@ -35,12 +35,15 @@ pub(crate) struct Health {
 }
 
 impl Health {
-    pub(crate) fn serve() -> Result<Self, Error> {
+    pub(crate) fn serve(
+        strikes: crate::seat::Strikes,
+        peer: std::os::unix::net::UnixDatagram,
+    ) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
             oldest_dispatch_us: AtomicU64::new(NOT_WAITING),
             recovering: AtomicBool::new(false),
         });
-        service::start(shared.clone())?;
+        service::start(shared.clone(), strikes, peer)?;
         Ok(Self {
             shared,
             frame_started_us: now_us(),

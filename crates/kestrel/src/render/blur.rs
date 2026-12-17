@@ -110,6 +110,7 @@ impl Level {
 
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
+    pub(crate) filters: std::collections::HashMap<(usize, u32), Level>,
     pub(crate) backdrop: Option<Level>,
     pub(crate) frosted: Frosted,
 }
@@ -122,6 +123,7 @@ impl BlurImages {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             levels,
+            filters: Default::default(),
             backdrop: None,
             frosted: Frosted::default(),
         })
@@ -141,7 +143,12 @@ impl BlurImages {
     }
 
     pub(crate) fn destroy(mut self, gpu: &Gpu) {
-        for level in self.levels.iter().chain(&self.backdrop) {
+        for level in self
+            .levels
+            .iter()
+            .chain(&self.backdrop)
+            .chain(self.filters.values())
+        {
             level.destroy(gpu);
         }
         self.frosted.destroy(gpu);

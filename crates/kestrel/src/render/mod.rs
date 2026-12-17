@@ -1,6 +1,8 @@
 mod blur;
 mod draw;
+mod effects;
 mod frame;
+pub(crate) use effects::Effect;
 mod frosted;
 mod glass;
 mod lens;
@@ -57,6 +59,9 @@ pub(crate) struct Pass<'a> {
 }
 
 pub(crate) struct DrawItem {
+    pub(crate) effect: Option<Effect>,
+    pub(crate) window: Option<String>,
+    pub(crate) spin: [f32; 2],
     pub(crate) texture: TextureId,
     pub(crate) destination: Area,
     pub(crate) source: [f32; 4],
@@ -80,6 +85,9 @@ impl DrawItem {
         Self {
             texture,
             destination,
+            spin: pipeline::UPRIGHT,
+            effect: None,
+            window: None,
             source,
             opacity: 1.0,
             dim: 0.0,
@@ -91,7 +99,7 @@ impl DrawItem {
     }
 
     pub(crate) fn bounds(&self) -> Rect {
-        let content = self.destination.bounds();
+        let content = self.destination.rotated_bounds(self.spin);
         match &self.shadow {
             Some(shadow) => content.union(shadow.bounds()),
             None => content,
@@ -170,6 +178,7 @@ struct Drawn {
 pub(crate) struct Renderer {
     gpu: Gpu,
     pipelines: Pipelines,
+    effects: effects::Programs,
     pub(crate) textures: Textures,
     importable: Vec<ImportableModifier>,
     frames: Vec<Frame>,
@@ -199,6 +208,7 @@ impl Renderer {
         Ok(Self {
             importable: texture::importable_modifiers(&gpu),
             capture_modifiers: texture::capture_modifiers(&gpu),
+            effects: effects::Programs::new(gpu.device.clone(), pipelines.layout),
             gpu,
             pipelines,
             textures: Textures::default(),
@@ -247,6 +257,7 @@ impl Renderer {
         self.textures.collect(&self.gpu, completed);
         self.collect_readbacks(completed);
         let gpu = &self.gpu;
+        self.effects.collect(&self.gpu.device, completed);
         self.retired_levels.retain(|(serial, level)| {
             let done = *serial <= completed;
             if done {
@@ -500,6 +511,7 @@ impl Drop for Renderer {
             view.clear(&self.gpu, &mut self.retired);
         }
         self.textures.destroy(&self.gpu);
+        self.effects.destroy(&self.gpu.device);
         self.pipelines.destroy(&self.gpu);
         self.gpu.destroy();
     }

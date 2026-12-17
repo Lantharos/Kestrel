@@ -57,6 +57,7 @@ impl LensEntry {
 
 impl Renderer {
     pub(crate) fn stage_lenses(&mut self, items: &mut [DrawItem]) -> Result<(), Error> {
+        self.stage_effects(items)?;
         for glass in items.iter_mut().filter_map(|item| item.glass.as_mut()) {
             if glass.material == Material::Rina {
                 glass.staged = Some(self.stage(&glass.lenses)?);

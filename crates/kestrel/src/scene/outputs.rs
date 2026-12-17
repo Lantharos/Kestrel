@@ -109,6 +109,9 @@ impl State {
     }
 
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
+        if self.visual_frame_due(output) {
+            self.visuals.tick(time);
+        }
         let time = time.as_millis() as u32;
         let seen: Vec<ObjectId> = self
             .awaiting_frame(output)
@@ -128,7 +131,8 @@ impl State {
         if !self.display_power.on {
             return false;
         }
-        self.animating()
+        self.visual_frame_due(output)
+            || self.animating()
             || self.color.transitioning()
             || self
                 .cursor_surface_on(output)

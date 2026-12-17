@@ -24,6 +24,7 @@ mod state;
 mod surface;
 mod timer;
 mod trust;
+mod visuals;
 mod wayland;
 mod windows;
 mod workspaces;

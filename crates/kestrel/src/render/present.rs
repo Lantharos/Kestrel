@@ -1,3 +1,4 @@
+use ash::vk;
 use std::os::fd::OwnedFd;
 
 use wayland_server::protocol::wl_output::Transform;
@@ -29,7 +30,7 @@ impl Renderer {
         id: u32,
         view: &mut View,
         pass: &Pass,
-        readbacks: Vec<Target>,
+        mut readbacks: Vec<Target>,
     ) -> Result<bool, Error> {
         let Pass {
             items,
@@ -53,11 +54,55 @@ impl Renderer {
         if damage.is_empty() && !view.recolor {
             return Ok(false);
         }
+        let reach = items
+            .iter()
+            .filter_map(|i| i.effect.as_ref()?.backdrop)
+            .max()
+            .unwrap_or(0);
+        if reach > 0 {
+            for rect in &mut damage {
+                *rect = rect.grow(reach).intersect(full);
+            }
+        }
         glass::spread_damage(items, &mut damage, full);
         let changed = damage
             .iter()
             .fold(Rect::default(), |all, rect| all.union(*rect));
         let frame_number = view.history.record(changed);
+        if !readbacks.is_empty()
+            && items
+                .iter()
+                .any(|item| item.effect.as_ref().is_some_and(|effect| !effect.captured))
+        {
+            let fresh = view.capture.is_none();
+            if fresh {
+                view.capture = Some((
+                    Level::new(&self.gpu, logical, view.format.vk, CANVAS)?,
+                    frame_number,
+                ));
+            }
+            let (canvas, rendered) = view.capture.as_mut().expect("capture canvas");
+            let region = if fresh {
+                full
+            } else {
+                glass::spread_region(items, view.history.since(Some(*rendered), full), full)
+            };
+            let mut draw = Draw::new(self, logical, view.blur.as_mut());
+            draw.capturing = true;
+            if !region.is_empty() {
+                draw.record_canvas(items, canvas, fresh, region, clear);
+            }
+            draw.read_back(canvas.image, logical, &super::draw::SAMPLED, &readbacks);
+            *rendered = frame_number;
+            readbacks.clear();
+        } else if view
+            .capture
+            .as_ref()
+            .is_some_and(|(_, frame)| frame_number - frame > 8)
+            && let Some((canvas, _)) = view.capture.take()
+        {
+            self.retired_levels.push((self.serial, canvas));
+        }
         let index =
             view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
         let missed = if view.recolor {
@@ -183,7 +228,10 @@ impl Renderer {
             blur.frosted.stale = true;
         }
         let glass = || items.iter().filter_map(|item| item.glass.as_ref());
-        if glass().next().is_none() {
+        let filtered = items
+            .iter()
+            .any(|i| i.effect.as_ref().is_some_and(|e| e.backdrop.is_some()));
+        if !filtered && glass().next().is_none() {
             return Ok(());
         }
         let size = view.logical();
@@ -192,8 +240,23 @@ impl Renderer {
             Some(blur) => blur,
             None => view.blur.insert(BlurImages::new(&self.gpu, size, format)?),
         };
-        if glass().any(|glass| glass.material == Material::Rina && !glass.wallpaper) {
+        if filtered || glass().any(|glass| glass.material == Material::Rina && !glass.wallpaper) {
             blur.add_backdrop(&self.gpu, size, format)?;
+            for effect in items.iter().filter_map(|i| i.effect.as_ref()) {
+                for (index, (divisor, _)) in effect.passes.iter().enumerate() {
+                    if let std::collections::hash_map::Entry::Vacant(entry) =
+                        blur.filters.entry((index % 2, *divisor))
+                    {
+                        let extent = (size.0.div_ceil(*divisor), size.1.div_ceil(*divisor));
+                        entry.insert(Level::new(
+                            &self.gpu,
+                            extent,
+                            format,
+                            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+                        )?);
+                    }
+                }
+            }
         }
         let frosting = glass()
             .filter(|glass| glass.wallpaper)

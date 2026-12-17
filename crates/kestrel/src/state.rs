@@ -111,6 +111,7 @@ pub(crate) struct State {
     pub(crate) permitted: Permitted,
     pub(crate) security_contexts: SecurityContexts,
     pub(crate) recovery: Recovery,
+    pub(crate) visuals: crate::visuals::Visuals,
     pub(crate) health: Health,
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
@@ -133,7 +134,9 @@ impl State {
         recovery: Recovery,
     ) -> Result<Self, crate::Error> {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
-        let health = Health::serve()?;
+        let seat = Seat::default();
+        let (visuals, peer) = crate::visuals::Visuals::open()?;
+        let health = Health::serve(seat.strikes.clone(), peer)?;
         let desktop = settings.desktop();
         Ok(Self {
             toplevel_lists: Vec::new(),
@@ -162,7 +165,7 @@ impl State {
             alerts: Alerts::default(),
             screen_sharing: ScreenSharing::default(),
             lock: Lock::default(),
-            seat: Seat::default(),
+            seat,
             tablets: Tablets::new(settings.pen()),
             text: Text::default(),
             shortcuts: Shortcuts::new(&settings)?,
@@ -206,6 +209,7 @@ impl State {
             security_contexts: SecurityContexts::default(),
             recovery,
             health,
+            visuals,
             color: Color::default(),
             display_power: DisplayPower::default(),
             workspaces: Workspaces::new()?,

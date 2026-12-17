@@ -1,0 +1,287 @@
+mod layers;
+mod pointer;
+mod sheets;
+use crate::{
+    Error,
+    output::Output,
+    rect::{Area, Rect},
+    render::{DrawItem, TextureId},
+    state::State,
+};
+use futures_lite::StreamExt;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::os::unix::net::UnixDatagram;
+use std::time::Duration;
+use zbus::{Connection, proxy};
+
+#[proxy(
+    interface = "com.lantharos.Roof.Extensions",
+    default_service = "com.lantharos.Roof.Extensions",
+    default_path = "/com/lantharos/Roof/Extensions"
+)]
+trait Host {
+    fn connect_graphics(&self, socket: zbus::Fd<'_>) -> zbus::Result<()>;
+}
+
+pub(crate) async fn follow(connection: &Connection, peer: UnixDatagram) -> zbus::Result<()> {
+    let host = HostProxy::new(connection).await?;
+    let mut owners = host.inner().receive_owner_changed().await?;
+    loop {
+        let _ = peer.send(br#"{"reset":true}"#);
+        let _ = host.connect_graphics((&peer).into()).await;
+        if owners.next().await.is_none() {
+            return Ok(());
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Batch {
+    reset: bool,
+    compiled: bool,
+    program: Option<(u64, String)>,
+    layers: Vec<(u64, Vec<layers::Update>)>,
+    unload: Vec<u64>,
+    areas: Option<Vec<pointer::Region>>,
+    listen: Option<bool>,
+    frame: bool,
+    sheets: Vec<(u64, String)>,
+    ready: bool,
+    forget: Vec<u64>,
+    sprites: Vec<Sprite>,
+    remove: Vec<u64>,
+}
+#[derive(Deserialize)]
+struct Sprite {
+    id: u64,
+    sheet: u64,
+    display: u32,
+    rect: [f32; 4],
+    uv: [f32; 4],
+    opacity: f32,
+    lifted: bool,
+    pressable: bool,
+    spin: [f32; 2],
+}
+impl Sprite {
+    fn area(&self, output: &Output) -> Area {
+        let [x, y, width, height] = self.rect;
+        Area {
+            x: x + output.origin.0 as f32,
+            y: y + output.origin.1 as f32,
+            width,
+            height,
+        }
+    }
+}
+pub(crate) struct Visuals {
+    pub(crate) socket: UnixDatagram,
+    pending: bool,
+    peer: UnixDatagram,
+    layers: BTreeMap<u64, Vec<layers::Layer>>,
+    pointers: pointer::Pointers,
+    listening: bool,
+    previous: Vec<u8>,
+    sprites: BTreeMap<u64, Sprite>,
+    sheets: BTreeMap<u64, Option<TextureId>>,
+    loader: sheets::Loader,
+    buffer: Vec<u8>,
+}
+impl Visuals {
+    pub(crate) fn open() -> Result<(Self, UnixDatagram), Error> {
+        let (socket, peer) = UnixDatagram::pair()?;
+        socket.set_nonblocking(true)?;
+        peer.set_nonblocking(true)?;
+        let loader = sheets::Loader::new(peer.try_clone()?);
+        Ok((
+            Self {
+                socket,
+                pending: false,
+                peer: peer.try_clone()?,
+                layers: BTreeMap::new(),
+                pointers: Default::default(),
+                listening: false,
+                previous: Vec::new(),
+                sprites: BTreeMap::new(),
+                sheets: BTreeMap::new(),
+                loader,
+                buffer: vec![0; 196608],
+            },
+            peer,
+        ))
+    }
+    pub(crate) fn tick(&mut self, time: Duration) {
+        self.pending = self
+            .socket
+            .send(json!({"time":time.as_secs_f64()}).to_string().as_bytes())
+            .is_err();
+    }
+    pub(crate) fn above(&self, key: u32) -> bool {
+        self.layers
+            .values()
+            .flatten()
+            .any(|layer| layer.covers(key))
+            || self.sprites.values().any(|s| s.display == key && s.lifted)
+    }
+    pub(crate) fn draw(
+        &self,
+        output: &Output,
+        place: impl Fn(Area) -> Area,
+        items: &mut Vec<DrawItem>,
+        mut at: usize,
+    ) {
+        for sprite in self.sprites.values().filter(|s| s.display == output.key()) {
+            let Some(Some(texture)) = self.sheets.get(&sprite.sheet) else {
+                continue;
+            };
+            let mut item = DrawItem::plain(*texture, place(sprite.area(output)), sprite.uv);
+            item.opacity = sprite.opacity;
+            item.spin = sprite.spin;
+            if sprite.lifted {
+                items.push(item)
+            } else {
+                items.insert(at, item);
+                at += 1;
+            }
+        }
+    }
+}
+fn geometry(rect: Rect, output: &Output) -> serde_json::Value {
+    json!({"x":rect.x0-output.origin.0,"y":rect.y0-output.origin.1,"width":rect.width(),"height":rect.height()})
+}
+impl State {
+    pub(crate) fn visual_frame_due(&self, output: u32) -> bool {
+        self.visuals.pending
+            && !self.lock.locked
+            && self.main_output().is_some_and(|o| o.key() == output)
+    }
+    pub(crate) fn visual_layout(&mut self) {
+        if !self.visuals.listening || self.lock.locked {
+            return;
+        }
+        let primary = self.main_output().map(Output::key);
+        let screens: Vec<_> = self
+            .outputs
+            .iter()
+            .map(|output| self.visual_display(output, primary == Some(output.key())))
+            .collect();
+        let bytes = serde_json::to_vec(&json!({"screens":screens})).expect("screen geometry");
+        if bytes != self.visuals.previous && self.visuals.socket.send(&bytes).is_ok() {
+            self.visuals.previous = bytes
+        }
+    }
+
+    fn visual_display(&self, output: &Output, primary: bool) -> serde_json::Value {
+        let mut fullscreen = false;
+        let mut windows = Vec::new();
+        for window in self.windows.stack.iter().rev().filter(|w| w.visible()) {
+            let Some(rect) = self.window_frame(&window.surface) else {
+                continue;
+            };
+            if rect.intersect(output.rect()).is_empty() {
+                continue;
+            }
+            fullscreen |= window.fullscreen;
+            let dialog = window.parent.is_some() || window.x11_dialog;
+            let mut item = geometry(rect, output);
+            item["id"] = json!(window.listing.identifier);
+            item["info"] = json!({
+                "appId": window.listing.app_id,
+                "maximized": window.maximized,
+                "fullscreen": window.fullscreen,
+                "focused": window.activated,
+                "kind": if dialog { "dialog" } else { "normal" }
+            });
+            item["radii"] = json!([0, 0, 0, 0]);
+            windows.push(item);
+        }
+        json!({
+            "index": output.key(), "id": output.info.name, "primary": primary,
+            "x": output.origin.0, "y": output.origin.1,
+            "width": output.rect().width(), "height": output.rect().height(),
+            "workArea": geometry(output.usable, output), "scale": output.scale,
+            "fullscreen": fullscreen, "windows": windows, "taskbar": []
+        })
+    }
+
+    fn damage_sprite(&mut self, s: &Sprite) {
+        let zoom = self.zoom();
+        if let Some(o) = self.output_mut(s.display) {
+            let r = s.area(o).rotated_bounds(s.spin);
+            let r = zoom.map_or(r, |v| v.on_screen(r)).intersect(o.rect());
+            if !r.is_empty() {
+                o.damage.push(r);
+            }
+        }
+    }
+    pub(crate) fn update_visuals(&mut self) -> Result<(), Error> {
+        while let Ok(n) = self.visuals.socket.recv(&mut self.visuals.buffer) {
+            let Ok(mut batch) = serde_json::from_slice::<Batch>(&self.visuals.buffer[..n]) else {
+                continue;
+            };
+            if batch.reset {
+                batch.unload.extend(self.visuals.layers.keys());
+                batch.remove.extend(self.visuals.sprites.keys());
+                batch.forget.extend(self.visuals.sheets.keys());
+                self.visuals.pending = false;
+                self.visuals.pointers = Default::default();
+                self.visuals.listening = false;
+                self.visuals.previous.clear();
+            }
+            if batch.compiled {
+                self.program_results();
+            }
+            for id in batch.unload {
+                self.update_layers(id, Vec::new());
+                self.visuals.layers.remove(&id);
+                self.renderer.remove_effect(id);
+            }
+            if let Some((id, source)) = batch.program {
+                self.visuals.layers.insert(id, Vec::new());
+                self.renderer
+                    .compile_effect(id, source, self.visuals.peer.try_clone()?);
+            }
+            for (id, updates) in batch.layers {
+                self.update_layers(id, updates);
+            }
+            if let Some(areas) = batch.areas {
+                self.visuals.pointers.areas = areas;
+            }
+            if let Some(listen) = batch.listen {
+                self.visuals.listening = listen;
+                self.visuals.previous.clear();
+                if listen {
+                    self.visual_layout();
+                }
+            }
+            self.visuals.pending |= batch.frame;
+            for id in batch.remove {
+                if let Some(old) = self.visuals.sprites.remove(&id) {
+                    self.damage_sprite(&old);
+                }
+            }
+            for id in batch.forget {
+                if let Some(Some(old)) = self.visuals.sheets.remove(&id) {
+                    self.renderer.textures.remove(old);
+                }
+            }
+            for (id, path) in batch.sheets {
+                self.visuals.sheets.insert(id, None);
+                self.visuals.loader.load(id, path);
+            }
+            if batch.ready {
+                self.upload_sheets()?;
+            }
+            for sprite in batch.sprites {
+                self.damage_sprite(&sprite);
+                if let Some(old) = self.visuals.sprites.insert(sprite.id, sprite) {
+                    self.damage_sprite(&old);
+                }
+            }
+        }
+        Ok(())
+    }
+}

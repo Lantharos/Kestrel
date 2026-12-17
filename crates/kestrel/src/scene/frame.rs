@@ -27,6 +27,7 @@ impl State {
             self.update_remote_devices();
             self.update_overlaps();
             self.update_window_outputs();
+            self.visual_layout();
         }
         self.forget_scanouts(backend);
         if !self.display_power.on {
@@ -209,10 +210,14 @@ impl State {
         };
         let main = self.main_output().map(Output::key);
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
-        self.scene
+        let target_windows = self.visuals.has_targets();
+        let mut below = 0;
+        let mut items: Vec<_> = self
+            .scene
             .elements
             .iter()
-            .filter(|element| {
+            .enumerate()
+            .filter(|(_, element)| {
                 element.motion.opacity > 0.0
                     && !element.bounds().intersect(bounds).is_empty()
                     && (element.lane.is_none() || main == Some(output.key()))
@@ -220,7 +225,10 @@ impl State {
                         || element.copy.is_some()
                         || !self.lifted_on(output, &element.surface))
             })
-            .map(|element| {
+            .map(|(index, element)| {
+                if index < self.scene.wallpaper {
+                    below += 1;
+                }
                 let shape = element
                     .look
                     .zip(element.outline())
@@ -233,6 +241,17 @@ impl State {
                     });
                 DrawItem {
                     texture: element.texture,
+                    spin: [1., 0.],
+                    effect: None,
+                    window: if target_windows {
+                        element
+                            .window
+                            .as_ref()
+                            .and_then(|id| self.windows.window(id))
+                            .map(|w| w.listing.identifier.clone())
+                    } else {
+                        None
+                    },
                     destination: place(element.shown()),
                     source: element.source,
                     opacity: element.motion.opacity,
@@ -283,7 +302,12 @@ impl State {
                     see_through: element.look.and_then(|look| look.see_through_draw(element)),
                 }
             })
-            .collect()
+            .collect();
+        if !self.lock.locked {
+            self.visuals.draw(output, place, &mut items, below);
+            self.draw_layers(output, place, &mut items, below);
+        }
+        items
     }
 
     pub(crate) fn wallpaper_for(&self, output: &Output) -> Vec<DrawItem> {

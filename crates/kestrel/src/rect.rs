@@ -147,6 +147,20 @@ pub(crate) struct Area {
 }
 
 impl Area {
+    pub(crate) fn rotated_bounds(self, [c, s]: [f32; 2]) -> Rect {
+        if s == 0. {
+            return self.bounds();
+        }
+        let width = self.width * c.abs() + self.height * s.abs();
+        let height = self.height * c.abs() + self.width * s.abs();
+        Self {
+            x: self.x + (self.width - width) * 0.5,
+            y: self.y + (self.height - height) * 0.5,
+            width,
+            height,
+        }
+        .bounds()
+    }
     pub(crate) fn of(rect: Rect) -> Self {
         Self {
             x: rect.x0 as f32,

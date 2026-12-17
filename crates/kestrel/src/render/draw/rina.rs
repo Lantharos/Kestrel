@@ -163,6 +163,28 @@ impl Draw<'_> {
         }
     }
 
+    pub(super) fn filter_source(
+        &mut self,
+        image: vk::Image,
+        view: vk::ImageView,
+        region: Rect,
+    ) -> vk::ImageView {
+        unsafe {
+            self.renderer.gpu.device.cmd_end_rendering(self.cmd);
+        }
+        self.barrier(image, &ATTACHMENT, &COPY_SOURCE);
+        let backdrop = self
+            .blur
+            .as_ref()
+            .and_then(|blur| blur.backdrop.as_ref())
+            .expect("screen filter backdrop");
+        let (source, texture) = (backdrop.image, backdrop.view);
+        self.copy_backdrop(image, source, region);
+        self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
+        self.begin(view, self.size, region, None);
+        texture
+    }
+
     fn copy_backdrop(&mut self, image: vk::Image, backdrop: vk::Image, area: Rect) {
         self.barrier(backdrop, &RELEASED, &COPY_DESTINATION);
         let layers = vk::ImageSubresourceLayers {

@@ -138,7 +138,11 @@ impl State {
     pub(super) fn lift(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
         let output = &self.outputs[index];
         let key = output.key();
-        let candidates = self.candidates(output);
+        let candidates = if self.visuals.above(key) {
+            vec![]
+        } else {
+            self.candidates(output)
+        };
         let placements: Vec<Placement> = candidates
             .iter()
             .map(|candidate| Placement {

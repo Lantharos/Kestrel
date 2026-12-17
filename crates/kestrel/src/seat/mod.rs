@@ -5,6 +5,8 @@ mod idle;
 mod keyboard;
 mod pointer;
 mod sources;
+mod strikes;
+pub(crate) use strikes::Strikes;
 mod swipe;
 mod tablet;
 mod touch;
@@ -116,6 +118,7 @@ pub(crate) struct Keymap {
 }
 
 pub(crate) struct Seat {
+    pub(crate) strikes: strikes::Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
     pub(crate) touch: Touch,
@@ -163,6 +166,7 @@ impl Default for Seat {
             keymap: None,
             modifiers: [0; 4],
             pressed: Vec::new(),
+            strikes: strikes::Strikes::default(),
             swallowed: Vec::new(),
             edge: None,
             repeat: (25, 600),

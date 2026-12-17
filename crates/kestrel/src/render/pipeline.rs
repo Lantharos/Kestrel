@@ -210,10 +210,58 @@ fn pipeline(
         gpu.device
             .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?
     };
+    let result = stages(&gpu.device, layout, format, module, module, fragment, blend);
+    unsafe {
+        gpu.device.destroy_shader_module(module, None);
+    }
+    result
+}
+
+pub(super) fn effect(
+    device: &ash::Device,
+    layout: vk::PipelineLayout,
+    code: &[u32],
+) -> Result<vk::Pipeline, Error> {
+    let vert = ash::util::read_spv(&mut Cursor::new(SURFACE_SPIRV))?;
+    unsafe {
+        let vertex = device
+            .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&vert), None)?;
+        let result = match device
+            .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(code), None)
+        {
+            Ok(module) => {
+                let result = stages(
+                    device,
+                    layout,
+                    super::OUTPUT_FORMAT,
+                    vertex,
+                    module,
+                    c"main",
+                    true,
+                );
+                device.destroy_shader_module(module, None);
+                result
+            }
+            Err(e) => Err(e.into()),
+        };
+        device.destroy_shader_module(vertex, None);
+        result
+    }
+}
+
+fn stages(
+    device: &ash::Device,
+    layout: vk::PipelineLayout,
+    format: vk::Format,
+    vertex: vk::ShaderModule,
+    module: vk::ShaderModule,
+    fragment: &std::ffi::CStr,
+    blend: bool,
+) -> Result<vk::Pipeline, Error> {
     let stages = [
         vk::PipelineShaderStageCreateInfo::default()
             .stage(vk::ShaderStageFlags::VERTEX)
-            .module(module)
+            .module(vertex)
             .name(c"vs_main"),
         vk::PipelineShaderStageCreateInfo::default()
             .stage(vk::ShaderStageFlags::FRAGMENT)
@@ -259,10 +307,10 @@ fn pipeline(
         .layout(layout)
         .push(&mut rendering);
     let pipelines = unsafe {
-        gpu.device
+        device
             .create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
             .map_err(|(_, error)| error)?
     };
-    unsafe { gpu.device.destroy_shader_module(module, None) };
+
     Ok(pipelines[0])
 }

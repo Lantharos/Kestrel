@@ -75,6 +75,9 @@ impl State {
     }
 
     pub(crate) fn touch_at(&mut self, event: TouchEvent) {
+        if self.visual_touch(&event) {
+            return;
+        }
         match event {
             TouchEvent::Down { time, slot, x, y } => self.touch_down(time, slot, (x, y)),
             TouchEvent::Motion { time, slot, x, y } => {

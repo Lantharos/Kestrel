@@ -111,6 +111,9 @@ impl State {
         if self.update_grab() {
             return;
         }
+        if self.visual_pointer(0, time, position, "move") {
+            return;
+        }
         self.send_pointer_position();
         if let Some(focus) = self.seat.pointer_focus.clone() {
             let window = self.windows.root_of(&self.root_surface(&focus));
@@ -231,6 +234,9 @@ impl State {
         if pressed {
             self.activation.pressed();
             self.access_button();
+            if !self.lock.locked {
+                self.seat.strikes.click();
+            }
         }
         if self.dragging() {
             if pressed {
@@ -241,6 +247,16 @@ impl State {
                     self.drop_drag();
                 }
             }
+            return;
+        }
+        if button == 272
+            && self.visual_pointer(
+                0,
+                time,
+                self.seat.position,
+                if pressed { "down" } else { "up" },
+            )
+        {
             return;
         }
         if pressed {
