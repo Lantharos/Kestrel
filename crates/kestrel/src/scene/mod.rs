@@ -329,7 +329,9 @@ impl State {
     ) {
         let mut look = Look::window(
             frame,
-            window.fullscreen || window.maximized,
+            window.fullscreen
+                || window.maximized
+                || (self.gapless_tiles && window.tile_output.is_some()),
             window.activated,
         );
         let see_through = self.see_through.chosen(&window.listing.app_id);

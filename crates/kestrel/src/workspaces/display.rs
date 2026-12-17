@@ -43,6 +43,7 @@ impl State {
         self.fit_windows();
         self.configure_window(id);
         self.workspaces.dirty = true;
+        self.recovery.windows_changed();
         self.damaged = true;
     }
 }

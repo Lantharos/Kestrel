@@ -118,7 +118,9 @@ impl State {
     pub(super) fn window_flash(&self, window: &Window, frame: Rect) -> Option<Element> {
         let shown = self.flash.shown.as_ref()?;
         (shown.window.as_ref() == Some(&window.surface)).then_some(())?;
-        let plain = window.fullscreen || window.maximized;
+        let plain = window.fullscreen
+            || window.maximized
+            || (self.gapless_tiles && window.tile_output.is_some());
         self.flash_element(frame, Look::window(frame, plain, false).radius)
     }
 

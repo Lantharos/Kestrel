@@ -191,6 +191,10 @@ impl Settings {
             .is_some_and(|choice| choice == "fullscreen")
     }
 
+    pub(crate) fn gapless_tiles(&self) -> bool {
+        self.choice("/com/lantharos/kestrel/tiling-gaps").as_deref() == Some("none")
+    }
+
     pub(crate) fn edge_tiling(&self) -> bool {
         self.flag(EDGE_TILING, true)
             && self

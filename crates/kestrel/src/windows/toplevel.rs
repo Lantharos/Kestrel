@@ -213,10 +213,13 @@ impl State {
             return;
         };
         let mut states = Vec::new();
-        let tiled = window
-            .snapped
-            .filter(|_| !window.maximized && !window.fullscreen)
-            .map_or(0, |snapped| snapped.edges);
+        let tiled = if window.maximized || window.fullscreen {
+            0
+        } else if self.gapless_tiles && window.tile_output.is_some() {
+            EDGE_TOP | EDGE_LEFT | EDGE_BOTTOM | EDGE_RIGHT
+        } else {
+            window.snapped.map_or(0, |snapped| snapped.edges)
+        };
         let tiled_states =
             matches!(&window.shell, Shell::Xdg { toplevel, .. } if toplevel.version() >= 2);
         for (enabled, state) in [

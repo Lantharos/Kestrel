@@ -100,6 +100,7 @@ pub(crate) struct State {
     pub(crate) refresh_follows_fullscreen: bool,
     pub(crate) input_sources: InputSources,
     pub(crate) edge_tiling: bool,
+    pub(crate) gapless_tiles: bool,
     pub(crate) attach_modal_dialogs: bool,
     pub(crate) center_new_windows: bool,
     pub(crate) auto_maximize: bool,
@@ -193,6 +194,7 @@ impl State {
             refresh_follows_fullscreen: settings.refresh_follows_fullscreen(),
             input_sources,
             edge_tiling: settings.edge_tiling(),
+            gapless_tiles: settings.gapless_tiles(),
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
@@ -223,6 +225,21 @@ impl State {
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         self.edge_tiling = self.settings.edge_tiling();
+        let gapless_tiles = self.settings.gapless_tiles();
+        if self.gapless_tiles != gapless_tiles {
+            self.gapless_tiles = gapless_tiles;
+            let tiled: Vec<_> = self
+                .windows
+                .stack
+                .iter()
+                .filter(|window| window.tile_output.is_some())
+                .map(|window| window.surface.clone())
+                .collect();
+            for id in tiled {
+                self.configure_window(&id);
+                self.damaged = true;
+            }
+        }
         self.set_animations(self.settings.animations());
         self.attach_modal_dialogs = self.settings.attach_modal_dialogs();
         self.center_new_windows = self.settings.center_new_windows();
