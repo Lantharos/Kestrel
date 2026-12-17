@@ -58,7 +58,9 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
     let share = if shared {
         let sharing: KestrelScreenSharingV1 =
             capture.globals.bind(&capture.queue.handle(), 1..=1, ())?;
-        Some(sharing.share(&capture.queue.handle(), ()))
+        let share = sharing.share(&capture.queue.handle(), ());
+        capture.queue.flush()?;
+        Some(share)
     } else {
         None
     };
