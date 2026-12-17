@@ -1,7 +1,7 @@
 use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
-use super::{ATTACHMENT, Draw, SAMPLED, SHARED, TargetDraw, access, attachment};
+use super::{ATTACHMENT, Draw, SAMPLED, TargetDraw, access};
 use crate::rect::Rect;
 use crate::render::DrawItem;
 use crate::render::blur::Level;
@@ -65,7 +65,7 @@ impl Draw<'_> {
             padding: 0.0,
         }));
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
-        self.barrier(target.image, &attachment(family), &SHARED);
+        self.finish_target(target, turn.region);
     }
 }
 

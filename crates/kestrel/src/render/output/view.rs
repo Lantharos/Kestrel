@@ -18,6 +18,7 @@ pub(crate) struct View {
     pub(crate) blur: Option<BlurImages>,
     pub(crate) transform: Transform,
     pub(crate) capture: Option<(Level, u64)>,
+    pub(crate) composition: Option<Level>,
     pub(crate) canvas: Option<Level>,
     pub(crate) canvas_stale: bool,
     pub(crate) tone: Option<TextureId>,
@@ -35,6 +36,7 @@ impl View {
             blur: None,
             transform: Transform::Normal,
             capture: None,
+            composition: None,
             canvas: None,
             canvas_stale: false,
             tone: None,
@@ -89,6 +91,9 @@ impl View {
         }
         if let Some((canvas, _)) = self.capture.take() {
             canvas.destroy(gpu);
+        }
+        if let Some(composition) = self.composition.take() {
+            composition.destroy(gpu);
         }
         if let Some(canvas) = self.canvas.take() {
             canvas.destroy(gpu);

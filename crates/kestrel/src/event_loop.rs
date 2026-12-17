@@ -111,6 +111,11 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             .env("XCURSOR_THEME", desktop.cursor_theme)
             .env("XCURSOR_SIZE", desktop.cursor_size.to_string())
             .env_remove("WAYLAND_SOCKET");
+        if state.renderer.hardware_venus() {
+            child.env("KESTREL_VENUS", "1");
+        } else {
+            child.env_remove("KESTREL_VENUS");
+        }
         match state.xwayland.display() {
             Some(display) => child.env("DISPLAY", display),
             None => child.env_remove("DISPLAY"),

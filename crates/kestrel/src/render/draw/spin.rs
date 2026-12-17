@@ -1,4 +1,4 @@
-use super::{Draw, SAMPLED, SHARED, TargetDraw, attachment};
+use super::{Draw, SAMPLED, TargetDraw};
 use crate::rect::Rect;
 use crate::render::blur::Level;
 use crate::render::draw::Turn;
@@ -71,6 +71,6 @@ impl Draw<'_> {
             self.renderer.textures.get_mut(picture.texture).last_used = self.renderer.serial;
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
-        self.barrier(target.image, &attachment(family), &SHARED);
+        self.finish_target(target, full);
     }
 }

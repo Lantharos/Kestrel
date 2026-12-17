@@ -18,13 +18,12 @@ pub(crate) use timeline::Timeline;
 
 use crate::Error;
 
-const DEVICE_EXTENSIONS: [&CStr; 6] = [
+const DEVICE_EXTENSIONS: [&CStr; 5] = [
     ash::khr::external_memory_fd::NAME,
     ash::ext::external_memory_dma_buf::NAME,
     ash::ext::image_drm_format_modifier::NAME,
     ash::khr::external_semaphore_fd::NAME,
     ash::ext::queue_family_foreign::NAME,
-    ash::ext::physical_device_drm::NAME,
 ];
 
 pub(crate) struct Gpu {
@@ -147,29 +146,33 @@ fn pick_device(
     instance: &ash::Instance,
     main_device: u64,
 ) -> Result<(vk::PhysicalDevice, u32, i64), Error> {
-    let wanted = (
-        i64::from(rustix::fs::major(main_device)),
-        i64::from(rustix::fs::minor(main_device)),
-    );
-    for physical in unsafe { instance.enumerate_physical_devices()? } {
+    let mut devices = unsafe { instance.enumerate_physical_devices()? };
+    devices.sort_by_key(|&physical| {
         let properties = unsafe { instance.get_physical_device_properties(physical) };
-        if properties.api_version < vk::API_VERSION_1_4 || !supports_extensions(instance, physical)?
-        {
+        properties.device_type == vk::PhysicalDeviceType::CPU
+    });
+    for physical in devices {
+        let properties = unsafe { instance.get_physical_device_properties(physical) };
+        if properties.api_version < vk::API_VERSION_1_4 {
             continue;
         }
-        let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
-        unsafe {
-            instance.get_physical_device_properties2(
-                physical,
-                &mut vk::PhysicalDeviceProperties2::default().push(&mut drm),
-            )
+        let extensions = unsafe { instance.enumerate_device_extension_properties(physical)? };
+        let supports = |name: &CStr| {
+            extensions
+                .iter()
+                .any(|ext| ext.extension_name_as_c_str() == Ok(name))
         };
-        let primary =
-            drm.has_primary == vk::TRUE && (drm.primary_major, drm.primary_minor) == wanted;
-        let render = drm.has_render == vk::TRUE && (drm.render_major, drm.render_minor) == wanted;
-        if drm.has_render != vk::TRUE || (!primary && !render) {
+        if !DEVICE_EXTENSIONS.into_iter().all(supports) {
             continue;
         }
+        let node = if supports(ash::ext::physical_device_drm::NAME) {
+            drm_render_minor(instance, physical, main_device)
+        } else {
+            venus_render_minor(instance, physical, main_device)
+        };
+        let Some(render_minor) = node else {
+            continue;
+        };
         let families = unsafe { instance.get_physical_device_queue_family_properties(physical) };
         if let Some(family) = families
             .iter()
@@ -177,22 +180,80 @@ fn pick_device(
         {
             let name = unsafe { CStr::from_ptr(properties.device_name.as_ptr()) };
             eprintln!("kestrel: rendering on {}", name.to_string_lossy());
-            return Ok((physical, family as u32, drm.render_minor));
+            return Ok((physical, family as u32, render_minor));
         }
     }
     Err("no Vulkan 1.4 device matches the display's GPU".into())
 }
 
-fn supports_extensions(
+fn drm_render_minor(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
-) -> Result<bool, Error> {
-    let available = unsafe { instance.enumerate_device_extension_properties(physical)? };
-    Ok(DEVICE_EXTENSIONS.iter().all(|wanted| {
-        available
-            .iter()
-            .any(|extension| extension.extension_name_as_c_str() == Ok(*wanted))
-    }))
+    main_device: u64,
+) -> Option<i64> {
+    let wanted = (
+        i64::from(rustix::fs::major(main_device)),
+        i64::from(rustix::fs::minor(main_device)),
+    );
+    let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
+    unsafe {
+        instance.get_physical_device_properties2(
+            physical,
+            &mut vk::PhysicalDeviceProperties2::default().push(&mut drm),
+        )
+    };
+    let primary = drm.has_primary == vk::TRUE && (drm.primary_major, drm.primary_minor) == wanted;
+    let render = (drm.render_major, drm.render_minor) == wanted;
+    (drm.has_render == vk::TRUE && (primary || render)).then_some(drm.render_minor)
+}
+
+fn venus_render_minor(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    main_device: u64,
+) -> Option<i64> {
+    if driver_id(instance, physical) != vk::DriverId::MESA_VENUS {
+        return None;
+    }
+    virtio_render_minor(main_device)
+}
+
+pub(crate) fn driver_id(instance: &ash::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    unsafe {
+        instance.get_physical_device_properties2(
+            physical,
+            &mut vk::PhysicalDeviceProperties2::default().push(&mut driver),
+        )
+    };
+    driver.driver_id
+}
+
+fn virtio_render_minor(main_device: u64) -> Option<i64> {
+    let major = rustix::fs::major(main_device);
+    let minor = rustix::fs::minor(main_device);
+    let device = std::fs::canonicalize(format!("/sys/dev/char/{major}:{minor}/device")).ok()?;
+    let mut gpus = std::fs::read_dir("/sys/bus/virtio/drivers/virtio_gpu")
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b"virtio"));
+    let gpu = gpus.next()?.path().canonicalize().ok()?;
+    if gpus.next().is_some() || (gpu != device && gpu.parent() != Some(device.as_path())) {
+        return None;
+    }
+    let mut nodes = std::fs::read_dir(device.join("drm"))
+        .ok()?
+        .filter_map(|entry| {
+            entry
+                .ok()?
+                .file_name()
+                .to_str()?
+                .strip_prefix("renderD")?
+                .parse()
+                .ok()
+        });
+    let render = nodes.next()?;
+    nodes.next().is_none().then_some(render)
 }
 
 pub(crate) fn is_device_lost(error: &Error) -> bool {

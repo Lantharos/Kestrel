@@ -5,9 +5,11 @@ mod rina;
 mod shadow;
 mod snapshot;
 mod spin;
+mod target;
 mod turn;
 
 pub(crate) use spin::{Picture, Spin};
+pub(crate) use target::TargetDraw;
 pub(crate) use turn::Turn;
 
 use ash::vk;
@@ -16,7 +18,6 @@ use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
 use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
-use crate::render::readback::Target;
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
 use glass::GlassCut;
@@ -49,29 +50,6 @@ pub(crate) struct Draw<'a> {
     output: (u32, u32),
     size: (u32, u32),
     blur: Option<&'a mut BlurImages>,
-}
-
-pub(crate) struct TargetDraw {
-    pub(crate) image: vk::Image,
-    pub(crate) view: vk::ImageView,
-    pub(crate) fresh: bool,
-    pub(crate) readbacks: Vec<Target>,
-}
-
-impl TargetDraw {
-    fn acquire(&self, family: u32) -> (Access, Access) {
-        if self.fresh {
-            let fresh = access(
-                vk::ImageLayout::UNDEFINED,
-                SHARED.stage,
-                SHARED.access,
-                vk::QUEUE_FAMILY_IGNORED,
-            );
-            (fresh, attachment(vk::QUEUE_FAMILY_IGNORED))
-        } else {
-            (SHARED, attachment(family))
-        }
-    }
 }
 
 pub(super) const SHARED: Access = access(
@@ -182,7 +160,7 @@ impl<'a> Draw<'a> {
         self.paint(items, target.image, target.view, region, clear);
         let size = self.size;
         self.read_back(target.image, size, &attachment(family), &target.readbacks);
-        self.barrier(target.image, &attachment(family), &SHARED);
+        self.finish_target(target, region);
     }
 
     pub(super) fn paint(

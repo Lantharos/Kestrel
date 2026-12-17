@@ -35,7 +35,7 @@ pub(crate) struct NewTarget {
 pub(crate) struct Target {
     pub(crate) id: u32,
     pub(crate) image: vk::Image,
-    pub(crate) view: vk::ImageView,
+    pub(crate) view: Option<vk::ImageView>,
     memory: vk::DeviceMemory,
     pub(crate) timeline: syncobj::Handle,
     pub(crate) point: u64,
@@ -74,11 +74,7 @@ impl Target {
                     .array_layers(1)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-                    .usage(
-                        vk::ImageUsageFlags::COLOR_ATTACHMENT
-                            | vk::ImageUsageFlags::SAMPLED
-                            | vk::ImageUsageFlags::TRANSFER_SRC,
-                    )
+                    .usage(format.usage)
                     .sharing_mode(vk::SharingMode::EXCLUSIVE)
                     .initial_layout(vk::ImageLayout::UNDEFINED)
                     .push(&mut external)
@@ -138,15 +134,20 @@ impl Target {
             )?
         };
 
-        let view = unsafe {
-            device.create_image_view(
-                &vk::ImageViewCreateInfo::default()
-                    .image(image)
-                    .view_type(vk::ImageViewType::TYPE_2D)
-                    .format(format.vk)
-                    .subresource_range(color_range()),
-                None,
-            )?
+        let memory_fd = unsafe { OwnedFd::from_raw_fd(memory_fd) };
+        let view = if format.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+            Some(unsafe {
+                device.create_image_view(
+                    &vk::ImageViewCreateInfo::default()
+                        .image(image)
+                        .view_type(vk::ImageViewType::TYPE_2D)
+                        .format(format.vk)
+                        .subresource_range(color_range()),
+                    None,
+                )?
+            })
+        } else {
+            None
         };
 
         let (timeline, timeline_fd) = gpu.render_node.create_timeline()?;
@@ -167,7 +168,7 @@ impl Target {
             fourcc: format.fourcc,
             modifier,
             planes,
-            memory: unsafe { OwnedFd::from_raw_fd(memory_fd) },
+            memory: memory_fd,
             timeline: timeline_fd,
         };
         Ok((target, shared))
@@ -188,7 +189,9 @@ impl Target {
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {
         gpu.render_node.destroy_timeline(self.timeline);
         unsafe {
-            gpu.device.destroy_image_view(self.view, None);
+            if let Some(view) = self.view {
+                gpu.device.destroy_image_view(view, None);
+            }
             gpu.device.destroy_image(self.image, None);
             gpu.device.free_memory(self.memory, None);
         }

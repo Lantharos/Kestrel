@@ -210,6 +210,13 @@ pub(crate) struct Renderer {
 }
 
 impl Renderer {
+    pub(crate) fn hardware_venus(&self) -> bool {
+        let gpu = &self.gpu;
+        crate::gpu::driver_id(&gpu.instance, gpu.physical) == vk::DriverId::MESA_VENUS
+            && unsafe { gpu.instance.get_physical_device_properties(gpu.physical) }.device_type
+                != vk::PhysicalDeviceType::CPU
+    }
+
     pub(crate) fn new(main_device: u64) -> Result<Self, Error> {
         let gpu = Gpu::new(main_device)?;
         let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;

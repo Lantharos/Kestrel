@@ -114,13 +114,7 @@ impl Renderer {
                 full,
             )
         };
-        let target = &view.targets[index];
-        let output = TargetDraw {
-            image: target.image,
-            view: target.view,
-            fresh: target.rendered.is_none(),
-            readbacks,
-        };
+        let output = TargetDraw::new(&self.gpu, view, index, readbacks)?;
         let tone = view.tone.map(|tone| {
             let texture = self.textures.get_mut(tone);
             texture.last_used = self.serial;
