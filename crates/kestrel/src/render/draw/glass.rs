@@ -1,13 +1,14 @@
 use std::ops::Range;
 
 use ash::vk;
+use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
 use crate::render::backdrop::Backdrop;
 use crate::render::blur::{Level, MAX_LEVELS};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
-use crate::render::{GlassDraw, Material, Shape};
+use crate::render::{GlassDraw, GlassDrop, Material, Shape};
 
 pub(super) const RELEASED: super::Access = access(
     vk::ImageLayout::UNDEFINED,
@@ -18,6 +19,25 @@ pub(super) const RELEASED: super::Access = access(
 
 pub(super) fn texel(size: (u32, u32), scale: f32) -> [f32; 2] {
     [scale / size.0 as f32, scale / size.1 as f32]
+}
+
+impl GlassDrop {
+    pub(super) fn geometry(self) -> ([f32; 4], [f32; 2]) {
+        let axis = match self.side {
+            DropSide::Top => [0.0, -1.0],
+            DropSide::Right => [1.0, 0.0],
+            DropSide::Bottom => [0.0, 1.0],
+            _ => [-1.0, 0.0],
+        };
+        let area = Area::of(self.rect);
+        let (origin, width, depth) = if axis[0] == 0.0 {
+            (area.x, area.width, area.height)
+        } else {
+            (area.y, area.height, area.width)
+        };
+        let half = width * 0.5;
+        ([origin + half, half, depth, self.progress], axis)
+    }
 }
 
 pub(super) struct GlassCut {
@@ -210,12 +230,30 @@ impl Draw<'_> {
             self.renderer.textures.get(grain).view,
             false,
         );
+        let fluid = glass.drop.map(|drop| {
+            let (bridge, axis) = drop.geometry();
+            let pane = glass.pieces[0];
+            BlurPass {
+                bridge,
+                axis,
+                scale: glass.scale,
+                shape: Area::of(glass.slab()).array(),
+                radius: pane.radius,
+                round: pane.round.into(),
+                ..pass(size, texel, Rect::default(), color, None)
+            }
+        });
         for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
             self.scissor(piece.rect);
-            self.push(bytemuck::bytes_of(&BlurPass {
-                blend,
-                ..pass(size, texel, piece.rect, color, piece.shape)
-            }));
+            let mut params = match fluid {
+                Some(params) => BlurPass {
+                    destination: Area::of(piece.rect).array(),
+                    ..params
+                },
+                None => pass(size, texel, piece.rect, color, piece.shape),
+            };
+            params.blend = blend;
+            self.push(bytemuck::bytes_of(&params));
         }
         if glass.material == Material::Luca {
             self.outlines(level, texel, color, pieces);
@@ -267,6 +305,8 @@ pub(super) fn pass(
         round: shape.map_or(0., |shape| shape.profile),
         blend: [0.0; 2],
         shade: 0.0,
-        padding: [0.0; 3],
+        scale: 0.0,
+        axis: [0.0; 2],
+        bridge: [0.0; 4],
     }
 }

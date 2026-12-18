@@ -5,7 +5,11 @@ use naga::back::spv;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 const SHADERS: [&str; 4] = ["surface", "blur", "rina", "shadow"];
-const SHARED: [&str; 2] = ["src/shaders/shape.wgsl", "src/shaders/glass.wgsl"];
+const SHARED: [&str; 3] = [
+    "src/shaders/shape.wgsl",
+    "src/shaders/glass.wgsl",
+    "src/shaders/drop.wgsl",
+];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));

@@ -12,39 +12,27 @@ use crate::settings::{GlassChoice, Scheme};
 use crate::state::State;
 use crate::surface::{Corner, DropSpec, Lens, Outline};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GlassRole {
-    Window,
-    Transient,
-    Taskbar,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Preference {
-    User,
-    Fixed(Material),
-}
-
 pub(crate) struct Glass {
     resource: KestrelGlassV1,
-    role: GlassRole,
-    preference: Preference,
+    preference: Option<Material>,
     pub(crate) scheme: Option<Scheme>,
+}
+
+impl Glass {
+    fn announce(&self, material: Material) {
+        self.resource.material(match material {
+            Material::Luca => kestrel_glass_v1::Material::Luca,
+            Material::Maris => kestrel_glass_v1::Material::Maris,
+            Material::Rina => kestrel_glass_v1::Material::Rina,
+        });
+    }
 }
 
 impl State {
     pub(crate) fn glass_material(&self, glass: Option<&Glass>) -> Material {
-        let (role, preference) = glass.map_or((GlassRole::Window, Preference::User), |glass| {
-            (glass.role, glass.preference)
-        });
-        match preference {
-            Preference::Fixed(material) => material,
-            Preference::User => match role {
-                GlassRole::Window => self.glass_choice.window,
-                GlassRole::Transient => self.glass_choice.transient,
-                GlassRole::Taskbar => self.glass_choice.taskbar,
-            },
-        }
+        glass
+            .and_then(|glass| glass.preference)
+            .unwrap_or(self.glass_choice.material)
     }
 
     pub(crate) fn wallpaper_glass(&self) -> bool {
@@ -71,11 +59,13 @@ impl State {
         let Some(saver) = self.glass_feeds.power_saver.latest() else {
             return;
         };
-        let before = self.wallpaper_glass();
-        self.power_saver = saver;
-        if self.wallpaper_glass() != before {
+        if self.power_saver != saver
+            && self.glass_choice.wallpaper_on_power_saver
+            && (!self.glass_choice.blurs_wallpaper || !self.see_through.apps.is_empty())
+        {
             self.repaint_glass();
         }
+        self.power_saver = saver;
     }
 
     pub(crate) fn palette_changed(&mut self) {
@@ -99,35 +89,17 @@ impl State {
         if choice == self.glass_choice {
             return;
         }
-        let before: Vec<(ObjectId, Material)> = self
-            .surfaces
-            .iter()
-            .filter(|(_, surface)| surface.glass.is_some())
-            .map(|(id, surface)| (id.clone(), self.glass_material(surface.glass.as_ref())))
-            .collect();
-        self.glass_choice = choice;
-        for (surface, material) in &before {
-            let now = self.glass_material(self.surfaces[surface].glass.as_ref());
-            if now != *material {
-                self.announce_material(surface);
+        if choice.material != self.glass_choice.material {
+            for surface in self.surfaces.values() {
+                if let Some(glass) = &surface.glass
+                    && glass.preference.is_none()
+                {
+                    glass.announce(choice.material);
+                }
             }
         }
+        self.glass_choice = choice;
         self.repaint_glass();
-    }
-
-    fn announce_material(&mut self, surface: &ObjectId) {
-        let Some(known) = self.surfaces.get(surface) else {
-            return;
-        };
-        let material = self.glass_material(known.glass.as_ref());
-        if let Some(glass) = &known.glass {
-            glass.resource.material(match material {
-                Material::Luca => kestrel_glass_v1::Material::Luca,
-                Material::Maris => kestrel_glass_v1::Material::Maris,
-                Material::Rina => kestrel_glass_v1::Material::Rina,
-            });
-        }
-        self.damaged = true;
     }
 }
 
@@ -166,13 +138,13 @@ impl Dispatch<KestrelGlassManagerV1, ()> for State {
                 );
                 return;
             }
-            known.glass = Some(Glass {
+            let glass = Glass {
                 resource,
-                role: GlassRole::Window,
-                preference: Preference::User,
+                preference: None,
                 scheme: None,
-            });
-            state.announce_material(&surface.id());
+            };
+            glass.announce(state.glass_choice.material);
+            known.glass = Some(glass);
         }
     }
 }
@@ -242,13 +214,6 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             return;
         };
         match request {
-            kestrel_glass_v1::Request::SetRole { role } => {
-                glass.role = match role.into_result() {
-                    Ok(kestrel_glass_v1::Role::Transient) => GlassRole::Transient,
-                    Ok(kestrel_glass_v1::Role::Taskbar) => GlassRole::Taskbar,
-                    _ => GlassRole::Window,
-                };
-            }
             kestrel_glass_v1::Request::SetScheme { scheme } => {
                 glass.scheme = match scheme.into_result() {
                     Ok(kestrel_glass_v1::Scheme::Light) => Some(Scheme::Light),
@@ -256,19 +221,24 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                     _ => None,
                 };
                 state.damaged = true;
-                return;
             }
             kestrel_glass_v1::Request::SetPreference { preference } => {
+                let default = state.glass_choice.material;
+                let before = glass.preference.unwrap_or(default);
                 glass.preference = match preference.into_result() {
-                    Ok(kestrel_glass_v1::Preference::Luca) => Preference::Fixed(Material::Luca),
-                    Ok(kestrel_glass_v1::Preference::Maris) => Preference::Fixed(Material::Maris),
-                    Ok(kestrel_glass_v1::Preference::Rina) => Preference::Fixed(Material::Rina),
-                    _ => Preference::User,
+                    Ok(kestrel_glass_v1::Preference::Luca) => Some(Material::Luca),
+                    Ok(kestrel_glass_v1::Preference::Maris) => Some(Material::Maris),
+                    Ok(kestrel_glass_v1::Preference::Rina) => Some(Material::Rina),
+                    _ => None,
                 };
+                let now = glass.preference.unwrap_or(default);
+                if now != before {
+                    glass.announce(now);
+                    state.damaged = true;
+                }
             }
-            _ => return,
+            _ => {}
         }
-        state.announce_material(surface);
     }
 
     fn destroyed(state: &mut Self, _: ClientId, _: &KestrelGlassV1, surface: &ObjectId) {

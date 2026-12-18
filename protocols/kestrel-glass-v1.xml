@@ -80,7 +80,7 @@
 
     <enum name="preference">
       <entry name="user" value="0"
-             summary="the material the person chose for this kind of surface"/>
+             summary="the desktop glass material"/>
       <entry name="luca" value="1" summary="Luca"/>
       <entry name="maris" value="2" summary="Maris"/>
       <entry name="rina" value="3" summary="Rina"/>
@@ -101,9 +101,8 @@
 
     <request name="set_role">
       <description summary="say what kind of surface the glass belongs to">
-        Windows follow the person's choice for app windows, transient
-        surfaces their choice for panels and menus, and a taskbar their
-        choice for the taskbar. The default is window.
+        All roles follow the same desktop glass material by default.
+        The default role is window.
       </description>
       <arg name="role" type="uint" enum="role"/>
     </request>
@@ -183,7 +182,7 @@
     </enum>
 
     <request name="set_drop">
-      <description summary="stretch a single Rina pane towards its anchor">
+      <description summary="stretch a single glass pane towards its anchor">
         The drop grows out of the given edge of the pane towards its
         anchor. Its center is a surface-local x coordinate for the top and
         bottom edges or a y coordinate for the sides. Width runs along the

@@ -365,12 +365,16 @@ impl State {
                 round: false,
                 shade: None,
             };
+            let wallpaper = self.power_saver && self.glass_choice.wallpaper_on_power_saver;
             match &mut first.glass {
-                Some(glass) => glass.pieces.insert(0, piece),
+                Some(glass) => {
+                    glass.wallpaper = wallpaper;
+                    glass.pieces.insert(0, piece);
+                }
                 None => {
                     first.glass = Some(ElementGlass {
-                        material: self.glass_choice.see_through,
-                        wallpaper: self.power_saver && self.glass_choice.wallpaper_on_power_saver,
+                        material: self.glass_choice.material,
+                        wallpaper,
                         scheme: None,
                         pieces: vec![piece],
                         lenses: Vec::new(),
@@ -437,9 +441,7 @@ impl State {
             material,
             wallpaper: self.wallpaper_glass(),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
-            drop: surface
-                .drop
-                .filter(|_| material == Material::Rina && rects.len() == 1),
+            drop: surface.drop.filter(|_| rects.len() == 1),
             pieces: rects,
             lenses,
         })

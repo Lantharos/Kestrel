@@ -8,6 +8,9 @@ struct Pass {
     round: f32,
     blend: vec2<f32>,
     shade: f32,
+    scale: f32,
+    axis: vec2<f32>,
+    bridge: vec4<f32>,
 }
 
 var<immediate> pass_: Pass;
@@ -55,11 +58,19 @@ fn fs_up(in: PassOut) -> @location(0) vec4<f32> {
     return upsample(in.uv) * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }
 
+fn glass_coverage(position: vec2<f32>) -> f32 {
+    if pass_.bridge.z == 0.0 {
+        return shape_coverage(position, pass_.shape, pass_.radius, pass_.round);
+    }
+    let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.axis, pass_.scale);
+    return clamp(0.5 - edge.shape.distance, 0.0, 1.0);
+}
+
 @fragment
 fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
     let color = shaded(upsample(in.uv), pass_.color.x, pass_.color.y, pass_.color.z);
     let rgb = grain(color.rgb / max(color.a, 0.001), in.position.xy);
-    return vec4<f32>(rgb * color.a, color.a) * pass_.color.w * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
+    return vec4<f32>(rgb * color.a, color.a) * pass_.color.w * glass_coverage(in.position.xy);
 }
 
 @fragment
@@ -102,6 +113,6 @@ fn fs_maris(in: PassOut) -> @location(0) vec4<f32> {
     color = mix(color, with_luminosity(color, dot(tint, BLEND_LUMA)), pass_.blend.x);
     color = mix(color, with_luminosity(tint, dot(color, BLEND_LUMA)), pass_.blend.y);
     color = grain(color, in.position.xy);
-    let coverage = shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
+    let coverage = glass_coverage(in.position.xy);
     return vec4<f32>(color * blurred.a, blurred.a) * pass_.color.w * coverage;
 }

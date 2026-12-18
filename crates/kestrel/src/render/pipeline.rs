@@ -49,7 +49,9 @@ pub(crate) struct BlurPass {
     pub(crate) round: f32,
     pub(crate) blend: [f32; 2],
     pub(crate) shade: f32,
-    pub(crate) padding: [f32; 3],
+    pub(crate) scale: f32,
+    pub(crate) axis: [f32; 2],
+    pub(crate) bridge: [f32; 4],
 }
 
 #[repr(C)]

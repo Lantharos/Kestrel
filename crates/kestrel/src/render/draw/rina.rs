@@ -1,5 +1,4 @@
 use ash::vk;
-use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
 use crate::render::draw::glass::{GlassCut, RELEASED, texel};
@@ -33,25 +32,6 @@ const COPY_DESTINATION: Access = access(
     vk::AccessFlags2::TRANSFER_WRITE,
     vk::QUEUE_FAMILY_IGNORED,
 );
-
-impl GlassDrop {
-    fn geometry(self) -> ([f32; 4], [f32; 2]) {
-        let axis = match self.side {
-            DropSide::Top => [0.0, -1.0],
-            DropSide::Right => [1.0, 0.0],
-            DropSide::Bottom => [0.0, 1.0],
-            _ => [-1.0, 0.0],
-        };
-        let area = Area::of(self.rect);
-        let (origin, width, depth) = if axis[0] == 0.0 {
-            (area.x, area.width, area.height)
-        } else {
-            (area.y, area.height, area.width)
-        };
-        let half = width * 0.5;
-        ([origin + half, half, depth, self.progress], axis)
-    }
-}
 
 fn slab_shape(pieces: &[GlassCut]) -> (f32, f32) {
     pieces
