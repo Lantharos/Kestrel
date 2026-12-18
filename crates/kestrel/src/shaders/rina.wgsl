@@ -4,13 +4,14 @@ struct Rina {
     destination: vec4<f32>,
     shade: vec4<f32>,
     slab: vec4<f32>,
-    open: vec4<f32>,
+    bridge: vec4<f32>,
     radius: f32,
     round: f32,
     frost: f32,
     scale: f32,
     lenses: u32,
     softness: f32,
+    axis: vec2<f32>,
 }
 
 struct Lens {
@@ -183,16 +184,95 @@ fn illuminate(base: vec3<f32>, position: vec2<f32>, pane: Rim, lens: Rim) -> vec
     return mix(lit, vec3<f32>(1.0), reflection.y);
 }
 
+fn melt(a: Outline, b: Outline, softness: f32) -> Outline {
+    let h = clamp(0.5 + 0.5 * (b.distance - a.distance) / softness, 0.0, 1.0);
+    let distance = mix(b.distance, a.distance, h) - softness * h * (1.0 - h);
+    return Outline(distance, mix(b.normal, a.normal, h));
+}
+
+fn bulb(p: vec2<f32>, radius: f32) -> Outline {
+    let d = length(p);
+    return Outline(d - radius, p / max(d, 0.001));
+}
+
+struct GlassEdge {
+    shape: Outline,
+    local: vec2<f32>,
+    half_size: vec2<f32>,
+    radius: f32,
+    bead: f32,
+    curve: f32,
+}
+
+fn glass_edge(position: vec2<f32>) -> GlassEdge {
+    let axis = rina.axis;
+    let depth = rina.bridge.z;
+    let half_size = (rina.slab.zw - abs(axis) * depth) * 0.5;
+    let origin = rina.slab.xy + max(-axis, vec2<f32>(0.0)) * depth;
+    let p = position - origin - half_size;
+    let edge = outline(p, half_size, rina.radius, rina.round);
+    let plain = GlassEdge(edge, p, half_size, rina.radius, 0.0, 0.0);
+    if depth == 0.0 {
+        return plain;
+    }
+    let tangent = abs(axis.yx);
+    let width = rina.bridge.y;
+    let progress = rina.bridge.w;
+    let x = dot(position, tangent) - rina.bridge.x;
+    let y = dot(p, axis) - dot(half_size, abs(axis));
+    if abs(x) > width || y < -width {
+        return plain;
+    }
+    let size = width * 0.5 * (1.0 - smoothstep(0.32, 0.72, progress));
+    let softness = max(rina.scale, size);
+    let retreat = width * 0.2 * smoothstep(0.63, 0.78, progress);
+    let head = bulb(tangent * x + axis * (y - size * 0.32), size - retreat);
+    let foot = bulb(tangent * x + axis * (y - depth + size * 0.14), size * 0.77 - retreat);
+    let neck = melt(head, foot, softness);
+    let fall = smoothstep(0.54, 0.9, progress);
+    let center = depth * (0.45 + fall * fall * 0.825);
+    let stretch = 1.0 + fall * (0.6 - 0.9 * fall);
+    let radius = min(width * 0.21, depth * 0.21);
+    let local = tangent * x * stretch + axis * (y - center) / stretch;
+    var bead = bulb(local, radius);
+    bead.normal *= tangent * stretch + abs(axis) / stretch;
+    let drop = melt(neck, bead, max(width * 0.22, softness));
+    let join = max(softness * 0.8, width * 0.16);
+    let anchor = Outline(depth - y, -axis);
+    let base = melt(drop, anchor, join);
+    var shape = melt(edge, base, join);
+    shape.normal /= max(length(shape.normal), 0.001);
+    let body = smoothstep(-join, join, y) * (1.0 - smoothstep(0.75 * width, width, abs(x)));
+    let separation = smoothstep(0.48, 0.65, progress);
+    let lens = separation * (1.0 - smoothstep(0.0, join, bead.distance));
+    let span = mix(max(size, radius), radius, separation);
+    return GlassEdge(shape, mix(p, local, body), mix(half_size, vec2<f32>(span), body),
+        mix(rina.radius, span * 0.95, body), lens, body);
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let half_size = 0.5 * rina.slab.zw;
-    let p = position.xy - rina.slab.xy - half_size;
-    let edge = outline(p, half_size, rina.radius, rina.round);
-    let coverage = clamp(0.5 - edge.distance, 0.0, 1.0);
+    let glass = glass_edge(position.xy);
+    let coverage = clamp(0.5 - glass.shape.distance, 0.0, 1.0);
     if coverage == 0.0 {
         return vec4<f32>(0.0);
     }
-    let pane = rim(p, half_size, rina.radius, edge, 1.0, rina.open);
+    let margins = vec4<f32>(rina.slab.xy, rina.output - rina.slab.xy - rina.slab.zw);
+    let open = select(vec4<f32>(0.0), vec4<f32>(1.0), margins > vec4<f32>(0.0));
+    var pane = rim(glass.local, glass.half_size, glass.radius, glass.shape, 1.0, open);
+    if glass.curve > 0.0 {
+        let distance = max(-glass.shape.distance, 0.0);
+        let fresnel = 1.0 - smoothstep(0.0, 1.8 * rina.scale, distance);
+        let shine = 0.5 + 0.5 * dot(glass.shape.normal, vec2<f32>(-0.8, -0.6));
+        let reflection = glass.curve * fresnel * (0.14 + 0.23 * shine);
+        pane.reflection.y = max(pane.reflection.y, reflection);
+        pane.shade *= 1.0 - glass.curve;
+    }
+    if glass.bead > 0.0 {
+        let normal = glass.local / max(glass.radius, 0.001);
+        let sheen = length(normal + vec2<f32>(0.35, 0.46));
+        pane.reflection.y += 0.48 * glass.bead * (1.0 - smoothstep(0.04, 0.35, sheen));
+    }
     let lens = control_rim(position.xy);
     let sample = transmitted(position.xy + pane.shift + lens.shift, pane.split + lens.split);
     let color = shaded(sample, rina.shade.x, rina.shade.y, rina.shade.z);

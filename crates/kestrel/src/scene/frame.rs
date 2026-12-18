@@ -1,5 +1,6 @@
 use std::os::fd::OwnedFd;
 
+use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
@@ -8,15 +9,83 @@ use crate::backend::Backend;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::texture::ShmUpload;
-use crate::render::{DrawItem, GlassDraw, GlassLens, GlassPiece, Pass, Wallpaper};
+use crate::render::{DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Wallpaper};
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
-use crate::surface::{Attached, BufferData};
+use crate::surface::{Attached, BufferData, DropSpec};
 
 pub(crate) const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const KEPT_FENCES: usize = 3;
 const MAX_RECTS: usize = 32;
+
+impl DropSpec {
+    fn placed(self, element: &Element, pane: Rect) -> Option<Rect> {
+        let (x, y) = element.origin();
+        let start = self.center - self.width / 2;
+        let rect = match self.side {
+            DropSide::Top => Rect::new(
+                x.checked_add(start)?,
+                pane.y0.checked_sub(self.depth)?,
+                self.width,
+                self.depth,
+            ),
+            DropSide::Right => Rect::new(pane.x1, y.checked_add(start)?, self.depth, self.width),
+            DropSide::Bottom => Rect::new(x.checked_add(start)?, pane.y1, self.width, self.depth),
+            DropSide::Left => Rect::new(
+                pane.x0.checked_sub(self.depth)?,
+                y.checked_add(start)?,
+                self.depth,
+                self.width,
+            ),
+            _ => return None,
+        }
+        .intersect(element.rect);
+        (!rect.is_empty()).then_some(rect)
+    }
+}
+
+impl GlassDrop {
+    pub(crate) fn join(mut self, pieces: &mut Vec<GlassPiece>) -> Option<Self> {
+        let [pane] = pieces.as_slice() else {
+            return None;
+        };
+        let pane = pane.rect;
+        let rect = &mut self.rect;
+        let side = self.side;
+        match side {
+            DropSide::Top | DropSide::Bottom => {
+                rect.x0 = rect.x0.max(pane.x0);
+                rect.x1 = rect.x1.min(pane.x1);
+                if side == DropSide::Top {
+                    rect.y1 = pane.y0;
+                } else {
+                    rect.y0 = pane.y1;
+                }
+            }
+            DropSide::Left | DropSide::Right => {
+                rect.y0 = rect.y0.max(pane.y0);
+                rect.y1 = rect.y1.min(pane.y1);
+                if side == DropSide::Left {
+                    rect.x1 = pane.x0;
+                } else {
+                    rect.x0 = pane.x1;
+                }
+            }
+            _ => return None,
+        }
+        if rect.is_empty() {
+            return None;
+        }
+        pieces.push(GlassPiece {
+            rect: *rect,
+            radius: 0.0,
+            round: false,
+            shade: None,
+        });
+        Some(self)
+    }
+}
 
 impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
@@ -287,6 +356,24 @@ impl State {
                         let scheme = glass.scheme.unwrap_or(self.scheme);
                         let (tint, blend) = self.palette.maris(scheme);
                         let shown = |rect: Rect| place(element.motion.apply(Area::of(rect)));
+                        let mut pieces = Vec::with_capacity(
+                            glass.pieces.len() + usize::from(glass.drop.is_some()),
+                        );
+                        pieces.extend(glass.pieces.iter().map(|piece| GlassPiece {
+                            rect: shown(piece.rect).bounds(),
+                            radius: piece.radius * scale,
+                            round: piece.round,
+                            shade: piece.shade,
+                        }));
+                        let drop = glass.drop.and_then(|drop| {
+                            let rect = drop.placed(element, glass.pieces.first()?.rect)?;
+                            GlassDrop {
+                                rect: shown(rect).bounds(),
+                                side: drop.side,
+                                progress: drop.progress,
+                            }
+                            .join(&mut pieces)
+                        });
                         GlassDraw {
                             material: glass.material,
                             wallpaper: glass.wallpaper,
@@ -302,16 +389,8 @@ impl State {
                                 })
                                 .collect(),
                             staged: None,
-                            pieces: glass
-                                .pieces
-                                .iter()
-                                .map(|piece| GlassPiece {
-                                    rect: shown(piece.rect).bounds(),
-                                    radius: piece.radius * scale,
-                                    round: piece.round,
-                                    shade: piece.shade,
-                                })
-                                .collect(),
+                            pieces,
+                            drop,
                             shade: scheme.glass_shade(),
                             tint,
                             blend,

@@ -191,6 +191,7 @@ impl State {
                     shade: None,
                 }],
                 lenses: Vec::new(),
+                drop: None,
             }),
             look: Some(Look {
                 frame: rect,

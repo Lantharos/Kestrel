@@ -27,7 +27,7 @@ use crate::render::{Frosting, GlassPiece, Material, TextureId};
 use crate::seat::Cursor;
 use crate::settings::Scheme;
 use crate::state::State;
-use crate::surface::{Lens, Surface};
+use crate::surface::{DropSpec, Lens, Surface};
 use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, Window};
 
 #[derive(Clone, PartialEq)]
@@ -37,6 +37,7 @@ pub(crate) struct ElementGlass {
     pub(crate) scheme: Option<Scheme>,
     pub(crate) pieces: Vec<GlassPiece>,
     pub(crate) lenses: Vec<Lens>,
+    pub(crate) drop: Option<DropSpec>,
 }
 
 #[derive(Clone)]
@@ -373,6 +374,7 @@ impl State {
                         scheme: None,
                         pieces: vec![piece],
                         lenses: Vec::new(),
+                        drop: None,
                     })
                 }
             }
@@ -435,6 +437,9 @@ impl State {
             material,
             wallpaper: self.wallpaper_glass(),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
+            drop: surface
+                .drop
+                .filter(|_| material == Material::Rina && rects.len() == 1),
             pieces: rects,
             lenses,
         })

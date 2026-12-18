@@ -150,6 +150,10 @@ impl Warp {
         for piece in &mut glass.pieces {
             piece.rect = projected(Area::of(piece.rect)).bounds();
         }
+        if let Some(mut drop) = glass.drop {
+            drop.rect = glass.pieces.pop().expect("the drop follows its pane").rect;
+            glass.drop = drop.join(&mut glass.pieces);
+        }
         for lens in &mut glass.lenses {
             lens.area = projected(lens.area);
             lens.clip = projected(Area::of(lens.clip)).bounds();

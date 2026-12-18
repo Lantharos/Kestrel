@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
 
@@ -43,6 +44,15 @@ pub(crate) struct Lens {
     pub(crate) strength: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DropSpec {
+    pub(crate) side: DropSide,
+    pub(crate) center: i32,
+    pub(crate) width: i32,
+    pub(crate) depth: i32,
+    pub(crate) progress: f32,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum PreviewChange {
     Area(Rect),
@@ -64,6 +74,7 @@ pub(crate) struct Pending {
     pub(crate) corners: Option<Vec<Corner>>,
     pub(crate) outlines: Option<Vec<Outline>>,
     pub(crate) lenses: Option<Vec<Lens>>,
+    pub(crate) drop: Option<Option<DropSpec>>,
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
     pub(crate) callbacks: Vec<WlCallback>,
@@ -106,6 +117,9 @@ impl Pending {
         }
         if newer.lenses.is_some() {
             self.lenses = newer.lenses;
+        }
+        if newer.drop.is_some() {
+            self.drop = newer.drop;
         }
         self.window_previews.extend(newer.window_previews);
         if newer.scale.is_some() {

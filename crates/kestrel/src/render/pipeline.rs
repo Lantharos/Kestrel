@@ -60,14 +60,14 @@ pub(crate) struct RinaPass {
     pub(crate) destination: [f32; 4],
     pub(crate) shade: [f32; 4],
     pub(crate) slab: [f32; 4],
-    pub(crate) open: [f32; 4],
+    pub(crate) bridge: [f32; 4],
     pub(crate) radius: f32,
     pub(crate) round: f32,
     pub(crate) frost: f32,
     pub(crate) scale: f32,
     pub(crate) lenses: u32,
     pub(crate) softness: f32,
-    pub(crate) padding: [f32; 2],
+    pub(crate) axis: [f32; 2],
 }
 
 #[repr(C)]

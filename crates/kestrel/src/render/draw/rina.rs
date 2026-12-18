@@ -1,11 +1,12 @@
 use ash::vk;
+use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
 use crate::render::draw::glass::{GlassCut, RELEASED, texel};
 use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
 use crate::render::lens::LENS_BYTES;
 use crate::render::pipeline::RinaPass;
-use crate::render::{GlassDraw, Lenses, Material};
+use crate::render::{GlassDraw, GlassDrop, Lenses, Material};
 
 const SHADING: f32 = 0.4;
 const SATURATION: f32 = 1.1;
@@ -33,14 +34,23 @@ const COPY_DESTINATION: Access = access(
     vk::QUEUE_FAMILY_IGNORED,
 );
 
-fn open_edges(slab: Rect, full: Rect) -> [f32; 4] {
-    [
-        slab.x0 > full.x0,
-        slab.y0 > full.y0,
-        slab.x1 < full.x1,
-        slab.y1 < full.y1,
-    ]
-    .map(f32::from)
+impl GlassDrop {
+    fn geometry(self) -> ([f32; 4], [f32; 2]) {
+        let axis = match self.side {
+            DropSide::Top => [0.0, -1.0],
+            DropSide::Right => [1.0, 0.0],
+            DropSide::Bottom => [0.0, 1.0],
+            _ => [-1.0, 0.0],
+        };
+        let area = Area::of(self.rect);
+        let (origin, width, depth) = if axis[0] == 0.0 {
+            (area.x, area.width, area.height)
+        } else {
+            (area.y, area.height, area.width)
+        };
+        let half = width * 0.5;
+        ([origin + half, half, depth, self.progress], axis)
+    }
 }
 
 fn slab_shape(pieces: &[GlassCut]) -> (f32, f32) {
@@ -104,12 +114,15 @@ impl Draw<'_> {
         pieces: &[GlassCut],
     ) {
         let size = self.size;
-        let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
+        let (bridge, axis) = glass.drop.map(GlassDrop::geometry).unwrap_or_default();
         let slab = glass.slab();
         let lenses = glass.staged.expect("Rina glass stages its lenses");
         self.bind_rina(backdrop, frost, lenses);
         let [dim, lift, saturation] = glass.shade;
-        let (radius, round) = slab_shape(pieces);
+        let (radius, round) = match glass.drop {
+            Some(_) => (glass.pieces[0].radius, glass.pieces[0].round.into()),
+            None => slab_shape(pieces),
+        };
         for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
             let rect = piece.rect;
             self.scissor(rect);
@@ -124,14 +137,14 @@ impl Draw<'_> {
                     glass.opacity,
                 ],
                 slab: Area::of(slab).array(),
-                open: open_edges(slab, full),
+                bridge,
                 radius,
                 round,
                 frost: glass.frost,
                 scale: glass.scale,
                 lenses: lenses.count,
                 softness: softness(glass),
-                padding: [0.0; 2],
+                axis,
             }));
         }
     }

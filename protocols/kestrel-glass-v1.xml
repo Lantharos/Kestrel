@@ -175,6 +175,32 @@
       <arg name="lenses" type="array"/>
     </request>
 
+    <enum name="drop_side">
+      <entry name="top" value="0"/>
+      <entry name="right" value="1"/>
+      <entry name="bottom" value="2"/>
+      <entry name="left" value="3"/>
+    </enum>
+
+    <request name="set_drop">
+      <description summary="stretch a single Rina pane towards its anchor">
+        The drop grows out of the given edge of the pane towards its
+        anchor. Its center is a surface-local x coordinate for the top and
+        bottom edges or a y coordinate for the sides. Width runs along the
+        edge and depth runs outward from it, in surface-local units. The
+        drop must fit inside the surface. Progress runs from 0 to 1000
+        as the pane opens. A width of zero clears the drop.
+
+        Like the blur region, this is double-buffered and applied on the
+        next wl_surface.commit. The default is no drop.
+      </description>
+      <arg name="side" type="uint" enum="drop_side"/>
+      <arg name="center" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="depth" type="int"/>
+      <arg name="progress" type="uint"/>
+    </request>
+
     <event name="material">
       <description summary="the material the glass has">
         Sent when the object is created and whenever the material changes.

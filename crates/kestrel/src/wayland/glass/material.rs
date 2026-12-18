@@ -10,7 +10,7 @@ use crate::rect::Rect;
 use crate::render::{Frosting, MOST_LENSES, Material};
 use crate::settings::{GlassChoice, Scheme};
 use crate::state::State;
-use crate::surface::{Corner, Lens, Outline};
+use crate::surface::{Corner, DropSpec, Lens, Outline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GlassRole {
@@ -205,6 +205,30 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             }
             return;
         }
+        if let kestrel_glass_v1::Request::SetDrop {
+            side,
+            center,
+            width,
+            depth,
+            progress,
+        } = request
+        {
+            if let Some(known) = state.surfaces.get_mut(surface) {
+                known.pending.drop = Some(
+                    side.into_result()
+                        .ok()
+                        .filter(|_| center >= 0 && width > 0 && depth > 0 && progress <= 1000)
+                        .map(|side| DropSpec {
+                            side,
+                            center,
+                            width,
+                            depth,
+                            progress: progress as f32 / 1000.0,
+                        }),
+                );
+            }
+            return;
+        }
         let Some(glass) = state
             .surfaces
             .get_mut(surface)
@@ -245,6 +269,7 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
     fn destroyed(state: &mut Self, _: ClientId, _: &KestrelGlassV1, surface: &ObjectId) {
         if let Some(known) = state.surfaces.get_mut(surface) {
             known.glass = None;
+            known.pending.drop = Some(None);
             state.damaged = true;
         }
     }

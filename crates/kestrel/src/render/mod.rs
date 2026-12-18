@@ -156,7 +156,15 @@ pub(crate) struct GlassPiece {
     pub(crate) shade: Option<f32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GlassDrop {
+    pub(crate) rect: Rect,
+    pub(crate) side: kestrel_protocols::glass::server::kestrel_glass_v1::DropSide,
+    pub(crate) progress: f32,
+}
+
 pub(crate) struct GlassDraw {
+    pub(crate) drop: Option<GlassDrop>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
     pub(crate) pieces: Vec<GlassPiece>,
