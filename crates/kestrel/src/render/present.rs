@@ -237,7 +237,11 @@ impl Renderer {
             Some(blur) => blur,
             None => view.blur.insert(BlurImages::new(&self.gpu, size, format)?),
         };
-        if filtered || glass().any(|glass| glass.material == Material::Rina && !glass.wallpaper) {
+        if filtered
+            || glass().any(|glass| {
+                glass.material == Material::Rina && glass.frost < 1.0 && !glass.wallpaper
+            })
+        {
             blur.add_backdrop(&self.gpu, size, format)?;
             for effect in items.iter().filter_map(|i| i.effect.as_ref()) {
                 for (index, (divisor, _)) in effect.passes.iter().enumerate() {

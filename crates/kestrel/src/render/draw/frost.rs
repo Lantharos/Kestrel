@@ -1,26 +1,8 @@
-use ash::vk;
-
 use crate::rect::Rect;
 use crate::render::blur::Level;
-use crate::render::draw::glass::{GlassCut, RELEASED, pass, texel};
+use crate::render::draw::glass::{BlurFrame, GlassCut, RELEASED, pass, texel};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED};
 use crate::render::{DrawItem, GlassDraw, Material};
-
-struct Frame {
-    image: vk::Image,
-    view: vk::ImageView,
-    size: (u32, u32),
-}
-
-impl From<&Level> for Frame {
-    fn from(level: &Level) -> Self {
-        Self {
-            image: level.image,
-            view: level.view,
-            size: level.size,
-        }
-    }
-}
 
 impl Draw<'_> {
     pub(crate) fn frost(&mut self, items: &[DrawItem], clear: [f32; 4]) {
@@ -29,25 +11,23 @@ impl Draw<'_> {
             .as_ref()
             .expect("frosting needs blur images")
             .frosted;
-        let wallpaper = Frame::from(
+        let wallpaper = BlurFrame::from(
             frosted
                 .clear
                 .as_ref()
                 .expect("frosting has a clear wallpaper"),
         );
-        let blurred: Vec<(Frame, Material)> = [
-            (frosted.luca.as_ref(), Material::Luca),
-            (frosted.maris.as_ref(), Material::Maris),
-        ]
-        .into_iter()
-        .filter_map(|(level, material)| Some((Frame::from(level?), material)))
-        .collect();
+        let blurred = [
+            (frosted.luca.as_ref().map(BlurFrame::from), Material::Luca),
+            (frosted.maris.as_ref().map(BlurFrame::from), Material::Maris),
+        ];
         let whole = Rect::new(0, 0, wallpaper.size.0 as i32, wallpaper.size.1 as i32);
         self.barrier(wallpaper.image, &RELEASED, &ATTACHMENT);
         self.paint(items, wallpaper.image, wallpaper.view, whole, clear);
         self.barrier(wallpaper.image, &ATTACHMENT, &SAMPLED);
         let output = Rect::new(0, 0, whole.width() * 2, whole.height() * 2);
         for (target, material) in blurred {
+            let Some(target) = target else { continue };
             self.blur_chain(
                 wallpaper.view,
                 wallpaper.size,

@@ -66,7 +66,8 @@ pub(crate) struct RinaPass {
     pub(crate) frost: f32,
     pub(crate) scale: f32,
     pub(crate) lenses: u32,
-    pub(crate) padding: [f32; 3],
+    pub(crate) softness: f32,
+    pub(crate) padding: [f32; 2],
 }
 
 #[repr(C)]

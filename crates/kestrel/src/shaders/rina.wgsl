@@ -10,6 +10,7 @@ struct Rina {
     frost: f32,
     scale: f32,
     lenses: u32,
+    softness: f32,
 }
 
 struct Lens {
@@ -28,29 +29,6 @@ var<immediate> rina: Rina;
 @group(0) @binding(2) var frosted: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> lenses: array<Lens, 16>;
 
-const BEVEL_MAX: f32 = 36.0;
-const LENS_BEVEL_MAX: f32 = 28.0;
-const PULL: f32 = 0.65;
-const EASE: f32 = 2.0;
-const DEPTH: f32 = 1.0 + PULL * EASE;
-const WIDEST_FRINGE: f32 = 1.0;
-const SPLIT: f32 = 0.2;
-const FRINGE_SHARE: f32 = 0.6;
-const CLOSED: f32 = 10000.0;
-const LIGHT: vec2<f32> = vec2<f32>(-0.7071, -0.7071);
-const ECHO: f32 = 0.6;
-const FOCUS: f32 = 6.0;
-const LINE: f32 = 1.2;
-const GLOW: f32 = 0.35;
-const SHINE: f32 = 0.75;
-
-struct Edge {
-    lens: vec3<f32>,
-    bevel: f32,
-    inside: f32,
-    strength: f32,
-}
-
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
@@ -58,134 +36,168 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(point / rina.output * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn bevel_toward(p: vec2<f32>, half_size: vec2<f32>, radius: f32, bevel: f32) -> vec3<f32> {
-    let core = max(half_size - vec2<f32>(bevel), vec2<f32>(0.0));
-    let delta = max(abs(p) - core, vec2<f32>(0.0));
-    let reach = length(delta);
-    if reach < 0.001 {
-        return vec3<f32>(bevel, 0.0, 0.0);
-    }
-    let ray = delta / reach;
-    let side_hits = (half_size - core) / max(ray, vec2<f32>(0.0001));
-    var hit = min(side_hits.x, side_hits.y);
-    let arc_center = half_size - vec2<f32>(radius);
-    let point = core + ray * hit;
-    if point.x > arc_center.x && point.y > arc_center.y {
-        let from_arc = core - arc_center;
-        let b = dot(from_arc, ray);
-        hit = -b + sqrt(max(b * b - dot(from_arc, from_arc) + radius * radius, 0.0));
-    }
-    return vec3<f32>(max(hit - reach, 0.0), sign(p) * ray);
+const EDGE_SIZE: f32 = 32.0;
+const FALLOFF: f32 = 1.25;
+const RIM_WIDTH: f32 = 4.8;
+const RGB_FRINGING: f32 = 0.13;
+const FRESNEL_WIDTH: f32 = 1.5;
+const SPECULAR: f32 = 0.10;
+const EDGE_SHADOW: f32 = 0.7;
+const EDGE_GLOW: f32 = 0.5;
+const SHADOW: f32 = 0.3;
+const NOISE: f32 = 0.1;
+
+struct Rim {
+    shift: vec2<f32>,
+    split: vec2<f32>,
+    reflection: vec2<f32>,
+    shade: f32,
+    glow: f32,
+    inward: vec2<f32>,
 }
 
-fn edge_at(position: vec2<f32>) -> Edge {
-    let grown = (vec4<f32>(1.0) - rina.open) * CLOSED;
-    let rect = vec4<f32>(rina.slab.xy - grown.xy, rina.slab.zw + grown.xy + grown.zw);
-    let half_size = rect.zw * 0.5;
-    let p = position - rect.xy - half_size;
-    let narrow = min(rina.slab.z, rina.slab.w);
-    let radius = min(rina.radius, narrow * 0.5);
-    let bevel = min(narrow * 0.5 / DEPTH, BEVEL_MAX * rina.scale);
-    var edge: Edge;
-    let bend = min(max(radius, bevel * DEPTH), narrow * 0.5);
-    edge.lens = bevel_toward(p, half_size, bend, bevel * DEPTH);
-    edge.bevel = bevel;
-    edge.inside = max(-shape_distance(position, rect, radius, rina.round), 0.0);
-    edge.strength = 1.0;
-    return edge;
+fn rim(p: vec2<f32>, half_size: vec2<f32>, radius: f32, edge: Outline, strength: f32, open: vec4<f32>) -> Rim {
+    let limit = min(half_size.x, half_size.y);
+    let d = max(0.0, -edge.distance);
+    let size = min(EDGE_SIZE * rina.scale, limit);
+    let circular = radius >= limit - 0.5 && abs(half_size.x - half_size.y) < 0.035 * limit;
+    let reach = 0.35 * size * select(RIM_WIDTH, 1.0, circular);
+    let band = min(reach, select(limit, radius, radius > 0.0));
+    if d >= band || strength <= 0.0 {
+        return Rim();
+    }
+    var normal = edge.normal;
+    if radius <= 0.0 {
+        let sides = max(abs(p) - half_size + band, vec2<f32>(0.0));
+        normal = sign(p) * sides / max(length(sides), 0.001);
+    }
+    normal *= select(open.xy, open.zw, p > vec2<f32>(0.0));
+    let weight = strength * dot(normal, normal);
+    if weight <= 0.0 {
+        return Rim();
+    }
+    let depth = clamp(1.0 - d / max(1.0, 0.55 * FALLOFF * size), 0.0, 1.0);
+    let curvature = pow(1.0 - sqrt(1.0 - depth * depth), 0.7);
+    let inward = -normal * band;
+    let bend = curvature * (1.0 - d / band) * strength * 1.4;
+    let shift = inward * bend;
+    let split = shift * (0.9 * RGB_FRINGING * curvature);
+    let glow = 1.0 - smoothstep(0.0, 0.6 * band, d);
+    let straight = max(half_size - radius, vec2<f32>(0.0));
+    let taper_size = max(radius, 4.0 * rina.scale);
+    let lead = min(0.6 * taper_size, straight.x);
+    let tail = min(taper_size, straight.y);
+    let side = straight - abs(p);
+    let turn = (1.0 + abs(normal.x) - abs(normal.y)) * 0.78539816;
+    let arc = radius * turn + max(side.y, 0.0) - max(side.x, 0.0);
+    let taper = 1.0 - smoothstep(-lead, 1.5707963 * radius + tail + 0.001, arc);
+    let span = clamp(band * 0.24 * FRESNEL_WIDTH, 1.0, 2.5 * FRESNEL_WIDTH) * taper;
+    let crest = max(0.0, 1.0 - d / max(span, 0.001)) * sqrt(taper);
+    let bloom = exp(-d / max(1.5, band * 0.25)) * taper * taper;
+    let light = select(1.0, 0.6, normal.y > 0.0);
+    let reflection = vec2<f32>(crest / (2.35 - 1.35 * crest), light * SPECULAR * (crest + 0.35 * bloom));
+    let border = step(0.5, abs(normal.x)) * smoothstep(tail - 45.0 * rina.scale, tail + 8.0 * rina.scale, side.y);
+    let line = clamp(0.02 * band, 0.5 * rina.scale, rina.scale) * border;
+    let shadow = border * (1.0 - smoothstep(line - 0.5, line + 0.5, d));
+    return Rim(shift, split, reflection * weight, shadow * weight, glow * glow * weight, inward);
 }
 
-fn lens_at(position: vec2<f32>) -> Edge {
-    var edge: Edge;
-    edge.lens = vec3<f32>(1.0, 0.0, 0.0);
-    edge.bevel = 1.0;
-    edge.inside = 1.0;
-    edge.strength = 0.0;
+fn control_rim(position: vec2<f32>) -> Rim {
     for (var index = 0u; index < rina.lenses; index++) {
+        let clip = lenses[index].clip;
+        if any(position < clip.xy) || any(position > clip.zw) {
+            continue;
+        }
         let lens = lenses[index];
         let p = position - lens.middle;
-        let outside = abs(p) - lens.half_size;
-        if max(outside.x, outside.y) >= 1.0 || any(position < lens.clip.xy) || any(position > lens.clip.zw) {
-            continue;
+        let edge = outline(p, lens.half_size, lens.radius, lens.round);
+        let coverage = clamp(0.5 - edge.distance, 0.0, 1.0);
+        if coverage > 0.0 {
+            return rim(p, lens.half_size, lens.radius, edge, coverage * lens.strength, vec4<f32>(1.0));
         }
-        let narrow = min(lens.half_size.x, lens.half_size.y);
-        let radius = min(lens.radius, narrow);
-        let distance = shape_distance(position, vec4<f32>(lens.middle - lens.half_size, lens.half_size * 2.0), radius, lens.round);
-        let covered = clamp(0.5 - distance, 0.0, 1.0);
-        if covered <= 0.0 {
-            continue;
-        }
-        edge.bevel = min(narrow / DEPTH, LENS_BEVEL_MAX * rina.scale);
-        edge.lens = bevel_toward(p, lens.half_size, radius, edge.bevel * DEPTH);
-        edge.inside = max(-distance, 0.0);
-        edge.strength = lens.strength * covered;
-        break;
     }
-    return edge;
+    return Rim();
 }
 
-fn pull(edge: Edge) -> vec2<f32> {
-    let x = edge.lens.x / edge.bevel;
-    var rise = 1.0 - smoothstep(1.0, DEPTH, x);
-    if x < 1.0 {
-        rise = 1.0 - (1.0 - x) * (1.0 - x);
-    }
-    return -edge.lens.yz * edge.bevel * PULL * rise * edge.strength;
-}
-
-fn fringe(edge: Edge) -> vec2<f32> {
-    let rim = max(1.0 - edge.lens.x / edge.bevel, 0.0);
-    return edge.lens.yz * WIDEST_FRINGE * rina.scale * rim * rim * edge.strength;
+fn bounded(position: vec2<f32>) -> vec2<f32> {
+    let inside = clamp(position, rina.slab.xy + 0.5, rina.slab.xy + rina.slab.zw - 0.5);
+    return inside / rina.output;
 }
 
 fn sharp(position: vec2<f32>) -> vec4<f32> {
-    let inside = clamp(position, rina.slab.xy + 0.5, rina.slab.xy + rina.slab.zw - 0.5);
-    return textureSampleLevel(backdrop, backdrop_sampler, inside / rina.output, 0.0);
+    return textureSampleLevel(backdrop, backdrop_sampler, bounded(position), 0.0);
 }
 
-fn refracted(position: vec2<f32>, edge: Edge, lens: Edge) -> vec4<f32> {
-    let at = position + pull(edge) + pull(lens);
-    var color = sharp(at);
-    let split = fringe(edge) + fringe(lens);
-    if length(split) >= SPLIT {
-        let apart = vec2<f32>(sharp(at - split).r, sharp(at + split).b);
-        let fringed = mix(color.rb, apart, FRINGE_SHARE);
-        color = vec4<f32>(fringed.x, color.g, fringed.y, color.a);
+fn dispersed(at: vec2<f32>, split: vec2<f32>) -> vec4<f32> {
+    if dot(split, split) > 0.04 {
+        let center = sharp(at);
+        let third = split / 3.0;
+        let warm = sharp(at + third).rgb;
+        let cool = sharp(at - third).rgb;
+        let warmer = sharp(at + 2.0 * third).rgb;
+        let cooler = sharp(at - 2.0 * third).rgb;
+        let red = (warm.r + 2.0 * warmer.r + 3.0 * sharp(at + split).r) / 6.0;
+        let blue = (cool.b + 2.0 * cooler.b + 3.0 * sharp(at - split).b) / 6.0;
+        let green = (3.0 * center.g + 2.0 * (warm.g + cool.g) + warmer.g + cooler.g) / 9.0;
+        return vec4<f32>(red, green, blue, center.a);
+    }
+    if rina.softness == 0.0 {
+        return sharp(at);
+    }
+    let diagonal = vec2<f32>(rina.softness);
+    let opposite = vec2<f32>(rina.softness, -rina.softness);
+    return 0.25 * (sharp(at + diagonal) + sharp(at - diagonal) + sharp(at + opposite) + sharp(at - opposite));
+}
+
+fn transmitted(at: vec2<f32>, split: vec2<f32>) -> vec4<f32> {
+    var color = vec4<f32>(0.0);
+    if rina.frost < 1.0 {
+        color = dispersed(at, split);
     }
     if rina.frost > 0.0 {
-        let blurred = kawase_up(frosted, backdrop_sampler, at / rina.output, rina.texel);
+        let blurred = kawase_up(frosted, backdrop_sampler, bounded(at), rina.texel);
         color = mix(color, blurred, rina.frost);
     }
     return color;
 }
 
-fn glint(color: vec3<f32>, edge: Edge) -> vec3<f32> {
-    let normal = edge.lens.yz;
-    let toward = max(dot(normal, LIGHT), 0.0);
-    let away = ECHO * max(dot(normal, -LIGHT), 0.0);
-    let facing = pow(max(toward, away), FOCUS);
-    let line = clamp(1.0 - edge.inside / max(LINE * rina.scale, 1.0), 0.0, 1.0);
-    let glow = pow(clamp(1.0 - edge.lens.x / edge.bevel, 0.0, 1.0), 3.0) * GLOW;
-    return mix(color, vec3<f32>(1.0), SHINE * edge.strength * facing * max(line, glow));
-}
-
-fn lit(color: vec3<f32>, edge: Edge, lens: Edge) -> vec3<f32> {
-    var glinted = color;
-    if all(rina.open == vec4<f32>(1.0)) {
-        glinted = glint(glinted, edge);
+fn illuminate(base: vec3<f32>, position: vec2<f32>, pane: Rim, lens: Rim) -> vec3<f32> {
+    let brightness = dot(base, LUMA);
+    let shade = max(pane.shade, lens.shade) * EDGE_SHADOW * (0.5 + 0.5 * brightness);
+    var body = base * (1.0 - shade);
+    let glow = max(pane.glow, lens.glow) * (1.0 - rina.frost);
+    if glow > 0.01 {
+        let dir = select(pane.inward, lens.inward, lens.glow > pane.glow);
+        let stride = dir * 0.6;
+        let bounce = (sharp(position + stride).rgb + sharp(position + 2.0 * stride).rgb + sharp(position + 3.0 * stride).rgb) / 3.0;
+        let low = min(bounce.r, min(bounce.g, bounce.b));
+        let high = max(bounce.r, max(bounce.g, bounce.b));
+        let chroma = high - low;
+        let vivid = (bounce - low) * (high / max(0.001, chroma));
+        body = mix(body, min(vivid * 1.15, vec3<f32>(1.0)), glow * smoothstep(0.06, 0.4, chroma) * 0.85 * EDGE_GLOW);
     }
-    if lens.strength > 0.0 {
-        glinted = glint(glinted, lens);
-    }
-    return glinted;
+    let reflection = max(pane.reflection, lens.reflection);
+    let intensity = min(0.35, reflection.x * (0.32 + 0.68 * dot(body, LUMA)));
+    let shadow = 1.0 - 0.2 * SHADOW * smoothstep(0.25, 1.0, (position.y - rina.slab.y) / rina.slab.w);
+    let lit = mix(body, vec3<f32>(1.0), intensity) * shadow;
+    return mix(lit, vec3<f32>(1.0), reflection.y);
 }
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let edge = edge_at(position.xy);
-    let lens = lens_at(position.xy);
-    let color = shaded(refracted(position.xy, edge, lens), rina.shade.x, rina.shade.y, rina.shade.z);
-    let alpha = max(color.a, 0.001);
-    let glinted = vec4<f32>(lit(color.rgb / alpha, edge, lens) * color.a, color.a);
-    return glinted * rina.shade.w * shape_coverage(position.xy, rina.slab, rina.radius, rina.round);
+    let half_size = 0.5 * rina.slab.zw;
+    let p = position.xy - rina.slab.xy - half_size;
+    let edge = outline(p, half_size, rina.radius, rina.round);
+    let coverage = clamp(0.5 - edge.distance, 0.0, 1.0);
+    if coverage == 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let pane = rim(p, half_size, rina.radius, edge, 1.0, rina.open);
+    let lens = control_rim(position.xy);
+    let sample = transmitted(position.xy + pane.shift + lens.shift, pane.split + lens.split);
+    let color = shaded(sample, rina.shade.x, rina.shade.y, rina.shade.z);
+    let lit = illuminate(color.rgb / max(color.a, 0.001), position.xy, pane, lens);
+    let grain = fract(52.982 * fract(dot(position.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let finish = mix(lit, vec3<f32>(0.4), NOISE * grain);
+    return vec4<f32>(finish, 1.0) * (color.a * rina.shade.w * coverage);
 }

@@ -8,6 +8,16 @@ use crate::render::pipeline::RinaPass;
 use crate::render::{GlassDraw, Lenses, Material};
 
 const SHADING: f32 = 0.4;
+const SATURATION: f32 = 1.1;
+const BLUR_RADIUS: f32 = 3.0;
+
+fn softness(glass: &GlassDraw) -> f32 {
+    let variance = (BLUR_RADIUS * glass.scale * 0.25).powi(2);
+    let filtered = if glass.wallpaper { 0.75 } else { 0.0 };
+    let remaining = (variance - filtered).max(0.0);
+    let pixel = remaining.sqrt().floor();
+    pixel + (remaining - pixel * pixel) / (2.0 * pixel + 1.0)
+}
 
 const COPY_SOURCE: Access = access(
     vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
@@ -53,31 +63,36 @@ impl Draw<'_> {
         let size = self.size;
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
         let slab = glass.slab();
-        let copied = slab.intersect(full);
-        let frosted = glass.frost > 0.0;
-        if frosted {
+        let source = if glass.frost > 0.0 {
             let area = slab.grow(Material::Rina.reach(glass.frost)).intersect(full);
             self.barrier(image, &ATTACHMENT, &SAMPLED);
             self.blur_chain(view, size, area, area, 0..Material::Rina.levels());
-            self.barrier(image, &SAMPLED, &COPY_SOURCE);
+            &SAMPLED
         } else {
-            self.barrier(image, &ATTACHMENT, &COPY_SOURCE);
-        }
+            &ATTACHMENT
+        };
         let blur = self
             .blur
             .as_ref()
             .expect("glass frames create blur images first");
-        let backdrop = blur
-            .backdrop
-            .as_ref()
-            .expect("frames with Rina glass create a backdrop first");
-        let (backdrop_image, backdrop_view) = (backdrop.image, backdrop.view);
         let (level, level_size) = (blur.levels[0].view, blur.levels[0].size);
-        self.copy_backdrop(image, backdrop_image, copied);
-        self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
+        let clear = if glass.frost < 1.0 {
+            let backdrop = blur
+                .backdrop
+                .as_ref()
+                .expect("clear glass needs a backdrop");
+            let (target, texture) = (backdrop.image, backdrop.view);
+            self.barrier(image, source, &COPY_SOURCE);
+            self.copy_backdrop(image, target, slab.intersect(full));
+            self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
+            texture
+        } else {
+            self.barrier(image, source, &ATTACHMENT);
+            level
+        };
         self.begin(view, size, region, None);
-        let frost = if frosted { level } else { backdrop_view };
-        self.draw_rina(backdrop_view, frost, level_size, glass, pieces);
+        let frost = if glass.frost > 0.0 { level } else { clear };
+        self.draw_rina(clear, frost, level_size, glass, pieces);
     }
 
     pub(super) fn draw_rina(
@@ -105,7 +120,7 @@ impl Draw<'_> {
                 shade: [
                     dim * SHADING,
                     lift * SHADING,
-                    1.0 + (saturation - 1.0) * SHADING,
+                    SATURATION * (1.0 + (saturation - 1.0) * SHADING),
                     glass.opacity,
                 ],
                 slab: Area::of(slab).array(),
@@ -115,7 +130,8 @@ impl Draw<'_> {
                 frost: glass.frost,
                 scale: glass.scale,
                 lenses: lenses.count,
-                padding: [0.0; 3],
+                softness: softness(glass),
+                padding: [0.0; 2],
             }));
         }
     }

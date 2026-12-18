@@ -5,7 +5,7 @@ use crate::gpu::{Gpu, color_range};
 use crate::render::frosted::Frosted;
 
 const LUCA_LEVELS: usize = 4;
-const MARIS_LEVELS: usize = 5;
+pub(super) const MAX_LEVELS: usize = 5;
 const LUCA_REACH: i32 = 64;
 pub(crate) const WIDEST_REACH: i32 = LUCA_REACH * 2;
 
@@ -19,7 +19,7 @@ pub(crate) enum Material {
 impl Material {
     pub(crate) fn levels(self) -> usize {
         match self {
-            Self::Maris => MARIS_LEVELS,
+            Self::Maris => MAX_LEVELS,
             Self::Luca | Self::Rina => LUCA_LEVELS,
         }
     }
@@ -119,7 +119,7 @@ pub(crate) struct BlurImages {
 impl BlurImages {
     pub(crate) fn new(gpu: &Gpu, size: (u32, u32), format: vk::Format) -> Result<Self, Error> {
         let chain = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
-        let levels = (1..=MARIS_LEVELS as u32)
+        let levels = (1..=MAX_LEVELS as u32)
             .map(|level| Level::new(gpu, (size.0 >> level, size.1 >> level), format, chain))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {

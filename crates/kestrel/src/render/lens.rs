@@ -46,7 +46,12 @@ impl LensEntry {
         Self {
             middle: [x + width * 0.5, y + height * 0.5],
             half: [width * 0.5, height * 0.5],
-            clip: [clip.x0, clip.y0, clip.x1, clip.y1].map(|value| value as f32),
+            clip: [
+                (clip.x0 as f32).max(x - 0.5),
+                (clip.y0 as f32).max(y - 0.5),
+                (clip.x1 as f32).min(x + width + 0.5),
+                (clip.y1 as f32).min(y + height + 0.5),
+            ],
             radius: lens.radius,
             round: lens.round.into(),
             strength: lens.strength,
@@ -58,8 +63,17 @@ impl LensEntry {
 impl Renderer {
     pub(crate) fn stage_lenses(&mut self, items: &mut [DrawItem]) -> Result<(), Error> {
         self.stage_effects(items)?;
+        let mut empty = None;
         for glass in items.iter_mut().filter_map(|item| item.glass.as_mut()) {
-            if glass.material == Material::Rina {
+            if glass.material != Material::Rina {
+                continue;
+            }
+            if glass.lenses.is_empty() {
+                if empty.is_none() {
+                    empty = Some(self.stage(&[])?);
+                }
+                glass.staged = empty;
+            } else {
                 glass.staged = Some(self.stage(&glass.lenses)?);
             }
         }
@@ -68,13 +82,15 @@ impl Renderer {
 
     fn stage(&mut self, lenses: &[GlassLens]) -> Result<Lenses, Error> {
         let slice = self.uniforms[self.current].allocate(&self.gpu, LENS_BYTES)?;
-        let entries: Vec<LensEntry> = lenses.iter().take(MOST_LENSES).map(LensEntry::of).collect();
-        let written = bytemuck::cast_slice::<LensEntry, u8>(&entries);
-        slice.bytes[..written.len()].copy_from_slice(written);
+        let count = lenses.len().min(MOST_LENSES);
+        let (slots, _) = slice.bytes.as_chunks_mut::<{ size_of::<LensEntry>() }>();
+        for (slot, lens) in slots.iter_mut().zip(&lenses[..count]) {
+            *slot = bytemuck::cast(LensEntry::of(lens));
+        }
         Ok(Lenses {
             buffer: slice.buffer,
             offset: slice.offset,
-            count: entries.len() as u32,
+            count: count as u32,
         })
     }
 }

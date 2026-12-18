@@ -4,6 +4,7 @@ use ash::vk;
 
 use crate::rect::{Area, Rect};
 use crate::render::backdrop::Backdrop;
+use crate::render::blur::{Level, MAX_LEVELS};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
 use crate::render::{GlassDraw, Material, Shape};
@@ -31,7 +32,31 @@ pub(super) fn bounds(pieces: &[GlassCut]) -> Rect {
         .fold(Rect::default(), |all, piece| all.union(piece.rect))
 }
 
+pub(super) struct BlurFrame {
+    pub(super) image: vk::Image,
+    pub(super) view: vk::ImageView,
+    pub(super) size: (u32, u32),
+}
+
+impl From<&Level> for BlurFrame {
+    fn from(level: &Level) -> Self {
+        Self {
+            image: level.image,
+            view: level.view,
+            size: level.size,
+        }
+    }
+}
+
 impl Draw<'_> {
+    fn blur_frame(&self, index: usize) -> BlurFrame {
+        let blur = self
+            .blur
+            .as_ref()
+            .expect("glass frames create blur images first");
+        BlurFrame::from(&blur.levels[index])
+    }
+
     pub(super) fn blur_chain(
         &mut self,
         source: vk::ImageView,
@@ -40,25 +65,17 @@ impl Draw<'_> {
         kept: Rect,
         levels: Range<usize>,
     ) {
-        let blur = self
-            .blur
-            .as_ref()
-            .expect("glass frames create blur images first");
-        let first = levels.start;
-        let chain: Vec<(vk::Image, vk::ImageView, (u32, u32))> = blur.levels[levels]
-            .iter()
-            .map(|level| (level.image, level.view, level.size))
-            .collect();
         let (down, up) = (self.renderer.pipelines.down, self.renderer.pipelines.up);
-        let mut areas = Vec::with_capacity(chain.len());
+        let mut areas = [Rect::default(); MAX_LEVELS];
         let mut from = (source, source_size);
-        for (index, &(image, view, size)) in chain.iter().enumerate() {
+        for index in levels.clone() {
+            let BlurFrame { image, view, size } = self.blur_frame(index);
             let level_area = area
-                .scale_down(1 << (first + index + 1))
+                .scale_down(1 << (index + 1))
                 .grow(2)
                 .intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
-            areas.push(level_area);
-            let previous = if first + index == 0
+            areas[index] = level_area;
+            let previous = if index == 0
                 && let Some(blur) = self.blur.as_mut()
                 && !blur.retained.is_empty()
             {
@@ -81,10 +98,9 @@ impl Draw<'_> {
             self.barrier(image, &ATTACHMENT, &SAMPLED);
             from = (view, size);
         }
-        for index in (0..chain.len() - 1).rev() {
-            let (image, view, size) = chain[index];
-            let (_, larger_view, larger_size) = chain[index + 1];
-            let level = first + index + 1;
+        for index in (levels.start..levels.end - 1).rev() {
+            let BlurFrame { image, view, size } = self.blur_frame(index);
+            let level = index + 1;
             let needed = kept
                 .grow(upsampled_reach(level))
                 .scale_down(1 << level)
@@ -92,16 +108,17 @@ impl Draw<'_> {
                 .intersect(areas[index]);
             self.barrier(image, &SAMPLED, &ATTACHMENT);
             self.begin(view, size, needed, None);
-            self.bind_source(up, larger_view);
+            self.bind_source(up, from.0);
             self.push(bytemuck::bytes_of(&pass(
                 size,
-                texel(larger_size, 0.5),
+                texel(from.1, 0.5),
                 needed,
                 [0.0; 4],
                 None,
             )));
             unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
             self.barrier(image, &ATTACHMENT, &SAMPLED);
+            from = (view, size);
         }
     }
 
