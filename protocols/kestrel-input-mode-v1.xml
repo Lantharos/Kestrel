@@ -31,7 +31,7 @@
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="6">
+  <interface name="kestrel_input_mode_manager_v1" version="7">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="6">
+  <interface name="kestrel_input_mode_v1" version="7">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -121,6 +121,14 @@
         Sent initially and when automatic panel rotation becomes available or ends.
       </description>
       <arg name="managed" type="uint" summary="1 while the compositor controls panel rotation"/>
+    </event>
+
+    <event name="hot_corner" since="7">
+      <description summary="the pointer rested in an exposed upper corner">
+        The shell can show all windows on this output. Leaving the corner
+        and returning is required for another activation.
+      </description>
+      <arg name="output" type="string" summary="output connector name"/>
     </event>
   </interface>
 </protocol>
