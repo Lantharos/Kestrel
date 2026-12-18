@@ -31,7 +31,7 @@ impl Sandbox {
 
     pub(crate) fn of_pid(pid: Option<i32>) -> Self {
         let Some(pid) = pid else {
-            return Self::Outside;
+            return Self::unknown();
         };
         Pid::from_raw(pid)
             .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok())

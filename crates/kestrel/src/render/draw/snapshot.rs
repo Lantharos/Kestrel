@@ -71,9 +71,7 @@ impl Draw<'_> {
             .collect();
         imported.sort_unstable();
         imported.dedup();
-        for &id in &imported {
-            self.acquire(id);
-        }
+        self.acquire_all(&imported);
         self.barrier(image, before, &ATTACHMENT);
         self.begin(
             view,
@@ -89,9 +87,7 @@ impl Draw<'_> {
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         self.barrier(image, drawn, after);
-        for &id in &imported {
-            self.release(id);
-        }
+        self.release_all(&imported);
         let serial = self.renderer.serial;
         for item in items {
             self.renderer.textures.get_mut(item.texture).last_used = serial;

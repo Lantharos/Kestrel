@@ -130,7 +130,9 @@ impl Dispatch<XdgToplevelIconV1, Shared> for State {
                     .icon
                     .images
                     .retain(|known| (known.size, known.scale) != (image.size, image.scale));
-                draft.icon.images.push(image);
+                if draft.icon.images.len() < 8 {
+                    draft.icon.images.push(image);
+                }
             }
             _ => {}
         }
@@ -158,17 +160,24 @@ fn copy_image(buffer: &WlBuffer, scale: i32) -> Option<Image> {
         return None;
     };
     let (width, height) = shm.size;
-    if width != height || shm.format.fourcc != ARGB8888 || scale < 1 {
+    if width == 0
+        || width != height
+        || width > 512
+        || shm.format.fourcc != ARGB8888
+        || !(1..=8).contains(&scale)
+    {
         return None;
     }
     let row = width as usize * 4;
-    let pixels = shm.pool.with_bytes(|bytes| {
-        (0..height as usize)
-            .map(|y| shm.offset + y * shm.stride as usize)
-            .map(|start| bytes.get(start..start + row))
-            .collect::<Option<Vec<_>>>()
-            .map(|rows| rows.concat())
-    })?;
+    let byte_len = (height as usize).checked_mul(shm.stride as usize)?;
+    let pixels = shm.pool.read_range(shm.offset, byte_len, |bytes| {
+        let mut packed = Vec::with_capacity(row * height as usize);
+        for y in 0..height as usize {
+            let start = y * shm.stride as usize;
+            packed.extend_from_slice(bytes.get(start..start + row)?);
+        }
+        Some(packed)
+    })??;
     Some(Image {
         pixels: Arc::new(sealed(&pixels).ok()?),
         size: width,

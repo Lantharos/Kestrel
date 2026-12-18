@@ -33,21 +33,26 @@ impl Dispatch<WpPointerWarpV1, ()> for State {
         let wp_pointer_warp_v1::Request::WarpPointer { surface, x, y, .. } = request else {
             return;
         };
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
         let surface = surface.id();
         if state.seat.pointer_focus.as_ref() != Some(&surface) || state.pointer_locked() {
             return;
         }
-        let Some(origin) = state.global_origin(&surface) else {
+        let (Some(origin), Some((width, height))) = (
+            state.global_origin(&surface),
+            state.surfaces.get(&surface).and_then(|s| s.size()),
+        ) else {
             return;
         };
         let scale = f64::from(state.surface_x11_scale(&surface));
+        let local_x = (x / scale).clamp(0.0, f64::from(width.max(1)) - 1.0 / 256.0);
+        let local_y = (y / scale).clamp(0.0, f64::from(height.max(1)) - 1.0 / 256.0);
         let time = state.now();
         state.pointer_moved(
             time,
-            (
-                f64::from(origin.0) + x / scale,
-                f64::from(origin.1) + y / scale,
-            ),
+            (f64::from(origin.0) + local_x, f64::from(origin.1) + local_y),
         );
     }
 }

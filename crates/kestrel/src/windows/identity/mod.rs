@@ -46,17 +46,13 @@ pub(crate) fn identify(
     let app_id = games::steam_by_class(class, sandbox)
         .or_else(|| by_class(entries, class, sandbox))
         .or_else(|| games::steam_by_environment(&variables, sandbox))
-        .or_else(|| {
-            sandbox
-                .app_id()
-                .filter(|app| entries.exists(app))
-                .map(str::to_owned)
-        })
-        .or_else(|| {
-            class
+        .or_else(|| sandbox.app_id().map(str::to_owned))
+        .or_else(|| match sandbox {
+            Sandbox::Inside(_) => Some(String::new()),
+            Sandbox::Outside => class
                 .application
                 .clone()
-                .filter(|application| entries.exists(application))
+                .filter(|application| entries.exists(application)),
         })
         .unwrap_or_else(|| class.class.clone());
     let game = games::is_game(&app_id, class, &variables) || entries.is_game(&app_id);
@@ -64,9 +60,12 @@ pub(crate) fn identify(
 }
 
 fn by_class(entries: &DesktopEntries, class: &Class, sandbox: &Sandbox) -> Option<String> {
-    let allowed = |id: &String| match sandbox.app_id() {
-        Some(app) => id.starts_with(&format!("{app}.")) || id == app,
-        None => true,
+    let allowed = |id: &String| match sandbox {
+        Sandbox::Outside => true,
+        Sandbox::Inside(sandboxed) => match sandboxed.app_id.as_deref() {
+            Some(app) => id.starts_with(&format!("{app}.")) || id == app,
+            None => false,
+        },
     };
     [&class.instance, &class.class]
         .into_iter()

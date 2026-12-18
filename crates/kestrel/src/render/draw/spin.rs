@@ -57,12 +57,12 @@ impl Draw<'_> {
             padding: 0.0,
             sample: SOLID,
         };
-        self.bind_canvas(canvas.view, turn.tone);
+        self.bind_canvas(canvas.view, turn.tone, false);
         let canvas_size = (screen.0 * spin.scale, screen.1 * spin.scale);
         self.push(bytemuck::bytes_of(&quad(canvas_size, spin.angle, 1.0)));
         if let Some(picture) = spin.picture {
             let texture = self.renderer.textures.get(picture.texture);
-            self.bind_canvas(texture.view, turn.tone);
+            self.bind_canvas(texture.view, turn.tone, true);
             self.push(bytemuck::bytes_of(&quad(
                 picture.size,
                 picture.angle,

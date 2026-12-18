@@ -95,7 +95,7 @@ impl Readbacks {
 
 impl Renderer {
     pub(crate) fn create_readback(&mut self, len: u64) -> Result<u32, Error> {
-        let buffer = HostBuffer::new(&self.gpu, len, vk::BufferUsageFlags::TRANSFER_DST)?;
+        let buffer = HostBuffer::readback(&self.gpu, len)?;
         Ok(self.readbacks.insert(Into::Memory(buffer)))
     }
 
@@ -113,11 +113,11 @@ impl Renderer {
     }
 
     pub(crate) fn read(&mut self, id: u32, len: u64) -> Option<&[u8]> {
-        let Into::Memory(buffer) = &mut self.readbacks.kept.get_mut(&id)?.into else {
+        let Into::Memory(buffer) = &self.readbacks.kept.get(&id)?.into else {
             return None;
         };
         let len = len.min(buffer.capacity());
-        Some(buffer.slice_mut(0, len))
+        Some(buffer.read(&self.gpu, 0, len))
     }
 
     pub(crate) fn drop_readback(&mut self, id: u32) {

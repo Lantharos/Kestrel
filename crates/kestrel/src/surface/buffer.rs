@@ -2,6 +2,7 @@ use std::ffi::c_void;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex};
 
+use rustix::fs::{FileType, SealFlags, fcntl_get_seals, fstat};
 use rustix::mm::{MapFlags, MremapFlags, ProtFlags};
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
@@ -14,8 +15,13 @@ use crate::render::texture::{ClientFormat, DmabufParams};
 use crate::state::State;
 use crate::surface::{Attached, Content, SyncPoint};
 
+enum Backing {
+    Mapped(*mut c_void),
+    Unsealed,
+}
+
 struct Mapping {
-    pointer: *mut c_void,
+    backing: Backing,
     len: usize,
 }
 
@@ -26,20 +32,38 @@ pub(crate) struct ShmPool {
     fd: OwnedFd,
 }
 
+fn verify_backing_size(fd: &OwnedFd, len: usize) -> Result<(), Error> {
+    let stat = fstat(fd)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        return Err("shared memory pool must be a regular file".into());
+    }
+    if stat.st_size < 0 || (stat.st_size as u64) < len as u64 {
+        return Err("shared memory pool is smaller than requested".into());
+    }
+    Ok(())
+}
+
 impl ShmPool {
     pub(crate) fn new(fd: &OwnedFd, len: usize) -> Result<Self, Error> {
-        let pointer = unsafe {
-            rustix::mm::mmap(
-                std::ptr::null_mut(),
-                len,
-                ProtFlags::READ,
-                MapFlags::SHARED,
-                fd,
-                0,
-            )?
+        verify_backing_size(fd, len)?;
+        let sealed = fcntl_get_seals(fd).is_ok_and(|seals| seals.contains(SealFlags::SHRINK));
+        let backing = if sealed {
+            let pointer = unsafe {
+                rustix::mm::mmap(
+                    std::ptr::null_mut(),
+                    len,
+                    ProtFlags::READ,
+                    MapFlags::SHARED,
+                    fd,
+                    0,
+                )?
+            };
+            Backing::Mapped(pointer)
+        } else {
+            Backing::Unsealed
         };
         Ok(Self {
-            mapping: Mutex::new(Mapping { pointer, len }),
+            mapping: Mutex::new(Mapping { backing, len }),
             fd: fd.try_clone()?,
         })
     }
@@ -56,11 +80,18 @@ impl ShmPool {
             .mapping
             .lock()
             .expect("the pool lock is never poisoned");
-        if len <= mapping.len {
+        if len < mapping.len {
+            return Err("shared memory pools cannot shrink".into());
+        }
+        if len == mapping.len {
             return Ok(());
         }
-        mapping.pointer =
-            unsafe { rustix::mm::mremap(mapping.pointer, mapping.len, len, MremapFlags::MAYMOVE)? };
+        verify_backing_size(&self.fd, len)?;
+        let current_len = mapping.len;
+        if let Backing::Mapped(pointer) = &mut mapping.backing {
+            *pointer =
+                unsafe { rustix::mm::mremap(*pointer, current_len, len, MremapFlags::MAYMOVE)? };
+        }
         mapping.len = len;
         Ok(())
     }
@@ -74,12 +105,40 @@ impl ShmPool {
         Ok(())
     }
 
-    pub(crate) fn with_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
+    pub(crate) fn read_range<R>(
+        &self,
+        offset: usize,
+        len: usize,
+        read: impl FnOnce(&[u8]) -> R,
+    ) -> Option<R> {
         let mapping = self
             .mapping
             .lock()
             .expect("the pool lock is never poisoned");
-        read(unsafe { std::slice::from_raw_parts(mapping.pointer.cast(), mapping.len) })
+        if offset.checked_add(len)? > mapping.len {
+            return None;
+        }
+        match mapping.backing {
+            Backing::Mapped(pointer) => {
+                let bytes =
+                    unsafe { std::slice::from_raw_parts(pointer.cast::<u8>().add(offset), len) };
+                Some(read(bytes))
+            }
+            Backing::Unsealed => {
+                drop(mapping);
+                let mut buf = vec![0u8; len];
+                let mut done = 0;
+                while done < len {
+                    match rustix::io::pread(&self.fd, &mut buf[done..], (offset + done) as u64) {
+                        Ok(0) => return None,
+                        Ok(n) => done += n,
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => return None,
+                    }
+                }
+                Some(read(&buf))
+            }
+        }
     }
 }
 
@@ -89,7 +148,9 @@ impl Drop for ShmPool {
             .mapping
             .get_mut()
             .expect("the pool lock is never poisoned");
-        let _ = unsafe { rustix::mm::munmap(mapping.pointer, mapping.len) };
+        if let Backing::Mapped(pointer) = mapping.backing {
+            let _ = unsafe { rustix::mm::munmap(pointer, mapping.len) };
+        }
     }
 }
 

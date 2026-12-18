@@ -64,7 +64,8 @@ impl Renderer {
                 *rect = rect.grow(reach).intersect(full);
             }
         }
-        glass::spread_damage(items, &mut damage, full);
+        let panes = glass::panes(items, full);
+        glass::spread_damage(&panes, &mut damage);
         let changed = damage
             .iter()
             .fold(Rect::default(), |all, rect| all.union(*rect));
@@ -85,7 +86,7 @@ impl Renderer {
             let region = if fresh {
                 full
             } else {
-                glass::spread_region(items, view.history.since(Some(*rendered), full), full)
+                glass::spread_region(&panes, view.history.since(Some(*rendered), full))
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut());
             draw.capturing = true;
@@ -109,9 +110,8 @@ impl Renderer {
             full
         } else {
             glass::spread_region(
-                items,
+                &panes,
                 view.history.since(view.targets[index].rendered, full),
-                full,
             )
         };
         let output = TargetDraw::new(&self.gpu, view, index, readbacks)?;
@@ -133,7 +133,7 @@ impl Renderer {
             let region = if fresh || spin.is_some() {
                 full
             } else {
-                glass::spread_region(items, changed, full)
+                glass::spread_region(&panes, changed)
             };
             let turn = Turn {
                 transform: view.transform,

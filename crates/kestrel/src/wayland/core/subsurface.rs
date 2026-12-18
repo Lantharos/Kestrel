@@ -39,6 +39,7 @@ impl Dispatch<wl_subcompositor::WlSubcompositor, ()> for State {
         let (child, parent) = (surface.id(), parent.id());
         let valid = child != parent
             && !state.is_ancestor(&child, &parent)
+            && state.subsurface_depth(&parent) < 32
             && state.surfaces.get(&child).is_some_and(|surface| {
                 matches!(surface.role, Role::None | Role::Subsurface)
                     && surface.subsurface.is_none()
@@ -168,6 +169,25 @@ impl State {
         };
         stack.insert(if above { index + 1 } else { index }, child.clone());
         parent_surface.pending_stack = Some(stack);
+    }
+
+    fn subsurface_depth(&self, of: &ObjectId) -> usize {
+        let mut depth = 0;
+        let mut current = self
+            .surfaces
+            .get(of)
+            .and_then(|surface| surface.subsurface.as_ref());
+        while let Some(subsurface) = current {
+            depth += 1;
+            if depth >= 32 {
+                break;
+            }
+            current = self
+                .surfaces
+                .get(&subsurface.parent)
+                .and_then(|surface| surface.subsurface.as_ref());
+        }
+        depth
     }
 
     fn is_ancestor(&self, candidate: &ObjectId, of: &ObjectId) -> bool {

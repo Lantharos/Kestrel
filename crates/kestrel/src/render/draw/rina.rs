@@ -49,14 +49,16 @@ impl Draw<'_> {
         glass: &GlassDraw,
         pieces: &[GlassCut],
         region: Rect,
+        cached_frost: bool,
     ) {
         let size = self.size;
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
         let slab = glass.slab();
-        let source = if glass.frost > 0.0 {
+        let visible_slab = slab.intersect(full);
+        let source = if glass.frost > 0.0 && !cached_frost {
             let area = slab.grow(Material::Rina.reach(glass.frost)).intersect(full);
             self.barrier(image, &ATTACHMENT, &SAMPLED);
-            self.blur_chain(view, size, area, area, 0..Material::Rina.levels());
+            self.blur_chain(view, size, area, visible_slab, 0..Material::Rina.levels());
             &SAMPLED
         } else {
             &ATTACHMENT
@@ -73,11 +75,13 @@ impl Draw<'_> {
                 .expect("clear glass needs a backdrop");
             let (target, texture) = (backdrop.image, backdrop.view);
             self.barrier(image, source, &COPY_SOURCE);
-            self.copy_backdrop(image, target, slab.intersect(full));
+            self.copy_backdrop(image, target, visible_slab);
             self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
             texture
         } else {
-            self.barrier(image, source, &ATTACHMENT);
+            if !cached_frost {
+                self.barrier(image, source, &ATTACHMENT);
+            }
             level
         };
         self.begin(view, size, region, None);
@@ -129,7 +133,8 @@ impl Draw<'_> {
         }
     }
 
-    fn bind_rina(&self, backdrop: vk::ImageView, frost: vk::ImageView, lenses: Lenses) {
+    fn bind_rina(&mut self, backdrop: vk::ImageView, frost: vk::ImageView, lenses: Lenses) {
+        self.bind_pipeline(self.renderer.pipelines.rina);
         let device = &self.renderer.gpu.device;
         let pipelines = &self.renderer.pipelines;
         let sampled = |view| {
@@ -144,7 +149,6 @@ impl Draw<'_> {
             .offset(lenses.offset)
             .range(LENS_BYTES)];
         unsafe {
-            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipelines.rina);
             device.cmd_push_descriptor_set(
                 self.cmd,
                 vk::PipelineBindPoint::GRAPHICS,
@@ -172,16 +176,7 @@ impl Draw<'_> {
         }
     }
 
-    pub(super) fn filter_source(
-        &mut self,
-        image: vk::Image,
-        view: vk::ImageView,
-        region: Rect,
-        work: Rect,
-    ) -> vk::ImageView {
-        unsafe {
-            self.renderer.gpu.device.cmd_end_rendering(self.cmd);
-        }
+    pub(super) fn filter_source(&mut self, image: vk::Image, work: Rect) -> vk::ImageView {
         self.barrier(image, &ATTACHMENT, &COPY_SOURCE);
         let backdrop = self
             .blur
@@ -191,7 +186,6 @@ impl Draw<'_> {
         let (source, texture) = (backdrop.image, backdrop.view);
         self.copy_backdrop(image, source, work);
         self.barrier(image, &COPY_SOURCE, &ATTACHMENT);
-        self.begin(view, self.size, region, None);
         texture
     }
 

@@ -68,10 +68,10 @@ impl Dispatch<ExtDataControlSourceV1, Mutex<Vec<String>>> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         if let ext_data_control_source_v1::Request::Offer { mime_type } = request {
-            mime_types
-                .lock()
-                .expect("source locks are never poisoned")
-                .push(mime_type);
+            let mut list = mime_types.lock().expect("source locks are never poisoned");
+            if list.len() < 128 {
+                list.push(mime_type);
+            }
         }
     }
 
@@ -90,13 +90,20 @@ impl Dispatch<ExtDataControlSourceV1, Mutex<Vec<String>>> for State {
 impl Dispatch<ExtDataControlDeviceV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtDataControlDeviceV1,
         request: ext_data_control_device_v1::Request,
         _: &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if state.lock.locked
+            || !client
+                .get_data::<ClientState>()
+                .is_some_and(|data| data.trust.may_share_clipboard(&state.permitted))
+        {
+            return;
+        }
         if let ext_data_control_device_v1::Request::SetSelection { source } = request {
             state.set_selection(source.map(Selection::Control));
         }
@@ -109,13 +116,20 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
 impl Dispatch<ExtDataControlOfferV1, Selection> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtDataControlOfferV1,
         request: ext_data_control_offer_v1::Request,
         selection: &Selection,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if state.lock.locked
+            || !client
+                .get_data::<ClientState>()
+                .is_some_and(|data| data.trust.may_share_clipboard(&state.permitted))
+        {
+            return;
+        }
         if let ext_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
             state.receive_selection(selection, mime_type, fd);
         }
@@ -124,12 +138,24 @@ impl Dispatch<ExtDataControlOfferV1, Selection> for State {
 
 impl State {
     pub(crate) fn announce_to_controls(&self) {
+        if self.lock.locked {
+            return;
+        }
         for device in &self.seat.control_devices {
             self.offer_to_control(device);
         }
     }
 
     fn offer_to_control(&self, device: &ExtDataControlDeviceV1) {
+        if self.lock.locked
+            || !device.client().is_some_and(|client| {
+                client
+                    .get_data::<ClientState>()
+                    .is_some_and(|data| data.trust.may_share_clipboard(&self.permitted))
+            })
+        {
+            return;
+        }
         let offer = self.control_offer(device);
         device.selection(offer.as_ref());
     }

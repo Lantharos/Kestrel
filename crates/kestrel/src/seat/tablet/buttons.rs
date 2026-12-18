@@ -90,6 +90,9 @@ impl State {
     }
 
     fn press_action(&mut self, id: u64, time: u32, setting: &PenButton) -> Sent {
+        if self.lock.locked {
+            return Sent::Nothing;
+        }
         match setting.action {
             PenAction::Middle => self.press_button(id, time, BTN_STYLUS, BTN_MIDDLE),
             PenAction::Right => self.press_button(id, time, BTN_STYLUS2, BTN_RIGHT),

@@ -79,7 +79,7 @@ impl Poller {
         }
     }
 
-    pub(crate) fn wait(&mut self) -> Result<Vec<u64>, Error> {
+    pub(crate) fn wait_into(&mut self, tokens: &mut Vec<u64>) -> Result<(), Error> {
         loop {
             self.events.clear();
             match epoll::wait(
@@ -92,6 +92,8 @@ impl Poller {
             };
             break;
         }
-        Ok(self.events.iter().map(|event| event.data.u64()).collect())
+        tokens.clear();
+        tokens.extend(self.events.iter().map(|event| event.data.u64()));
+        Ok(())
     }
 }

@@ -14,6 +14,7 @@ pub(crate) use launches::Launches;
 
 const RECENT_INPUTS: usize = 32;
 const TOKEN_LIFETIME: Duration = Duration::from_secs(60);
+const MAX_TOKENS: usize = 256;
 
 struct Token {
     inputs: Option<u64>,
@@ -72,15 +73,34 @@ impl Activation {
         self.tokens
             .retain(|_, token| now.duration_since(token.made) < TOKEN_LIFETIME);
         self.next += 1;
-        let name = format!("kestrel-{}-{}", std::process::id(), self.next);
-        self.tokens
-            .insert(name.clone(), Token { inputs, made: now });
+        let name = random_token(self.next);
+        if self.tokens.len() < MAX_TOKENS {
+            self.tokens
+                .insert(name.clone(), Token { inputs, made: now });
+        }
         name
     }
 
     fn take(&mut self, token: &str) -> Option<u64> {
         self.tokens.remove(token)?.inputs
     }
+}
+
+fn random_token(fallback: u64) -> String {
+    let mut bytes = [0u8; 16];
+    let got = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
+    if got != bytes.len() as isize {
+        let pid = std::process::id();
+        bytes[..4].copy_from_slice(&pid.to_ne_bytes());
+        bytes[8..].copy_from_slice(&fallback.to_ne_bytes());
+    }
+    let mut token = String::with_capacity(40);
+    token.push_str("kestrel-");
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut token, "{byte:02x}");
+    }
+    token
 }
 
 impl State {

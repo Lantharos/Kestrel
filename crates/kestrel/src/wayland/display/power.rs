@@ -7,6 +7,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 
 use crate::backend::DisplayRequest;
 use crate::state::State;
+use crate::wayland::unconfined;
 
 pub(crate) struct DisplayPower {
     pub(crate) on: bool,
@@ -51,6 +52,10 @@ impl State {
 }
 
 impl GlobalDispatch<KestrelDisplayPowerManagerV1, ()> for State {
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
+    }
+
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,

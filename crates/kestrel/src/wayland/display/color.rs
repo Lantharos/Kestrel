@@ -8,8 +8,13 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 impl GlobalDispatch<KestrelColorManagerV1, ()> for State {
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
+    }
+
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,

@@ -3,8 +3,13 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 impl GlobalDispatch<KestrelPensV1, ()> for State {
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
+    }
+
     fn bind(
         state: &mut Self,
         _: &DisplayHandle,

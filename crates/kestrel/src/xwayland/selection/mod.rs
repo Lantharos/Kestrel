@@ -19,6 +19,7 @@ const NONE: u32 = 0;
 #[derive(Default)]
 pub(crate) struct Selections {
     owned: bool,
+    generation: u64,
     offered: Vec<(String, u32)>,
     properties: HashMap<(u32, u32), u32>,
     incoming: HashMap<u32, Incoming>,
@@ -55,7 +56,7 @@ impl State {
         let bridge = &mut wm.selections;
         let owner = match &self.seat.selection {
             Some(Selection::Client(_) | Selection::Control(_)) => Some(wm.window),
-            Some(Selection::X11(_)) => {
+            Some(Selection::X11(_, _)) => {
                 bridge.owned = false;
                 None
             }
@@ -70,7 +71,7 @@ impl State {
     }
 
     pub(crate) fn forget_x11_selections(&mut self) {
-        if matches!(self.seat.selection, Some(Selection::X11(_))) {
+        if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
             self.set_selection(None);
         }
     }

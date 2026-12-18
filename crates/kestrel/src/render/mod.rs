@@ -382,8 +382,8 @@ impl Renderer {
             return Ok(());
         }
         self.frames[self.current].begin(&self.gpu)?;
-        self.staging[self.current].reset();
-        self.uniforms[self.current].reset();
+        self.staging[self.current].reset(&self.gpu);
+        self.uniforms[self.current].reset(&self.gpu);
         self.serial += 1;
         self.begun = true;
         Ok(())
@@ -459,14 +459,12 @@ impl Renderer {
     }
 
     pub(crate) fn settle_view(&mut self, id: u32) -> Result<(), Error> {
-        let view = &self.views[&id];
+        let view = self.views.get_mut(&id).expect("outputs keep their view");
         if view.transform != Transform::Normal || view.canvas.is_none() {
             return Ok(());
         }
-        self.gpu.wait_idle()?;
-        let view = self.views.get_mut(&id).expect("outputs keep their view");
         if let Some(canvas) = view.canvas.take() {
-            canvas.destroy(&self.gpu);
+            self.retired_levels.push((self.serial, canvas));
         }
         view.resized = true;
         Ok(())
@@ -486,6 +484,7 @@ impl Renderer {
         let old = std::mem::replace(&mut self.gpu, gpu);
         destroy_frames(&mut self.frames, &mut self.staging, &old);
         destroy_staging(&mut self.uniforms, &old);
+        self.effects.destroy(&old.device);
         self.retire_all(&old);
         self.readbacks.destroy(&old);
         for view in self.views.values_mut() {
@@ -496,8 +495,10 @@ impl Renderer {
             self.textures.remove(grain);
         }
         let lost = self.textures.lose(&old);
+        let new_layout = pipelines.layout;
         std::mem::replace(&mut self.pipelines, pipelines).destroy(&old);
         old.destroy();
+        self.effects = effects::Programs::new(self.gpu.device.clone(), new_layout);
         self.frames = frames;
         self.staging = (0..FRAMES_IN_FLIGHT).map(|_| Staging::uploads()).collect();
         self.uniforms = (0..FRAMES_IN_FLIGHT).map(|_| Staging::uniforms()).collect();

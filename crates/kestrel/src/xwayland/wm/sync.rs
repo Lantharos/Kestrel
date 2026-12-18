@@ -12,6 +12,7 @@ impl State {
             return;
         };
         let atoms = wm.atoms;
+        let mut changed = false;
         let mut stack = Vec::with_capacity(wm.stack.len());
         for window in &self.windows.stack {
             let Shell::X11(id) = window.shell else {
@@ -29,30 +30,39 @@ impl State {
             )));
             if x11.geometry != rect {
                 wm.configure(id, rect);
+                changed = true;
             }
-            wm.set_edges(
+            changed |= wm.set_edges(
                 id,
                 gtk_edges(window, self.rounded_windows, self.gapless_tiles),
             );
-            wm.set_net_state(id, net_state(&atoms, window));
+            let (states, len) = net_state(&atoms, window);
+            changed |= wm.set_net_state(id, &states[..len]);
         }
-        let focus = self
-            .windows
-            .focused
-            .as_ref()
-            .and_then(|focused| self.windows.window(focused))
-            .filter(|window| window.visible())
-            .and_then(|window| match window.shell {
-                Shell::X11(id) => Some(id),
-                Shell::Xdg { .. } => None,
-            });
+        let focus = (!self.lock.locked)
+            .then(|| {
+                self.windows
+                    .focused
+                    .as_ref()
+                    .and_then(|focused| self.windows.window(focused))
+                    .filter(|window| window.visible())
+                    .and_then(|window| match window.shell {
+                        Shell::X11(id) => Some(id),
+                        Shell::Xdg { .. } => None,
+                    })
+            })
+            .flatten();
         if focus != wm.focus {
             wm.set_focus(focus);
+            changed = true;
         }
         if stack != wm.stack {
             wm.restack(stack);
+            changed = true;
         }
-        let _ = wm.connection.flush();
+        if changed {
+            let _ = wm.connection.flush();
+        }
     }
 
     pub(crate) fn rescale_x11_windows(&mut self) {
@@ -113,16 +123,21 @@ fn gtk_edges(window: &Window, rounded: bool, gapless: bool) -> u32 {
         })
 }
 
-fn net_state(atoms: &Atoms, window: &Window) -> Vec<u32> {
-    [
+fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 6], usize) {
+    let mut states = [0; 6];
+    let mut len = 0;
+    for (enabled, atom) in [
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_VERT),
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_HORZ),
         (window.fullscreen, atoms._NET_WM_STATE_FULLSCREEN),
         (window.minimized, atoms._NET_WM_STATE_HIDDEN),
         (window.activated, atoms._NET_WM_STATE_FOCUSED),
         (window.urgent, atoms._NET_WM_STATE_DEMANDS_ATTENTION),
-    ]
-    .into_iter()
-    .filter_map(|(enabled, atom)| enabled.then_some(atom))
-    .collect()
+    ] {
+        if enabled {
+            states[len] = atom;
+            len += 1;
+        }
+    }
+    (states, len)
 }

@@ -90,6 +90,7 @@ pub(crate) struct Pipelines {
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) surface: vk::Pipeline,
     pub(crate) finish: vk::Pipeline,
+    pub(crate) finish_blend: vk::Pipeline,
     pub(crate) down: vk::Pipeline,
     pub(crate) up: vk::Pipeline,
     pub(crate) glass: vk::Pipeline,
@@ -109,12 +110,12 @@ impl Pipelines {
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .descriptor_count(1)
-                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+                .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
             vk::DescriptorSetLayoutBinding::default()
                 .binding(1)
                 .descriptor_type(vk::DescriptorType::SAMPLER)
                 .descriptor_count(1)
-                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+                .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT),
             vk::DescriptorSetLayoutBinding::default()
                 .binding(2)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
@@ -169,14 +170,95 @@ impl Pipelines {
                 None,
             )
         };
+        let surface_module = shader_module(device, SURFACE_SPIRV)?;
+        let surface = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_main",
+            true,
+        );
+        let finish = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_finish",
+            false,
+        );
+        let finish_blend = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_finish",
+            true,
+        );
+        unsafe { device.destroy_shader_module(surface_module, None) };
+        let (surface, finish, finish_blend) = (surface?, finish?, finish_blend?);
+
+        let blur_module = shader_module(device, BLUR_SPIRV)?;
+        let down = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_down",
+            false,
+        );
+        let up = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_up",
+            false,
+        );
+        let glass = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_glass",
+            true,
+        );
+        let outline = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_outline",
+            true,
+        );
+        let maris = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_maris",
+            true,
+        );
+        unsafe { device.destroy_shader_module(blur_module, None) };
+        let (down, up, glass, outline, maris) = (down?, up?, glass?, outline?, maris?);
+
         Ok(Self {
-            surface: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_main", true)?,
-            finish: pipeline(gpu, layout, format, SURFACE_SPIRV, c"fs_finish", true)?,
-            down: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_down", false)?,
-            up: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_up", false)?,
-            glass: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_glass", true)?,
-            outline: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_outline", true)?,
-            maris: pipeline(gpu, layout, format, BLUR_SPIRV, c"fs_maris", true)?,
+            surface,
+            finish,
+            finish_blend,
+            down,
+            up,
+            glass,
+            outline,
+            maris,
             rina: pipeline(gpu, layout, format, RINA_SPIRV, c"fs_main", true)?,
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
@@ -191,6 +273,7 @@ impl Pipelines {
             for pipeline in [
                 self.surface,
                 self.finish,
+                self.finish_blend,
                 self.down,
                 self.up,
                 self.glass,
@@ -210,6 +293,13 @@ impl Pipelines {
     }
 }
 
+fn shader_module(device: &ash::Device, spirv: &[u8]) -> Result<vk::ShaderModule, Error> {
+    let code = ash::util::read_spv(&mut Cursor::new(spirv))?;
+    Ok(unsafe {
+        device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?
+    })
+}
+
 fn pipeline(
     gpu: &Gpu,
     layout: vk::PipelineLayout,
@@ -218,11 +308,7 @@ fn pipeline(
     fragment: &std::ffi::CStr,
     blend: bool,
 ) -> Result<vk::Pipeline, Error> {
-    let code = ash::util::read_spv(&mut Cursor::new(spirv))?;
-    let module = unsafe {
-        gpu.device
-            .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?
-    };
+    let module = shader_module(&gpu.device, spirv)?;
     let result = stages(&gpu.device, layout, format, module, module, fragment, blend);
     unsafe {
         gpu.device.destroy_shader_module(module, None);

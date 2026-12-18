@@ -31,21 +31,23 @@ impl CursorPainter {
         let scale = state.largest_scale() * state.zoom_factor() * growth;
         let serial = state.cursor_theme.serial();
         let theme_size = f64::from(state.cursor_theme.size());
-        let picture = shape.and_then(|shape| {
-            let picture = state.cursor_theme.picture(shape, scale, LIMIT)?;
-            Some((shape, picture))
-        });
-        let wanted = picture.as_ref().map(|(shape, picture)| Painted {
-            shape: *shape,
-            nominal: picture.nominal,
-            serial,
+        let wanted = shape.and_then(|shape| {
+            let nominal = state.cursor_theme.nominal(shape, scale, LIMIT)?;
+            Some(Painted {
+                shape,
+                nominal,
+                serial,
+            })
         });
         if self.painted != Some(wanted) {
             self.painted = Some(wanted);
-            let image = picture.map(|(_, picture)| CursorImage {
-                size: picture.size,
-                hotspot: picture.hotspot,
-                pixels: picture.pixels,
+            let image = wanted.and_then(|painted| {
+                let picture = state.cursor_theme.picture(painted.shape, scale, LIMIT)?;
+                Some(CursorImage {
+                    size: picture.size,
+                    hotspot: picture.hotspot,
+                    pixels: picture.pixels,
+                })
             });
             state.set_software_cursor(image)?;
         }

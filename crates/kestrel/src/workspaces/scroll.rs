@@ -80,6 +80,9 @@ struct Frame {
 
 impl State {
     pub(crate) fn workspace_scroll(&mut self, event: &AxisEvent) -> bool {
+        if self.lock.locked || crate::confinement::kiosk() {
+            return false;
+        }
         let scroll = &mut self.workspaces.scroll;
         if !scroll.taken && !scroll.swiping && !self.super_held() {
             return false;
@@ -103,7 +106,7 @@ impl State {
     }
 
     pub(crate) fn workspace_scroll_frame(&mut self) -> bool {
-        if !self.workspaces.scroll.taken {
+        if self.lock.locked || crate::confinement::kiosk() || !self.workspaces.scroll.taken {
             return false;
         }
         let time = self.now();

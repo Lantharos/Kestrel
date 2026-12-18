@@ -24,7 +24,7 @@ pub(crate) fn everything(paints_cursor: bool) -> Result<(Image, Vec<Placed>), Er
         .map(|display| {
             let target = Target::Output(Some(display.name.clone()));
             let (constraints, bgra) = Capture::new(&target, paints_cursor)?.shot()?;
-            let image = Image::from_capture(&constraints, &bgra);
+            let image = Image::from_capture(&constraints, bgra);
             Ok(Shot { display, image })
         })
         .collect::<Result<Vec<_>, Error>>()?;

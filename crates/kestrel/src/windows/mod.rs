@@ -261,6 +261,13 @@ impl Windows {
     }
 
     pub(crate) fn geometry_origin(&self, surface: &ObjectId) -> Option<(i32, i32)> {
+        self.geometry_origin_depth(surface, 0)
+    }
+
+    fn geometry_origin_depth(&self, surface: &ObjectId, depth: usize) -> Option<(i32, i32)> {
+        if depth >= 32 {
+            return None;
+        }
         if let Some(window) = self.window(surface) {
             return window.mapped.then_some(window.position);
         }
@@ -275,10 +282,11 @@ impl Windows {
                 .then_some((window.position.0, window.position.1 + sheet.top));
         }
         if let Some(popup) = self.popup(surface) {
-            let parent = self.geometry_origin(popup.parent.as_ref()?)?;
-            return popup
-                .mapped
-                .then_some((parent.0 + popup.placement.x0, parent.1 + popup.placement.y0));
+            let parent = self.geometry_origin_depth(popup.parent.as_ref()?, depth + 1)?;
+            return popup.mapped.then_some((
+                parent.0.saturating_add(popup.placement.x0),
+                parent.1.saturating_add(popup.placement.y0),
+            ));
         }
         if let Some(unmanaged) = self.unmanaged.iter().find(|item| item.surface == *surface) {
             return Some(unmanaged.position);
@@ -318,8 +326,15 @@ impl Windows {
 
     pub(crate) fn root_of(&self, surface: &ObjectId) -> ObjectId {
         let mut current = surface.clone();
-        while let Some(parent) = self.popup(&current).and_then(|popup| popup.parent.clone()) {
+        let mut depth = 0;
+        while depth < 32
+            && let Some(parent) = self.popup(&current).and_then(|popup| popup.parent.clone())
+        {
+            if parent == current {
+                break;
+            }
             current = parent;
+            depth += 1;
         }
         match self
             .window_of_bar(&current)

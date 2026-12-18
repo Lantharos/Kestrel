@@ -8,7 +8,10 @@ impl Renderer {
         let noise: &[u8; 64 * 64] = include_bytes!("../shaders/blue-noise.r8");
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).unwrap();
         let texture = self.create_shm_texture((64, 64), format)?;
-        let pixels: Vec<_> = noise.iter().flat_map(|&v| [v, v, v, 255]).collect();
+        let mut pixels = Vec::with_capacity(noise.len() * 4);
+        for &v in noise {
+            pixels.extend_from_slice(&[v, v, v, 255]);
+        }
         self.upload(
             texture,
             &ShmUpload {
@@ -23,7 +26,7 @@ impl Renderer {
     }
 }
 
-struct Pane {
+pub(super) struct Pane {
     rect: Rect,
     seen: Rect,
     covered: bool,
@@ -55,14 +58,20 @@ impl GlassDraw {
     }
 }
 
-fn panes(items: &[DrawItem], full: Rect) -> Vec<Pane> {
+pub(super) fn panes(items: &[DrawItem], full: Rect) -> Vec<Pane> {
     let mut panes = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let Some(glass) = &item.glass else {
             continue;
         };
+        if glass.wallpaper {
+            continue;
+        }
         let reach = glass.material.reach(glass.frost);
         let rects = glass.rects();
+        if rects.is_empty() {
+            continue;
+        }
         let above: Vec<Rect> = items[index + 1..]
             .iter()
             .map(DrawItem::bounds)
@@ -91,8 +100,8 @@ fn sticks_out(part: Rect, pane: Rect) -> bool {
     !part.is_empty() && part.intersect(pane) != part
 }
 
-pub(super) fn spread_damage(items: &[DrawItem], damage: &mut Vec<Rect>, full: Rect) {
-    for pane in panes(items, full) {
+pub(super) fn spread_damage(panes: &[Pane], damage: &mut Vec<Rect>) {
+    for pane in panes {
         if damage
             .iter()
             .any(|rect| !rect.intersect(pane.seen).is_empty())
@@ -102,8 +111,10 @@ pub(super) fn spread_damage(items: &[DrawItem], damage: &mut Vec<Rect>, full: Re
     }
 }
 
-pub(super) fn spread_region(items: &[DrawItem], region: Rect, full: Rect) -> Rect {
-    let panes = panes(items, full);
+pub(super) fn spread_region(panes: &[Pane], region: Rect) -> Rect {
+    if panes.is_empty() {
+        return region;
+    }
     let mut region = region;
     loop {
         let grown = panes

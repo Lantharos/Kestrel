@@ -91,12 +91,16 @@ impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
         self.health.frame_started();
         if self.damaged {
-            self.update_scene()?;
+            let layout_changed = self.update_scene()?;
             self.track_pointers();
             self.update_remote_devices();
-            self.update_overlaps();
-            self.update_window_outputs();
-            self.visual_layout();
+            if layout_changed {
+                self.update_overlaps();
+                self.update_window_outputs();
+            }
+            if layout_changed || self.needs_visual_layout() {
+                self.visual_layout();
+            }
         }
         self.forget_scanouts(backend);
         if !self.display_power.on {
@@ -214,7 +218,7 @@ impl State {
             .map(Output::key)
     }
 
-    fn update_scene(&mut self) -> Result<(), Error> {
+    fn update_scene(&mut self) -> Result<bool, Error> {
         self.damaged = false;
         self.advance_motions();
         if self.snapshots_pending() {
@@ -231,7 +235,7 @@ impl State {
             }
         }
         self.changed_windows(&elements);
-        let mut damage = self.scene_damage(&elements);
+        let (mut damage, layout_changed) = self.scene_damage(&elements);
         if self.scene.scheme != self.scheme {
             self.scene.scheme = self.scheme;
             damage.extend(
@@ -246,8 +250,10 @@ impl State {
         self.scene_changed_under_pointer(&damage);
         self.scene.frosting = self.frosting();
         self.tell_input_popups();
-        self.update_surface_outputs();
-        self.refresh_feedback();
+        if layout_changed {
+            self.update_surface_outputs();
+            self.refresh_feedback();
+        }
         let zoom = self.zoom();
         for output in &mut self.outputs {
             let bounds = output.rect();
@@ -266,7 +272,7 @@ impl State {
                 output.damage.push(all);
             }
         }
-        Ok(())
+        Ok(layout_changed)
     }
 
     pub(crate) fn items_for(&self, output: &Output, lifted_too: bool) -> Vec<DrawItem> {
@@ -461,17 +467,31 @@ impl State {
         if let (Some(content), Some(BufferData::Shm(shm))) =
             (surface.content, buffer.data::<BufferData>())
         {
-            let renderer = &mut self.renderer;
-            shm.pool.with_bytes(|bytes| {
-                renderer.upload(
-                    content.texture,
-                    &ShmUpload {
-                        pixels: &bytes[shm.offset..],
-                        stride: shm.stride,
-                        damage: &damage,
-                    },
-                )
-            })?;
+            let height = content.buffer_size.1 as i32;
+            let bounds = Rect::new(0, 0, content.buffer_size.0 as i32, height);
+            let max_y = damage
+                .iter()
+                .map(|rect| rect.intersect(bounds))
+                .filter(|rect| !rect.is_empty())
+                .map(|rect| rect.y1)
+                .max()
+                .unwrap_or(0);
+            if max_y > 0 {
+                let byte_len = max_y as usize * shm.stride as usize;
+                let renderer = &mut self.renderer;
+                if let Some(result) = shm.pool.read_range(shm.offset, byte_len, |bytes| {
+                    renderer.upload(
+                        content.texture,
+                        &ShmUpload {
+                            pixels: bytes,
+                            stride: shm.stride,
+                            damage: &damage,
+                        },
+                    )
+                }) {
+                    result?;
+                }
+            }
         }
         Ok(())
     }

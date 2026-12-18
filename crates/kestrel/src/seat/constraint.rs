@@ -142,32 +142,31 @@ impl State {
             return (x, y);
         };
         let surface = Rect::new(0, 0, size.0, size.1);
-        let areas: Vec<Rect> = match &constraint.region {
+        let local = (x - f64::from(origin.0), y - f64::from(origin.1));
+        let clamp_to = |area: Rect| {
+            (
+                local
+                    .0
+                    .clamp(f64::from(area.x0), f64::from(area.x1) - 1.0 / 256.0),
+                local
+                    .1
+                    .clamp(f64::from(area.y0), f64::from(area.y1) - 1.0 / 256.0),
+            )
+        };
+        let nearest = match &constraint.region {
             Some(region) => region
                 .rects()
                 .iter()
                 .map(|rect| rect.intersect(surface))
                 .filter(|rect| !rect.is_empty())
-                .collect(),
-            None => vec![surface],
+                .map(clamp_to)
+                .min_by(|a, b| {
+                    let distance =
+                        |point: &(f64, f64)| (point.0 - local.0).hypot(point.1 - local.1);
+                    distance(a).total_cmp(&distance(b))
+                }),
+            None => Some(clamp_to(surface)),
         };
-        let local = (x - f64::from(origin.0), y - f64::from(origin.1));
-        let nearest = areas
-            .iter()
-            .map(|area| {
-                (
-                    local
-                        .0
-                        .clamp(f64::from(area.x0), f64::from(area.x1) - 1.0 / 256.0),
-                    local
-                        .1
-                        .clamp(f64::from(area.y0), f64::from(area.y1) - 1.0 / 256.0),
-                )
-            })
-            .min_by(|a, b| {
-                let distance = |point: &(f64, f64)| (point.0 - local.0).hypot(point.1 - local.1);
-                distance(a).total_cmp(&distance(b))
-            });
         nearest.map_or((x, y), |point| {
             (point.0 + f64::from(origin.0), point.1 + f64::from(origin.1))
         })

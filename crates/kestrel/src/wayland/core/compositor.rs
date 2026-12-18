@@ -123,25 +123,36 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                     return;
                 }
                 pending.buffer = Some(buffer);
-                pending.offset.0 += x;
-                pending.offset.1 += y;
+                pending.offset.0 = pending.offset.0.saturating_add(x);
+                pending.offset.1 = pending.offset.1.saturating_add(y);
             }
             wl_surface::Request::Damage {
                 x,
                 y,
                 width,
                 height,
-            } => pending.damage.push(client_damage(x, y, width, height)),
+            } => {
+                if pending.damage.len() < 128 {
+                    pending.damage.push(client_damage(x, y, width, height));
+                }
+            }
             wl_surface::Request::DamageBuffer {
                 x,
                 y,
                 width,
                 height,
-            } => pending
-                .buffer_damage
-                .push(client_damage(x, y, width, height)),
+            } => {
+                if pending.buffer_damage.len() < 128 {
+                    pending
+                        .buffer_damage
+                        .push(client_damage(x, y, width, height));
+                }
+            }
             wl_surface::Request::Frame { callback } => {
-                pending.callbacks.push(data_init.init(callback, ()));
+                let callback = data_init.init(callback, ());
+                if pending.callbacks.len() < 64 {
+                    pending.callbacks.push(callback);
+                }
             }
             wl_surface::Request::SetInputRegion { region } => {
                 pending.input = Some(region.as_ref().map(region_snapshot));
@@ -150,16 +161,18 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 pending.opaque = Some(region.as_ref().map(region_snapshot));
             }
             wl_surface::Request::SetBufferScale { scale } => {
-                if scale < 1 {
-                    resource
-                        .post_error(wl_surface::Error::InvalidScale, "buffer scales start at 1");
+                if !(1..=16).contains(&scale) {
+                    resource.post_error(
+                        wl_surface::Error::InvalidScale,
+                        "buffer scales must be between 1 and 16",
+                    );
                     return;
                 }
                 pending.scale = Some(scale);
             }
             wl_surface::Request::Offset { x, y } => {
-                pending.offset.0 += x;
-                pending.offset.1 += y;
+                pending.offset.0 = pending.offset.0.saturating_add(x);
+                pending.offset.1 = pending.offset.1.saturating_add(y);
             }
             _ => {}
         }

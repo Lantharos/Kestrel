@@ -64,6 +64,9 @@ impl Dispatch<KestrelAlertV1, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if matches!(request, kestrel_alert_v1::Request::Destroy) {
+            return;
+        }
         let Some(alert) = state.alerts.get_mut(&resource.id()) else {
             return;
         };

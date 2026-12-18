@@ -1,5 +1,7 @@
 const CORNER_REACH: f32 = 1.8666667;
 const CORNER_CUT: f32 = 0.29289322;
+const SQUIRCLE_N: f32 = 4.0611372;
+const SQUIRCLE_INV_N: f32 = 0.24623645;
 
 struct Outline {
     distance: f32,
@@ -28,9 +30,11 @@ fn outline(p: vec2<f32>, half_size: vec2<f32>, radius: f32, round: f32) -> Outli
             return flat;
         }
     }
-    let n = log(0.5) / log(1.0 - CORNER_CUT * circle / reach);
+    let clamped = radius * CORNER_REACH > limit;
+    let n = select(SQUIRCLE_N, log(0.5) / log(1.0 - CORNER_CUT * circle / reach), clamped);
+    let inv_n = select(SQUIRCLE_INV_N, 1.0 / n, clamped);
     let o = q / reach;
-    let l = pow(pow(o.x, n) + pow(o.y, n), 1.0 / n);
+    let l = pow(pow(o.x, n) + pow(o.y, n), inv_n);
     let slope = pow(o / l, vec2<f32>(n - 1.0));
     let magnitude = length(slope);
     return Outline((l - 1.0) * reach / magnitude, sign(p) * slope / magnitude);

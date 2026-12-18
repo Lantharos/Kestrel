@@ -12,7 +12,6 @@ use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, X11Window};
 
 const STATE_REMOVE: u32 = 0;
 const STATE_ADD: u32 = 1;
-const SOURCE_PAGER: u32 = 2;
 const MOVE: u32 = 8;
 const CANCEL: u32 = 11;
 const RESIZE_EDGES: [u32; 8] = [
@@ -228,13 +227,14 @@ impl State {
             return;
         };
         if event.type_ == atoms._NET_ACTIVE_WINDOW {
-            let focused_x11 = self
-                .windows
-                .focused
-                .as_ref()
-                .and_then(|focused| self.windows.window(focused))
-                .is_none_or(|window| matches!(window.shell, Shell::X11(_)));
-            if data[0] == SOURCE_PAGER || focused_x11 {
+            let focused_x11 = !self.lock.locked
+                && self
+                    .windows
+                    .focused
+                    .as_ref()
+                    .and_then(|focused| self.windows.window(focused))
+                    .is_none_or(|window| matches!(window.shell, Shell::X11(_)));
+            if focused_x11 {
                 self.activate_window(&surface);
             } else {
                 self.set_urgent(&surface, true);
@@ -242,12 +242,19 @@ impl State {
         } else if event.type_ == atoms.WM_CHANGE_STATE && data[0] == ICONIC_STATE {
             self.minimize_window(&surface);
         } else if event.type_ == atoms._NET_WM_MOVERESIZE {
+            let pointer_on_surface = !self.lock.locked
+                && self.seat.buttons > 0
+                && self
+                    .seat
+                    .pointer_focus
+                    .as_ref()
+                    .is_some_and(|focus| self.windows.root_of(focus) == surface);
             match data[2] {
-                MOVE if self.seat.buttons > 0 => self.start_move(&surface),
+                MOVE if pointer_on_surface => self.start_move(&surface),
                 CANCEL => {
                     self.end_grab();
                 }
-                direction if self.seat.buttons > 0 => {
+                direction if pointer_on_surface => {
                     if let Some(&edges) = RESIZE_EDGES.get(direction as usize) {
                         self.start_resize(&surface, edges);
                     }

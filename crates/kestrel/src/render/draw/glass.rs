@@ -156,18 +156,37 @@ impl Draw<'_> {
             self.scissor(region);
             return;
         }
-        if let Some(saved) = &backdrop
-            && let Some(blur) = &self.blur
-            && blur.retained.contains(saved)
-        {
-            let level = &blur.levels[0];
-            self.shade(level.view, level.size, glass, pieces);
-            self.scissor(region);
-            return;
+        let cached = backdrop.as_ref().is_some_and(|saved| {
+            self.blur
+                .as_ref()
+                .is_some_and(|blur| blur.retained.contains(saved))
+        });
+        if cached {
+            if glass.material == Material::Rina {
+                if glass.frost >= 1.0 {
+                    let level = &self.blur.as_ref().expect("blur images").levels[0];
+                    let (level_view, level_size) = (level.view, level.size);
+                    self.draw_rina(level_view, level_view, level_size, glass, pieces);
+                    self.scissor(region);
+                    return;
+                }
+            } else {
+                let level = &self.blur.as_ref().expect("blur images").levels[0];
+                let (level_view, level_size) = (level.view, level.size);
+                self.shade(level_view, level_size, glass, pieces);
+                self.scissor(region);
+                return;
+            }
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         if glass.material == Material::Rina {
-            self.rina(image, view, glass, pieces, region);
+            self.rina(image, view, glass, pieces, region, cached);
+            if !cached
+                && let Some(saved) = backdrop
+                && let Some(blur) = self.blur.as_mut()
+            {
+                blur.retained.push(saved);
+            }
         } else {
             self.blurred(image, view, glass, pieces, region);
             if let Some(saved) = backdrop

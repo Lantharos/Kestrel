@@ -118,6 +118,15 @@ impl State {
     }
 
     pub(crate) fn track_pointers(&mut self) {
+        if self.lock.locked {
+            for pointer in &mut self.captures.pointers {
+                if pointer.position.take().is_some() {
+                    pointer.hotspot = None;
+                    pointer.resource.leave();
+                }
+            }
+            return;
+        }
         for index in 0..self.captures.pointers.len() {
             self.refresh_picture(index);
             let pointer = &self.captures.pointers[index];

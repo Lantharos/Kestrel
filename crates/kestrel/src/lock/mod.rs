@@ -66,6 +66,7 @@ impl State {
         self.windows.grab = None;
         self.cancel_drag();
         self.touch(TouchEvent::Cancel);
+        self.cancel_tablet_tools();
         self.cancel_gesture();
         self.dismiss_grabbed_popups();
         self.input_sources.lock();

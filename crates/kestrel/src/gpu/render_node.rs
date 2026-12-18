@@ -155,6 +155,16 @@ impl RenderNode {
     }
 }
 
+impl Drop for RenderNode {
+    fn drop(&mut self) {
+        if let Some(fence) = self.virtio_fence.take()
+            && let Ok(handle) = fence.into_inner()
+        {
+            let _ = self.destroy_syncobj(handle);
+        }
+    }
+}
+
 pub(crate) struct VirglFormats([u32; 16]);
 
 impl VirglFormats {

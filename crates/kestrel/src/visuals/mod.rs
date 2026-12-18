@@ -198,6 +198,9 @@ fn geometry(rect: Rect, output: &Output) -> serde_json::Value {
     json!({"x":rect.x0-output.origin.0,"y":rect.y0-output.origin.1,"width":rect.width(),"height":rect.height()})
 }
 impl State {
+    pub(crate) fn needs_visual_layout(&self) -> bool {
+        self.visuals.listening && self.visuals.previous.is_empty()
+    }
     pub(crate) fn visual_frame_due(&self, output: u32) -> bool {
         self.visuals.pending
             && !self.lock.locked

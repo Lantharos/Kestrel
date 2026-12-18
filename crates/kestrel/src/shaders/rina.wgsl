@@ -30,11 +30,20 @@ var<immediate> rina: Rina;
 @group(0) @binding(2) var frosted: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> lenses: array<Lens, 16>;
 
+struct RinaOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) open: vec4<f32>,
+}
+
 @vertex
-fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+fn vs_main(@builtin(vertex_index) index: u32) -> RinaOut {
     let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
     let point = rina.destination.xy + corner * rina.destination.zw;
-    return vec4<f32>(point / rina.output * 2.0 - 1.0, 0.0, 1.0);
+    let margins = vec4<f32>(rina.slab.xy, rina.output - rina.slab.xy - rina.slab.zw);
+    var out: RinaOut;
+    out.position = vec4<f32>(point / rina.output * 2.0 - 1.0, 0.0, 1.0);
+    out.open = select(vec4<f32>(0.0), vec4<f32>(1.0), margins > vec4<f32>(0.0));
+    return out;
 }
 
 const EDGE_SIZE: f32 = 32.0;
@@ -185,15 +194,14 @@ fn illuminate(base: vec3<f32>, position: vec2<f32>, pane: Rim, lens: Rim) -> vec
 }
 
 @fragment
-fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_main(rina_in: RinaOut) -> @location(0) vec4<f32> {
+    let position = rina_in.position;
     let glass = glass_edge(position.xy, rina.slab, rina.radius, rina.round, rina.bridge, rina.axis, rina.scale);
     let coverage = clamp(0.5 - glass.shape.distance, 0.0, 1.0);
     if coverage == 0.0 {
-        return vec4<f32>(0.0);
+        discard;
     }
-    let margins = vec4<f32>(rina.slab.xy, rina.output - rina.slab.xy - rina.slab.zw);
-    let open = select(vec4<f32>(0.0), vec4<f32>(1.0), margins > vec4<f32>(0.0));
-    var pane = rim(glass.local, glass.half_size, glass.radius, glass.shape, 1.0, open);
+    var pane = rim(glass.local, glass.half_size, glass.radius, glass.shape, 1.0, rina_in.open);
     if glass.curve > 0.0 {
         let distance = max(-glass.shape.distance, 0.0);
         let fresnel = 1.0 - smoothstep(0.0, 1.8 * rina.scale, distance);

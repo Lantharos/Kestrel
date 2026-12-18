@@ -15,43 +15,46 @@ use crate::windows::{Sheet, SheetColor};
 
 impl State {
     pub(super) fn present_next(&mut self, owner: &Owner) {
-        if self
-            .alerts
-            .alerts
-            .iter()
-            .any(|alert| alert.presented().is_some() && alert.owner() == Some(owner))
-        {
+        loop {
+            if self
+                .alerts
+                .alerts
+                .iter()
+                .any(|alert| alert.presented().is_some() && alert.owner() == Some(owner))
+            {
+                return;
+            }
+            let Some(index) = self
+                .alerts
+                .alerts
+                .iter()
+                .position(|alert| alert.owner() == Some(owner))
+            else {
+                return;
+            };
+            let Some(shell) = self.alerts.shells.last().cloned() else {
+                let alert = &mut self.alerts.alerts[index];
+                alert.resource.cancelled();
+                alert.stage = Stage::Settled;
+                continue;
+            };
+            let Some(shown) = shell.client().and_then(|client| {
+                client
+                    .create_resource::<KestrelShellAlertV1, _, State>(
+                        &self.display,
+                        shell.version(),
+                        (),
+                    )
+                    .ok()
+            }) else {
+                return;
+            };
+            shell.alert(&shown);
+            let alert = &self.alerts.alerts[index];
+            self.describe_alert(alert, owner, &shown);
+            self.alerts.alerts[index].stage = Stage::Presented(owner.clone(), shown);
             return;
         }
-        let Some(index) = self
-            .alerts
-            .alerts
-            .iter()
-            .position(|alert| alert.owner() == Some(owner))
-        else {
-            return;
-        };
-        let Some(shell) = self.alerts.shells.last().cloned() else {
-            let alert = &mut self.alerts.alerts[index];
-            alert.resource.cancelled();
-            alert.stage = Stage::Settled;
-            return self.present_next(owner);
-        };
-        let Some(shown) = shell.client().and_then(|client| {
-            client
-                .create_resource::<KestrelShellAlertV1, _, State>(
-                    &self.display,
-                    shell.version(),
-                    (),
-                )
-                .ok()
-        }) else {
-            return;
-        };
-        shell.alert(&shown);
-        let alert = &self.alerts.alerts[index];
-        self.describe_alert(alert, owner, &shown);
-        self.alerts.alerts[index].stage = Stage::Presented(owner.clone(), shown);
     }
 
     fn describe_alert(&self, alert: &Alert, owner: &Owner, shown: &KestrelShellAlertV1) {
@@ -79,22 +82,24 @@ impl State {
     }
 
     fn app_of(&self, alert: &Alert) -> Option<String> {
-        let resource = alert.resource.id();
-        let window = self.windows.stack.iter().find(|window| {
-            window.mapped
-                && !window.listing.app_id.is_empty()
-                && window.surface.same_client_as(&resource)
-        });
-        if let Some(window) = window {
-            return Some(window.listing.app_id.clone());
-        }
         let client = alert.resource.client()?;
-        client
-            .get_data::<ClientState>()?
-            .trust
-            .sandbox
-            .app_id()
-            .map(str::to_owned)
+        let trust = &client.get_data::<ClientState>()?.trust;
+        if let Some(app_id) = trust.sandbox.app_id() {
+            return Some(app_id.to_owned());
+        }
+        if trust.confined {
+            return None;
+        }
+        let resource = alert.resource.id();
+        self.windows
+            .stack
+            .iter()
+            .find(|window| {
+                window.mapped
+                    && !window.listing.app_id.is_empty()
+                    && window.surface.same_client_as(&resource)
+            })
+            .map(|window| window.listing.app_id.clone())
     }
 
     fn answer_alert(&mut self, shown: &KestrelShellAlertV1, choice: Option<(u32, String)>) {

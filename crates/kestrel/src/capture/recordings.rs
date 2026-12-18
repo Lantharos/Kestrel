@@ -36,7 +36,8 @@ impl Recording {
 }
 
 impl State {
-    pub(super) fn announce_recording(&self, session: &mut Session) {
+    pub(super) fn announce_recording(&mut self, session: &mut Session) {
+        self.captures.watchers.retain(Resource::is_alive);
         let resource = session.resource.id();
         if let Some(recording) = &mut session.recording {
             for watcher in &self.captures.watchers {
@@ -46,6 +47,7 @@ impl State {
     }
 
     pub(crate) fn watch_recordings(&mut self, watcher: KestrelWindowRecordingsV1) {
+        self.captures.watchers.retain(Resource::is_alive);
         for session in &mut self.captures.sessions {
             let resource = session.resource.id();
             if let Some(recording) = &mut session.recording {

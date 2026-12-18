@@ -18,6 +18,7 @@ pub(crate) struct Staging {
     chunks: Vec<HostBuffer>,
     current: usize,
     used: u64,
+    idle_excess: u32,
     usage: vk::BufferUsageFlags,
     alignment: u64,
     chunk: u64,
@@ -45,13 +46,25 @@ impl Staging {
             chunks: Vec::new(),
             current: 0,
             used: 0,
+            idle_excess: 0,
             usage,
             alignment,
             chunk,
         }
     }
 
-    pub(crate) fn reset(&mut self) {
+    pub(crate) fn reset(&mut self, gpu: &Gpu) {
+        if self.chunks.len() > 1 && self.current == 0 {
+            self.idle_excess += 1;
+            if self.idle_excess >= 60 {
+                for mut extra in self.chunks.drain(1..) {
+                    extra.destroy(gpu);
+                }
+                self.idle_excess = 0;
+            }
+        } else {
+            self.idle_excess = 0;
+        }
         self.current = 0;
         self.used = 0;
     }

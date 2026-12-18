@@ -32,10 +32,8 @@ impl Process {
         let (wayland, xwayland_wayland) = pair()?;
         let (wm, xwayland_wm) = pair()?;
         let (ready, ready_writer) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC)?;
-        let [filed, hidden] = &sockets.listeners;
-        let inherited: [RawFd; 5] = [
-            filed.as_raw_fd(),
-            hidden.as_raw_fd(),
+        let inherited: [RawFd; 4] = [
+            sockets.listener.as_raw_fd(),
             xwayland_wayland.as_raw_fd(),
             xwayland_wm.as_raw_fd(),
             ready_writer.as_raw_fd(),
@@ -45,10 +43,9 @@ impl Process {
             .arg(format!(":{}", sockets.display))
             .args(["-rootless", "-nolisten", "tcp"])
             .args(["-listenfd", &inherited[0].to_string()])
-            .args(["-listenfd", &inherited[1].to_string()])
-            .args(["-wm", &inherited[3].to_string()])
-            .args(["-displayfd", &inherited[4].to_string()])
-            .env("WAYLAND_SOCKET", inherited[2].to_string())
+            .args(["-wm", &inherited[2].to_string()])
+            .args(["-displayfd", &inherited[3].to_string()])
+            .env("WAYLAND_SOCKET", inherited[1].to_string())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY");
         unsafe {

@@ -146,6 +146,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     drop(handed);
     let session_token = session.as_ref().map(|(_, token)| *token);
 
+    let mut keys = Vec::new();
+    let mut tokens = Vec::with_capacity(64);
     while state.running {
         for request in std::mem::take(&mut state.display_requests) {
             let events = backend.apply(request)?;
@@ -182,7 +184,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             }
         }
         backend.update_cursor(&mut state)?;
-        let keys: Vec<u32> = state.outputs.iter().map(|output| output.key()).collect();
+        keys.clear();
+        keys.extend(state.outputs.iter().map(|output| output.key()));
         for &key in &keys {
             backend.set_variable_refresh(key, state.wants_variable_refresh(key));
         }
@@ -193,9 +196,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             state.recover_gpu(&mut backend)?;
         }
         handle_events(&mut state, backend.take_pending())?;
+        backend.flush_updates()?;
         state.announce_lock();
         state.schedule_note();
-        for key in keys {
+        for &key in &keys {
             if backend.ready(key) && state.wants_frame(key) {
                 backend.request_frame(key)?;
             }
@@ -204,7 +208,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         display.flush_clients()?;
         backend.flush()?;
 
-        for token in state.poller.wait()? {
+        state.poller.wait_into(&mut tokens)?;
+        for &token in &tokens {
             match token {
                 token if BACKEND.contains(&token) => {
                     handle_backend(&mut state, &mut backend, token)?

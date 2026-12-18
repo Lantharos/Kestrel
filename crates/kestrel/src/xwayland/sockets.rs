@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
@@ -13,7 +14,7 @@ const BACKLOG: i32 = 64;
 
 pub(crate) struct Sockets {
     pub(crate) display: u32,
-    pub(crate) listeners: [OwnedFd; 2],
+    pub(crate) listener: OwnedFd,
     lock: PathBuf,
     path: PathBuf,
 }
@@ -26,11 +27,11 @@ impl Sockets {
                 continue;
             };
             let path = PathBuf::from(format!("{FOLDER}/X{display}"));
-            match listen(display, &path) {
-                Ok(listeners) => {
+            match listen(&path) {
+                Ok(listener) => {
                     return Ok(Self {
                         display,
-                        listeners,
+                        listener,
                         lock,
                         path,
                     });
@@ -79,20 +80,13 @@ fn stale(lock: &PathBuf) -> bool {
         .is_some_and(|pid| !PathBuf::from(format!("/proc/{pid}")).exists())
 }
 
-fn listen(display: u32, path: &PathBuf) -> Result<[OwnedFd; 2], Error> {
-    let abstract_name = format!("{FOLDER}/X{display}");
-    let hidden = socket()?;
-    rustix::net::bind(
-        &hidden,
-        &SocketAddrUnix::new_abstract_name(abstract_name.as_bytes())?,
-    )?;
+fn listen(path: &PathBuf) -> Result<OwnedFd, Error> {
     let _ = fs::remove_file(path);
     let filed = socket()?;
     rustix::net::bind(&filed, &SocketAddrUnix::new(path)?)?;
-    for socket in [&hidden, &filed] {
-        rustix::net::listen(socket, BACKLOG)?;
-    }
-    Ok([filed, hidden])
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    rustix::net::listen(&filed, BACKLOG)?;
+    Ok(filed)
 }
 
 fn socket() -> Result<OwnedFd, Error> {

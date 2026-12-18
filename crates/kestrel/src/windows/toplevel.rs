@@ -193,7 +193,21 @@ impl State {
     }
 
     pub(crate) fn set_parent(&mut self, id: &ObjectId, parent: Option<ObjectId>) {
-        let parent = parent.filter(|parent| parent != id && self.windows.window(parent).is_some());
+        let parent = parent.filter(|candidate| {
+            let mut current = Some(candidate.clone());
+            let mut depth = 0;
+            while let Some(ancestor) = current {
+                if ancestor == *id || depth >= 32 {
+                    return false;
+                }
+                depth += 1;
+                current = self
+                    .windows
+                    .window(&ancestor)
+                    .and_then(|window| window.parent.clone());
+            }
+            self.windows.window(candidate).is_some()
+        });
         if let Some(window) = self.windows.window_mut(id) {
             window.parent = parent;
         }

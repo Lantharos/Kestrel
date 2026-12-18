@@ -5,6 +5,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::backend::KeysFeature;
 use crate::settings::write_setting;
 use crate::state::State;
+use crate::wayland::unconfined;
 
 const STICKY_KEYS: &str = "/org/gnome/desktop/a11y/keyboard/stickykeys-enable";
 const SLOW_KEYS: &str = "/org/gnome/desktop/a11y/keyboard/slowkeys-enable";
@@ -14,6 +15,10 @@ pub(crate) fn create_global(display: &DisplayHandle) {
 }
 
 impl GlobalDispatch<KestrelAccessV1, ()> for State {
+    fn can_view(client: Client, _: &()) -> bool {
+        unconfined(&client)
+    }
+
     fn bind(
         state: &mut Self,
         _: &DisplayHandle,

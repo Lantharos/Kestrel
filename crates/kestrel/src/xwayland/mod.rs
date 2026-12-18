@@ -22,15 +22,15 @@ pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
 use wm::Wm;
 
-const LISTENING: std::ops::Range<u64> = XWAYLAND.start..XWAYLAND.start + 2;
-const READY: u64 = XWAYLAND.start + 2;
-const EXITED: u64 = XWAYLAND.start + 3;
-const CONNECTION: u64 = XWAYLAND.start + 4;
-const LINGERED: u64 = XWAYLAND.start + 5;
+const LISTENING: u64 = XWAYLAND.start;
+const READY: u64 = XWAYLAND.start + 1;
+const EXITED: u64 = XWAYLAND.start + 2;
+const CONNECTION: u64 = XWAYLAND.start + 3;
+const LINGERED: u64 = XWAYLAND.start + 4;
 
-const GTK: u64 = XWAYLAND.start + 6;
-const SESSION: u64 = XWAYLAND.start + 7;
-const CLIPBOARD: u64 = XWAYLAND.start + 8;
+const GTK: u64 = XWAYLAND.start + 5;
+const SESSION: u64 = XWAYLAND.start + 6;
+const CLIPBOARD: u64 = XWAYLAND.start + 7;
 
 pub(crate) struct Xwayland {
     gtk_feed: Option<Followed<settings::Gtk>>,
@@ -113,16 +113,13 @@ impl Xwayland {
 }
 
 fn listen(poller: &Poller, sockets: &Sockets) -> Result<(), Error> {
-    for (listener, token) in sockets.listeners.iter().zip(LISTENING) {
-        poller.watch(listener, token)?;
-    }
-    Ok(())
+    poller.watch(&sockets.listener, LISTENING)
 }
 
 impl State {
     pub(crate) fn xwayland_event(&mut self, token: u64) {
         let result = match token {
-            token if LISTENING.contains(&token) => self.start_xwayland(),
+            LISTENING => self.start_xwayland(),
             READY => self.xwayland_ready(),
             EXITED => self.xwayland_exited(),
             CONNECTION => {
@@ -163,9 +160,7 @@ impl State {
         let Some(sockets) = &self.xwayland.sockets else {
             return Ok(());
         };
-        for listener in &sockets.listeners {
-            self.poller.unwatch(listener)?;
-        }
+        self.poller.unwatch(&sockets.listener)?;
         if self.xwayland.gtk_feed.is_none() {
             let feed = settings::Gtk::follow()?;
             self.poller.watch(feed.fd(), GTK)?;

@@ -8,6 +8,7 @@ pub(crate) struct HostBuffer {
     memory: vk::DeviceMemory,
     mapped: *mut u8,
     capacity: u64,
+    coherent: bool,
 }
 
 impl HostBuffer {
@@ -15,6 +16,19 @@ impl HostBuffer {
         gpu: &Gpu,
         capacity: u64,
         usage: vk::BufferUsageFlags,
+    ) -> Result<Self, Error> {
+        Self::allocate(gpu, capacity, usage, false)
+    }
+
+    pub(crate) fn readback(gpu: &Gpu, capacity: u64) -> Result<Self, Error> {
+        Self::allocate(gpu, capacity, vk::BufferUsageFlags::TRANSFER_DST, true)
+    }
+
+    fn allocate(
+        gpu: &Gpu,
+        capacity: u64,
+        usage: vk::BufferUsageFlags,
+        prefer_cached: bool,
     ) -> Result<Self, Error> {
         let device = &gpu.device;
         let buffer = unsafe {
@@ -27,10 +41,26 @@ impl HostBuffer {
             )?
         };
         let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-        let memory_type = gpu.memory_type(
-            requirements,
-            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-        )?;
+        let visible = vk::MemoryPropertyFlags::HOST_VISIBLE;
+        let coherent_flag = vk::MemoryPropertyFlags::HOST_COHERENT;
+        let cached = vk::MemoryPropertyFlags::HOST_CACHED;
+        let (memory_type, coherent) = if prefer_cached {
+            if let Ok(index) = gpu.memory_type(requirements, visible | cached | coherent_flag) {
+                (index, true)
+            } else if let Ok(index) = gpu.memory_type(requirements, visible | cached) {
+                (index, false)
+            } else {
+                (
+                    gpu.memory_type(requirements, visible | coherent_flag)?,
+                    true,
+                )
+            }
+        } else {
+            (
+                gpu.memory_type(requirements, visible | coherent_flag)?,
+                true,
+            )
+        };
         let memory = unsafe {
             device.allocate_memory(
                 &vk::MemoryAllocateInfo::default()
@@ -47,6 +77,7 @@ impl HostBuffer {
             memory,
             mapped: mapped.cast(),
             capacity,
+            coherent,
         })
     }
 
@@ -57,6 +88,18 @@ impl HostBuffer {
     pub(crate) fn slice_mut(&mut self, offset: u64, len: u64) -> &mut [u8] {
         assert!(offset + len <= self.capacity);
         unsafe { std::slice::from_raw_parts_mut(self.mapped.add(offset as usize), len as usize) }
+    }
+
+    pub(crate) fn read(&self, gpu: &Gpu, offset: u64, len: u64) -> &[u8] {
+        assert!(offset + len <= self.capacity);
+        if !self.coherent {
+            let range = vk::MappedMemoryRange::default()
+                .memory(self.memory)
+                .offset(0)
+                .size(vk::WHOLE_SIZE);
+            let _ = unsafe { gpu.device.invalidate_mapped_memory_ranges(&[range]) };
+        }
+        unsafe { std::slice::from_raw_parts(self.mapped.add(offset as usize), len as usize) }
     }
 
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {

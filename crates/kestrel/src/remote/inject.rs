@@ -96,6 +96,9 @@ impl Connection {
         let event = |event| vec![Injected::event(event)];
         match request {
             EisRequest::PointerMotion(motion) => {
+                if !motion.dx.is_finite() || !motion.dy.is_finite() {
+                    return Vec::new();
+                }
                 let delta = (f64::from(motion.dx), f64::from(motion.dy));
                 event(Event::PointerRelative {
                     time,
@@ -107,6 +110,9 @@ impl Connection {
                 })
             }
             EisRequest::PointerMotionAbsolute(motion) => {
+                if !motion.dx_absolute.is_finite() || !motion.dy_absolute.is_finite() {
+                    return Vec::new();
+                }
                 let at = (f64::from(motion.dx_absolute), f64::from(motion.dy_absolute));
                 self.placed(&motion.device, at, aims, places)
                     .map(|(x, y)| event(Event::PointerAt { time, x, y }))

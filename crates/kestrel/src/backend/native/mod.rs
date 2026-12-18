@@ -249,6 +249,13 @@ impl Native {
         Ok(())
     }
 
+    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+        if self.session.borrow().active() {
+            self.drm.flush_updates()?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn update_cursor(
         &mut self,
         state: &mut State,

@@ -26,14 +26,53 @@ fn key(element: &Element) -> Key<'_> {
 }
 
 impl State {
-    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> Vec<Rect> {
+    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
+        let mut damage = Vec::new();
+        let same_layout = self.scene.elements.len() == elements.len()
+            && self.scene.elements.iter().zip(elements).all(|(old, new)| {
+                key(old) == key(new)
+                    && old.rect == new.rect
+                    && old.source == new.source
+                    && old.look == new.look
+                    && old.shadow == new.shadow
+                    && old.motion == new.motion
+                    && old.shaped == new.shaped
+                    && old.dim == new.dim
+                    && old.glass == new.glass
+            });
+        if same_layout {
+            for element in elements {
+                if let Some(surface) = self.surfaces.get(&element.surface) {
+                    damage.extend(
+                        surface
+                            .damage
+                            .iter()
+                            .map(|rect| {
+                                let placed = rect
+                                    .translate(element.origin().0, element.origin().1)
+                                    .intersect(element.rect);
+                                element.motion.apply(Area::of(placed)).bounds()
+                            })
+                            .filter(|rect| !rect.is_empty()),
+                    );
+                }
+            }
+            for surface in self.surfaces.values_mut() {
+                if !surface.damage.is_empty()
+                    && let Some(content) = surface.content
+                {
+                    self.renderer.textures.changed(content.texture);
+                }
+                surface.damage.clear();
+            }
+            return (damage, false);
+        }
         let previous: HashMap<Key, &Element> = self
             .scene
             .elements
             .iter()
             .map(|element| (key(element), element))
             .collect();
-        let mut damage = Vec::new();
         for element in elements {
             match previous.get(&key(element)) {
                 None => damage.push(element.bounds()),
@@ -102,6 +141,6 @@ impl State {
             }
             surface.damage.clear();
         }
-        damage
+        (damage, true)
     }
 }

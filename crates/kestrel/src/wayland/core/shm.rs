@@ -82,8 +82,16 @@ impl Dispatch<wl_shm_pool::WlShmPool, Arc<ShmPool>> for State {
                 let fits = offset >= 0
                     && width > 0
                     && height > 0
-                    && stride >= width * format.bytes_per_pixel as i32
-                    && offset as usize + stride as usize * height as usize <= pool.len();
+                    && width <= 16_384
+                    && height <= 16_384
+                    && stride > 0
+                    && (width as u64)
+                        .checked_mul(u64::from(format.bytes_per_pixel))
+                        .is_some_and(|min_stride| (stride as u64) >= min_stride)
+                    && (stride as u64)
+                        .checked_mul(height as u64)
+                        .and_then(|bytes| bytes.checked_add(offset as u64))
+                        .is_some_and(|end| end <= pool.len() as u64);
                 if !fits {
                     resource.post_error(
                         wl_shm::Error::InvalidStride,
@@ -103,7 +111,14 @@ impl Dispatch<wl_shm_pool::WlShmPool, Arc<ShmPool>> for State {
                 );
             }
             wl_shm_pool::Request::Resize { size } => {
-                if let Err(error) = pool.resize(size.max(0) as usize) {
+                if size <= 0 || (size as usize) < pool.len() {
+                    resource.post_error(
+                        wl_shm::Error::InvalidStride,
+                        "pools cannot shrink or have a non-positive size",
+                    );
+                    return;
+                }
+                if let Err(error) = pool.resize(size as usize) {
                     resource.post_error(wl_shm::Error::InvalidFd, format!("resize: {error}"));
                 }
             }

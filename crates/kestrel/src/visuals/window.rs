@@ -264,4 +264,17 @@ impl Windows {
         });
         Ok(())
     }
+
+    pub(crate) fn drop_display(&mut self, renderer: &mut Renderer, display: u32) {
+        self.0.retain(|picture| {
+            if picture.display != display {
+                return true;
+            }
+            renderer.textures.remove(picture.texture);
+            for stage in &picture.stages {
+                renderer.textures.remove(stage.texture);
+            }
+            false
+        });
+    }
 }

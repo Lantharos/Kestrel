@@ -143,6 +143,13 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
         match request {
             ext_image_copy_capture_frame_v1::Request::AttachBuffer { buffer } => {
                 if let Some(frame) = frame {
+                    if frame.phase != Phase::Attaching {
+                        resource.post_error(
+                            ext_image_copy_capture_frame_v1::Error::AlreadyCaptured,
+                            "the frame was already captured",
+                        );
+                        return;
+                    }
                     frame.buffer = Some(buffer);
                 }
             }

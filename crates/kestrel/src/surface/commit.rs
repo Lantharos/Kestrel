@@ -43,6 +43,13 @@ impl State {
             .surfaces
             .get_mut(id)
             .expect("the surface was found above");
+        if surface.queue.len() >= 64 {
+            if let Some(token) = blocker {
+                self.blockers.remove(&token);
+                self.poller.forget(token);
+            }
+            return;
+        }
         surface.queue.push_back(Queued { pending, blocker });
         self.drain(id);
     }

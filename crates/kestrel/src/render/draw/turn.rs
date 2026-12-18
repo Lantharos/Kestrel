@@ -45,7 +45,7 @@ impl Draw<'_> {
         let (from, to) = target.acquire(family);
         self.barrier(target.image, &from, &to);
         self.begin(target.view, turn.size, turn.region, None);
-        self.bind_canvas(canvas.view, turn.tone);
+        self.bind_canvas(canvas.view, turn.tone, false);
         self.push(bytemuck::bytes_of(&SurfaceDraw {
             output: [turn.size.0 as f32, turn.size.1 as f32],
             opacity: 1.0,
@@ -70,45 +70,22 @@ impl Draw<'_> {
 }
 
 impl Draw<'_> {
-    pub(super) fn bind_canvas(&self, view: vk::ImageView, tone: Option<vk::ImageView>) {
+    pub(super) fn bind_canvas(
+        &mut self,
+        view: vk::ImageView,
+        tone: Option<vk::ImageView>,
+        blend: bool,
+    ) {
         match tone {
-            Some(tone) => self.bind_toned(view, tone),
+            Some(tone) => {
+                let pipeline = if blend {
+                    self.renderer.pipelines.finish_blend
+                } else {
+                    self.renderer.pipelines.finish
+                };
+                self.bind_sources(pipeline, view, tone, false);
+            }
             None => self.bind_source(self.renderer.pipelines.surface, view),
-        }
-    }
-
-    fn bind_toned(&self, view: vk::ImageView, tone: vk::ImageView) {
-        let device = &self.renderer.gpu.device;
-        let pipelines = &self.renderer.pipelines;
-        let sampled = |view| {
-            [vk::DescriptorImageInfo::default()
-                .image_view(view)
-                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
-        };
-        let (image, tone) = (sampled(view), sampled(tone));
-        let sampler = [vk::DescriptorImageInfo::default().sampler(pipelines.sampler)];
-        unsafe {
-            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::GRAPHICS, pipelines.finish);
-            device.cmd_push_descriptor_set(
-                self.cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                pipelines.layout,
-                0,
-                &[
-                    vk::WriteDescriptorSet::default()
-                        .dst_binding(0)
-                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                        .image_info(&image),
-                    vk::WriteDescriptorSet::default()
-                        .dst_binding(1)
-                        .descriptor_type(vk::DescriptorType::SAMPLER)
-                        .image_info(&sampler),
-                    vk::WriteDescriptorSet::default()
-                        .dst_binding(2)
-                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                        .image_info(&tone),
-                ],
-            );
         }
     }
 }

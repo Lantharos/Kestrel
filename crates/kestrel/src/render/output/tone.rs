@@ -29,10 +29,10 @@ impl Renderer {
             }
         };
         let byte = |value: u16| ((u32::from(value) * 255 + MOST / 2) / MOST) as u8;
-        let pixels: Vec<u8> = ramp
-            .iter()
-            .flat_map(|&[red, green, blue]| [byte(blue), byte(green), byte(red), u8::MAX])
-            .collect();
+        let mut pixels = Vec::with_capacity(ramp.len() * 4);
+        for &[red, green, blue] in &ramp {
+            pixels.extend_from_slice(&[byte(blue), byte(green), byte(red), u8::MAX]);
+        }
         self.begin()?;
         self.upload(
             tone,

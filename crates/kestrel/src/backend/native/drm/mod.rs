@@ -410,6 +410,14 @@ impl Drm {
         }
     }
 
+    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+        let card = &self.card;
+        for head in &mut self.heads {
+            head.flush_updates(card)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_vrr(&mut self, key: u32, wanted: bool) {
         if let Some(head) = self.head_mut(key) {
             head.wants_vrr = wanted;

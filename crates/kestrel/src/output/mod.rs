@@ -253,6 +253,7 @@ impl State {
             feedback.discarded();
         }
         self.display.remove_global::<State>(output.global);
+        self.visuals.windows.drop_display(&mut self.renderer, key);
         self.renderer.destroy_view(output.view)?;
         for surface in self.surfaces.values_mut() {
             surface.outputs.retain(|&entered| entered != key);

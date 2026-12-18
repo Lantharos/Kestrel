@@ -106,6 +106,16 @@ impl State {
         if request.selection != wm.atoms.CLIPBOARD {
             return wm.notify(&request, NONE);
         }
+        let x11_focused = !self.lock.locked
+            && self
+                .windows
+                .focused
+                .as_ref()
+                .and_then(|focused| self.windows.window(focused))
+                .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
+        if !x11_focused {
+            return wm.notify(&request, NONE);
+        }
         let source = match self.seat.selection.clone() {
             Some(source @ (Selection::Client(_) | Selection::Control(_))) => source,
             _ => return wm.notify(&request, NONE),
@@ -162,7 +172,12 @@ impl State {
         let complete = loop {
             match rustix::io::read(&outgoing.pipe, &mut chunk) {
                 Ok(0) => break true,
-                Ok(read) => outgoing.data.extend_from_slice(&chunk[..read]),
+                Ok(read) => {
+                    if outgoing.data.len().saturating_add(read) > 16 * 1024 * 1024 {
+                        break false;
+                    }
+                    outgoing.data.extend_from_slice(&chunk[..read]);
+                }
                 Err(Errno::AGAIN) => return true,
                 Err(_) => break false,
             }

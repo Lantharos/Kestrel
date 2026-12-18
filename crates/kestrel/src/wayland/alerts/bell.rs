@@ -2,6 +2,7 @@ use wayland_protocols::xdg::system_bell::v1::server::xdg_system_bell_v1::{self, 
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::unconfined;
 
 impl GlobalDispatch<XdgSystemBellV1, ()> for State {
     fn bind(
@@ -19,13 +20,25 @@ impl GlobalDispatch<XdgSystemBellV1, ()> for State {
 impl Dispatch<XdgSystemBellV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
-        _: &XdgSystemBellV1,
+        client: &Client,
+        bell: &XdgSystemBellV1,
         request: xdg_system_bell_v1::Request,
         _: &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if state.lock.locked {
+            return;
+        }
+        let focused = unconfined(client)
+            || state
+                .seat
+                .keyboard_focus
+                .as_ref()
+                .is_some_and(|focus| focus.same_client_as(&bell.id()));
+        if !focused {
+            return;
+        }
         if let xdg_system_bell_v1::Request::Ring { surface } = request {
             let window =
                 surface.map(|surface| state.windows.root_of(&state.root_surface(&surface.id())));

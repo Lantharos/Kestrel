@@ -19,6 +19,7 @@ impl State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let Some(wl_surface) = self.surfaces.get_mut(surface) else {
+            xdg_surface.post_error(xdg_wm_base::Error::DefunctSurfaces, "the surface is gone");
             return;
         };
         if wl_surface.role != Role::None && wl_surface.role != Role::Toplevel

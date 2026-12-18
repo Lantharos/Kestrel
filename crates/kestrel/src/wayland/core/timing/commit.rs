@@ -38,6 +38,7 @@ impl Dispatch<WpCommitTimingManagerV1, ()> for State {
             return;
         };
         let Some(known) = state.surfaces.get_mut(&surface.id()) else {
+            data_init.init(id, surface.id());
             return;
         };
         if known.timing.timer {

@@ -226,12 +226,12 @@ impl Wm {
         );
     }
 
-    pub(crate) fn set_edges(&mut self, id: u32, edges: u32) {
+    pub(crate) fn set_edges(&mut self, id: u32, edges: u32) -> bool {
         let Some(window) = self.windows.get_mut(&id) else {
-            return;
+            return false;
         };
         if window.edges == Some(edges) {
-            return;
+            return false;
         }
         let _ = self.connection.change_property32(
             PropMode::REPLACE,
@@ -241,24 +241,27 @@ impl Wm {
             &[edges],
         );
         window.edges = Some(edges);
+        true
     }
-    pub(crate) fn set_net_state(&mut self, id: u32, states: Vec<u32>) {
+    pub(crate) fn set_net_state(&mut self, id: u32, states: &[u32]) -> bool {
         let Some(window) = self.windows.get_mut(&id) else {
-            return;
+            return false;
         };
-        if window.net_state == states {
-            return;
+        if window.net_state.as_slice() == states {
+            return false;
         }
         let _ = self.connection.change_property32(
             PropMode::REPLACE,
             id,
             self.atoms._NET_WM_STATE,
             AtomEnum::ATOM,
-            &states,
+            states,
         );
         let iconic = states.contains(&self.atoms._NET_WM_STATE_HIDDEN);
-        window.net_state = states;
+        window.net_state.clear();
+        window.net_state.extend_from_slice(states);
         self.set_wm_state(id, if iconic { ICONIC_STATE } else { NORMAL_STATE });
+        true
     }
 
     pub(crate) fn set_focus(&mut self, focus: Option<u32>) {

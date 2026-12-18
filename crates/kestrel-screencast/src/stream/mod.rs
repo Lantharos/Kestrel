@@ -33,7 +33,7 @@ use crate::wayland::capture::{Capture, Constraints, Events, Outcome};
 use crate::wayland::cursor::CursorImage;
 use crate::wayland::source::{CursorMode, Subject};
 
-const RETRY: Duration = Duration::from_micros(16_667);
+const CURSOR_INTERVAL: Duration = Duration::from_millis(8);
 
 struct Streamer {
     capture: Capture,
@@ -49,6 +49,7 @@ struct Streamer {
     retry: OwnedFd,
     pace: Duration,
     captured: Option<Instant>,
+    cursor_sent: Option<Instant>,
     delivered: bool,
 }
 
@@ -94,6 +95,7 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
         retry,
         pace: Duration::ZERO,
         captured: None,
+        cursor_sent: None,
         delivered: false,
     }));
 
@@ -156,6 +158,15 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
         .remove_buffer({
             let streamer = streamer.clone();
             move |_, _, buffer| streamer.borrow_mut().remove_buffer(buffer)
+        })
+        .process({
+            let streamer = streamer.clone();
+            let fail = fail.clone();
+            move |stream, _| {
+                if let Err(error) = streamer.borrow_mut().kick(stream) {
+                    fail(error);
+                }
+            }
         })
         .register()?;
 
@@ -338,7 +349,6 @@ impl Streamer {
         if !buffer.is_null() && self.slots.contains_key(&buffer) {
             return Some(buffer);
         }
-        self.arm(RETRY);
         None
     }
 
@@ -349,12 +359,19 @@ impl Streamer {
             .cursor
             .as_ref()
             .is_some_and(|cursor| cursor.moved);
-        if !moved || !self.streaming {
+        if !moved || !self.streaming || self.slots.len() < 2 || self.in_flight.is_none() {
+            return Ok(());
+        }
+        if self
+            .cursor_sent
+            .is_some_and(|sent| sent.elapsed() < CURSOR_INTERVAL)
+        {
             return Ok(());
         }
         let Some(buffer) = self.dequeue(stream) else {
             return Ok(());
         };
+        self.cursor_sent = Some(Instant::now());
         self.send(stream, buffer, false)
     }
 

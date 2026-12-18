@@ -90,10 +90,28 @@ impl Theme {
         self.size
     }
 
+    pub(crate) fn nominal(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<u32> {
+        if shape == PEN_SHAPE {
+            let side = (32.0 * (f64::from(self.size) / 24.0 * scale)).round() as u32;
+            return (side <= fits.0 && side <= fits.1).then_some(self.size);
+        }
+        self.image(shape, scale, fits).map(|image| image.size)
+    }
+
     pub(crate) fn picture(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<Picture> {
         if shape == PEN_SHAPE {
             return dot(self.size, scale, fits);
         }
+        let image = self.image(shape, scale, fits)?;
+        Some(Picture {
+            nominal: image.size,
+            size: (image.width, image.height),
+            hotspot: (image.xhot, image.yhot),
+            pixels: image.pixels_rgba.clone(),
+        })
+    }
+
+    fn image(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<&Image> {
         if !self.loaded.contains_key(&shape) {
             let images = self
                 .read(shape)
@@ -102,16 +120,10 @@ impl Theme {
             self.loaded.insert(shape, images);
         }
         let wanted = (f64::from(self.size) * scale).round() as u32;
-        let image = self.loaded[&shape]
+        self.loaded[&shape]
             .iter()
             .filter(|image| image.width <= fits.0 && image.height <= fits.1)
-            .min_by_key(|image| image.size.abs_diff(wanted))?;
-        Some(Picture {
-            nominal: image.size,
-            size: (image.width, image.height),
-            hotspot: (image.xhot, image.yhot),
-            pixels: image.pixels_rgba.clone(),
-        })
+            .min_by_key(|image| image.size.abs_diff(wanted))
     }
 
     fn read(&self, shape: u32) -> Option<Vec<Image>> {

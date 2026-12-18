@@ -176,7 +176,16 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     ) {
         match request {
             wl_data_offer::Request::Receive { mime_type, fd } => {
-                state.receive_selection(&data.source, mime_type, fd);
+                let allowed = data.drag
+                    || (!state.lock.locked
+                        && state
+                            .seat
+                            .keyboard_focus
+                            .as_ref()
+                            .is_some_and(|focus| focus.same_client_as(&offer.id())));
+                if allowed {
+                    state.receive_selection(&data.source, mime_type, fd);
+                }
             }
             wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
                 state.drag_accepted(mime_type);

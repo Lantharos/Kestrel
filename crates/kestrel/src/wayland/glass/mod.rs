@@ -47,6 +47,7 @@ impl Dispatch<ExtBackgroundEffectManagerV1, ()> for State {
             request
         {
             let Some(known) = state.surfaces.get_mut(&surface.id()) else {
+                data_init.init(id, surface.id());
                 return;
             };
             if known.effect {
@@ -84,15 +85,20 @@ impl Dispatch<ExtBackgroundEffectSurfaceV1, ObjectId> for State {
             }
             return;
         };
-        match request {
-            ext_background_effect_surface_v1::Request::SetBlurRegion { region } => {
-                surface.pending.blur = Some(region.as_ref().map(region_snapshot));
-            }
-            ext_background_effect_surface_v1::Request::Destroy => {
-                surface.pending.blur = Some(None);
-                surface.effect = false;
-            }
-            _ => {}
+        if let ext_background_effect_surface_v1::Request::SetBlurRegion { region } = request {
+            surface.pending.blur = Some(region.as_ref().map(region_snapshot));
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        _: &ExtBackgroundEffectSurfaceV1,
+        surface: &ObjectId,
+    ) {
+        if let Some(surface) = state.surfaces.get_mut(surface) {
+            surface.pending.blur = Some(None);
+            surface.effect = false;
         }
     }
 }

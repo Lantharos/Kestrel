@@ -339,6 +339,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+        match self {
+            Self::Native(native) => native.flush_updates(),
+            Self::Host(_) | Self::Headless(_) => Ok(()),
+        }
+    }
+
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         match self {
             Self::Host(host) => host.flush(),

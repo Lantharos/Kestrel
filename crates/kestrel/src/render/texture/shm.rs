@@ -76,18 +76,33 @@ impl Textures {
             .iter()
             .map(|rect| (rect.width() * rect.height()) as u64 * bytes_per_pixel as u64)
             .sum();
+        if total == 0 {
+            return Ok(PendingCopy {
+                texture: id,
+                buffer: vk::Buffer::null(),
+                regions: Vec::new(),
+            });
+        }
         let slice = staging.allocate(gpu, total)?;
         let mut written = 0;
         let mut regions = Vec::with_capacity(damage.len());
         for rect in damage {
             let row_bytes = rect.width() as usize * bytes_per_pixel;
             let start = written;
-            for row in rect.y0..rect.y1 {
-                let source =
-                    row as usize * upload.stride as usize + rect.x0 as usize * bytes_per_pixel;
-                slice.bytes[written..written + row_bytes]
-                    .copy_from_slice(&upload.pixels[source..source + row_bytes]);
-                written += row_bytes;
+            if rect.x0 == 0 && row_bytes == upload.stride as usize {
+                let len = row_bytes * rect.height() as usize;
+                let source = rect.y0 as usize * upload.stride as usize;
+                slice.bytes[written..written + len]
+                    .copy_from_slice(&upload.pixels[source..source + len]);
+                written += len;
+            } else {
+                for row in rect.y0..rect.y1 {
+                    let source =
+                        row as usize * upload.stride as usize + rect.x0 as usize * bytes_per_pixel;
+                    slice.bytes[written..written + row_bytes]
+                        .copy_from_slice(&upload.pixels[source..source + row_bytes]);
+                    written += row_bytes;
+                }
             }
             regions.push(
                 vk::BufferImageCopy::default()

@@ -48,13 +48,15 @@ pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Op
     {
         return None;
     }
+    let byte_len = (shm.size.1 as usize).checked_mul(shm.stride as usize)?;
+    let pixels = shm
+        .pool
+        .read_range(shm.offset, byte_len, |bytes| resample(bytes, shm, size))?;
     Some(Picture {
         nominal: size.0,
         size,
         hotspot: (spot.0.round() as u32, spot.1.round() as u32),
-        pixels: shm
-            .pool
-            .with_bytes(|bytes| resample(&bytes[shm.offset..], shm, size)),
+        pixels,
     })
 }
 

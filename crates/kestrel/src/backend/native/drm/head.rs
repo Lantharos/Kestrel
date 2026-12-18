@@ -374,7 +374,15 @@ impl Head {
             self.cursor_dirty = true;
         }
         self.cursor_dirty |= cursor.place(position);
-        if self.cursor_dirty && !self.busy() && !self.modeset && !self.asleep {
+        Ok(())
+    }
+
+    pub(crate) fn flush_updates(&mut self, card: &Card) -> Result<(), Error> {
+        if (self.cursor_dirty || self.color_pending())
+            && !self.busy()
+            && !self.modeset
+            && !self.asleep
+        {
             self.commit_updates(card)?;
         }
         Ok(())

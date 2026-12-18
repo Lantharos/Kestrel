@@ -30,6 +30,7 @@ const TONE_ENTRIES: f32 = 256.0;
 struct SurfaceOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) background: vec3<f32>,
 }
 
 fn turned(corner: vec2<f32>) -> vec2<f32> {
@@ -70,6 +71,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
     var out: SurfaceOut;
     out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
     out.uv = draw.source.xy + turned(corner) * draw.source.zw;
+    out.background = select(vec3<f32>(0.0), see_through_background(), draw.see_through.x > 0.0);
     return out;
 }
 
@@ -84,11 +86,7 @@ fn sampled(position: vec2<f32>) -> vec3<f32> {
     return unpremultiplied(textureSampleLevel(surface, surface_sampler, position, 0.0));
 }
 
-fn spread(color: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
-    return distance(color, a) + distance(color, b) + distance(color, c);
-}
-
-fn see_through(color: vec4<f32>) -> vec4<f32> {
+fn see_through_background() -> vec3<f32> {
     let low = draw.sample.xy;
     let high = draw.sample.zw;
     let middle = mix(low.y, high.y, 0.5);
@@ -96,18 +94,27 @@ fn see_through(color: vec4<f32>) -> vec4<f32> {
     let b = sampled(vec2<f32>(high.x, high.y));
     let c = sampled(vec2<f32>(low.x, middle));
     let d = sampled(vec2<f32>(high.x, middle));
-    let sa = spread(a, b, c, d);
-    let sb = spread(b, a, c, d);
-    let sc = spread(c, a, b, d);
-    let sd = spread(d, a, b, c);
-    var background = d;
+    let ab = distance(a, b);
+    let ac = distance(a, c);
+    let ad = distance(a, d);
+    let bc = distance(b, c);
+    let bd = distance(b, d);
+    let cd = distance(c, d);
+    let sa = ab + ac + ad;
+    let sb = ab + bc + bd;
+    let sc = ac + bc + cd;
+    let sd = ad + bd + cd;
     if sa <= min(sb, min(sc, sd)) {
-        background = a;
+        return a;
     } else if sb <= min(sc, sd) {
-        background = b;
+        return b;
     } else if sc <= sd {
-        background = c;
+        return c;
     }
+    return d;
+}
+
+fn see_through(color: vec4<f32>, background: vec3<f32>) -> vec4<f32> {
     let solid = draw.see_through.y * smoothstep(0.06, 0.22, distance(unpremultiplied(color), background));
     return color * mix(draw.see_through.x, 1.0, solid);
 }
@@ -117,7 +124,7 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     var color = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     color.a = max(color.a, draw.ignore_alpha);
     if draw.see_through.x > 0.0 {
-        color = see_through(color);
+        color = see_through(color, surface_in.background);
     }
     color = vec4<f32>(color.rgb * (1.0 - draw.dim), color.a);
     if draw.radius < 0.0 {

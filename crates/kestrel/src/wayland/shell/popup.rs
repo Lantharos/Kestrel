@@ -20,6 +20,7 @@ impl State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let Some(wl_surface) = self.surfaces.get_mut(surface) else {
+            xdg_surface.post_error(xdg_wm_base::Error::DefunctSurfaces, "the surface is gone");
             return;
         };
         if wl_surface.role != Role::None && wl_surface.role != Role::Popup
@@ -27,6 +28,24 @@ impl State {
         {
             xdg_surface.post_error(xdg_wm_base::Error::Role, "the surface already has a role");
             return;
+        }
+        if let Some(parent_id) = &parent {
+            let mut current = Some(parent_id.clone());
+            let mut depth = 0;
+            while let Some(ancestor) = current {
+                if ancestor == *surface || depth >= 32 {
+                    xdg_surface.post_error(
+                        xdg_wm_base::Error::InvalidPopupParent,
+                        "invalid popup parent",
+                    );
+                    return;
+                }
+                depth += 1;
+                current = self
+                    .windows
+                    .popup(&ancestor)
+                    .and_then(|popup| popup.parent.clone());
+            }
         }
         if positioner.size == (0, 0) {
             xdg_surface.post_error(
@@ -68,7 +87,22 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
     ) {
         match request {
             xdg_popup::Request::Grab { .. } => {
-                if let Some(popup) = state.windows.popup_mut(surface) {
+                if state.lock.locked {
+                    return;
+                }
+                let root = state.windows.root_of(surface);
+                let focused = state
+                    .seat
+                    .keyboard_focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.same_client_as(surface))
+                    || state
+                        .seat
+                        .pointer_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.same_client_as(surface))
+                    || state.windows.focused.as_ref() == Some(&root);
+                if focused && let Some(popup) = state.windows.popup_mut(surface) {
                     popup.grabbed = true;
                 }
             }

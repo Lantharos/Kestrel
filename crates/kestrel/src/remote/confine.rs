@@ -73,7 +73,7 @@ impl State {
             return false;
         };
         let mut window = self.windows.root_of(&self.root_surface(surface));
-        loop {
+        for _ in 0..32 {
             if confined.windows.contains(&window) {
                 return true;
             }
@@ -86,5 +86,6 @@ impl State {
                 None => return false,
             }
         }
+        false
     }
 }

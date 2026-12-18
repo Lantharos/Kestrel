@@ -96,9 +96,6 @@ impl Head {
         {
             let _ = card.destroy_property_blob(replaced);
         }
-        if !self.busy() && !self.modeset && !self.asleep {
-            self.commit_updates(card)?;
-        }
         Ok(true)
     }
 

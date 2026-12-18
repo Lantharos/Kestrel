@@ -228,7 +228,7 @@ fn venus_render_minor(
     virtio_render_minor(main_device)
 }
 
-pub(crate) fn driver_id(instance: &ash::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
+fn driver_id(instance: &ash::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     unsafe {
         instance.get_physical_device_properties2(

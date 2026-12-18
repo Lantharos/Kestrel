@@ -46,6 +46,7 @@ impl Dispatch<XwaylandShellV1, ()> for State {
             return;
         };
         let Some(wl_surface) = state.surfaces.get_mut(&surface.id()) else {
+            data_init.init(id, surface.id());
             return;
         };
         if wl_surface.role != Role::None {

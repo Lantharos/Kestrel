@@ -47,6 +47,20 @@ impl State {
         self.tool_moved(info.id, time, axes);
     }
 
+    pub(crate) fn cancel_tablet_tools(&mut self) {
+        let time = self.now();
+        let active: Vec<u64> = self
+            .tablets
+            .tools
+            .iter()
+            .filter(|tool| tool.near.is_some())
+            .map(|tool| tool.info.id)
+            .collect();
+        for id in active {
+            self.tool_away(id, time);
+        }
+    }
+
     pub(super) fn tool_away(&mut self, id: u64, time: u32) {
         let Some(near) = self.tablets.tool_mut(id).and_then(|tool| tool.near.take()) else {
             return;

@@ -62,7 +62,7 @@ pub(crate) enum Cursor {
 pub(crate) enum Selection {
     Client(WlDataSource),
     Control(ExtDataControlSourceV1),
-    X11(Vec<String>),
+    X11(u64, Vec<String>),
 }
 
 impl Selection {
@@ -77,7 +77,7 @@ impl Selection {
                         .clone()
                 }),
             Self::Control(source) => Self::offered(source),
-            Self::X11(mime_types) => mime_types.clone(),
+            Self::X11(_, mime_types) => mime_types.clone(),
         }
     }
 

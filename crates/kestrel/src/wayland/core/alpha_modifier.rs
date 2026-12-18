@@ -34,6 +34,7 @@ impl Dispatch<WpAlphaModifierV1, ()> for State {
             return;
         };
         let Some(modified) = state.surfaces.get_mut(&surface.id()) else {
+            data_init.init(id, surface.id());
             return;
         };
         if modified.alpha_modifier {
@@ -70,15 +71,20 @@ impl Dispatch<WpAlphaModifierSurfaceV1, ObjectId> for State {
             }
             return;
         };
-        match request {
-            wp_alpha_modifier_surface_v1::Request::SetMultiplier { factor } => {
-                surface.pending.alpha = Some((f64::from(factor) / f64::from(u32::MAX)) as f32);
-            }
-            wp_alpha_modifier_surface_v1::Request::Destroy => {
-                surface.alpha_modifier = false;
-                surface.pending.alpha = Some(1.0);
-            }
-            _ => {}
+        if let wp_alpha_modifier_surface_v1::Request::SetMultiplier { factor } = request {
+            surface.pending.alpha = Some((f64::from(factor) / f64::from(u32::MAX)) as f32);
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        _: &WpAlphaModifierSurfaceV1,
+        surface: &ObjectId,
+    ) {
+        if let Some(surface) = state.surfaces.get_mut(surface) {
+            surface.alpha_modifier = false;
+            surface.pending.alpha = Some(1.0);
         }
     }
 }

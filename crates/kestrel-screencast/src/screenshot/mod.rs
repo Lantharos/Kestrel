@@ -16,24 +16,17 @@ pub(crate) struct Image {
 }
 
 impl Image {
-    fn from_capture(constraints: &Constraints, bgra: &[u8]) -> Self {
-        let rgba = bgra
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|&[blue, green, red, alpha]| {
-                [
-                    red,
-                    green,
-                    blue,
-                    if constraints.alpha { alpha } else { u8::MAX },
-                ]
-            })
-            .collect();
+    fn from_capture(constraints: &Constraints, mut bgra: Vec<u8>) -> Self {
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            if !constraints.alpha {
+                pixel[3] = u8::MAX;
+            }
+        }
         Self {
             width: constraints.size.0,
             height: constraints.size.1,
-            rgba,
+            rgba: bgra,
         }
     }
 }
@@ -51,7 +44,7 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
             } else {
                 capture.shot()?
             };
-            Image::from_capture(&constraints, &bgra)
+            Image::from_capture(&constraints, bgra)
         }
         [] => {
             let (image, placed) = compose::everything(paints_cursor)?;
@@ -74,7 +67,7 @@ fn save_each(targets: &[Target], paints_cursor: bool, folder: &Path) -> Result<(
         let Ok((constraints, bgra)) = shot else {
             continue;
         };
-        let image = Image::from_capture(&constraints, &bgra);
+        let image = Image::from_capture(&constraints, bgra);
         write_png(
             &folder.join(format!("{index}.png")),
             &image,

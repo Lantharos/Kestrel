@@ -31,10 +31,11 @@ impl Backdrop {
         below: &[&DrawItem],
         shadow: Option<ShadowDraw>,
         material: Material,
+        frost: f32,
         area: Rect,
         clear: [f32; 4],
     ) -> Option<Self> {
-        let reach = area.grow(material.reach(0.));
+        let reach = area.grow(material.reach(frost));
         let mut layers = Vec::new();
         for item in below {
             if item.effect.is_some() {

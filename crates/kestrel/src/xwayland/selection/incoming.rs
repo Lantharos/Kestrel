@@ -119,6 +119,7 @@ impl State {
         if event.selection != wm.atoms.CLIPBOARD {
             return;
         };
+        wm.selections.generation = wm.selections.generation.wrapping_add(1);
         wm.selections.incoming.clear();
         wm.transfer_timer.arm(None);
         wm.selections.offered.clear();
@@ -126,9 +127,19 @@ impl State {
             return;
         }
         if event.owner == NONE {
-            if matches!(self.seat.selection, Some(Selection::X11(_))) {
+            if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
                 self.set_selection(None);
             }
+            return;
+        }
+        let x11_focused = !self.lock.locked
+            && self
+                .windows
+                .focused
+                .as_ref()
+                .and_then(|focused| self.windows.window(focused))
+                .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
+        if !x11_focused {
             return;
         }
         wm.selections.owned = false;
@@ -167,8 +178,9 @@ impl State {
             let targets: Vec<u32> = reply.value32().map(Iterator::collect).unwrap_or_default();
             let offered = wm.mime_types_of(&targets);
             let mime_types = offered.iter().map(|(mime, _)| mime.clone()).collect();
+            let generation = wm.selections.generation;
             wm.selections.offered = offered;
-            self.set_selection(Some(Selection::X11(mime_types)));
+            self.set_selection(Some(Selection::X11(generation, mime_types)));
         } else if reply.type_ == wm.atoms.INCR {
             if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
                 incoming.incremental = true;

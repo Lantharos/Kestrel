@@ -19,6 +19,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct Alive {
     ping: Option<(u32, Instant)>,
+    last_checked: Option<Instant>,
     recheck: Option<Instant>,
     pub(crate) frozen: bool,
 }
@@ -72,11 +73,14 @@ impl Pings {
 
 impl State {
     pub(crate) fn check_alive(&mut self, id: &ObjectId) {
-        if !self
-            .windows
-            .window(id)
-            .is_some_and(|window| window.mapped && window.alive.ping.is_none())
-        {
+        if !self.windows.window(id).is_some_and(|window| {
+            window.mapped
+                && window.alive.ping.is_none()
+                && window
+                    .alive
+                    .last_checked
+                    .is_none_or(|checked| checked.elapsed() >= ANSWER_WITHIN)
+        }) {
             return;
         }
         let serial = self.next_serial();
@@ -114,7 +118,10 @@ impl State {
             return;
         };
         let was_frozen = window.alive.frozen;
-        window.alive = Alive::default();
+        window.alive = Alive {
+            last_checked: Some(Instant::now()),
+            ..Alive::default()
+        };
         let id = window.surface.clone();
         if was_frozen {
             self.window_state_changed(&id);

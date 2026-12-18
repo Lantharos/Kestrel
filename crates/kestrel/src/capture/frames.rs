@@ -54,6 +54,9 @@ impl State {
     }
 
     pub(crate) fn output_readbacks(&mut self, key: u32) -> Result<Vec<Readback>, Error> {
+        if self.lock.locked {
+            return Ok(Vec::new());
+        }
         let damage = self
             .output(key)
             .map(|output| output.damage.clone())
@@ -64,7 +67,14 @@ impl State {
             if session.source.output() != Some(key) || session.kind != Kind::Picture {
                 continue;
             }
-            self.captures.sessions[index].damage.extend(&damage);
+            let session_damage = &mut self.captures.sessions[index].damage;
+            session_damage.extend(&damage);
+            if session_damage.len() > 32 {
+                let all = session_damage
+                    .drain(..)
+                    .fold(Rect::default(), |all, rect| all.union(rect));
+                session_damage.push(all);
+            }
             if let Some(readback) = self.prepare_readback(index)? {
                 readbacks.push(readback);
             }
@@ -88,6 +98,9 @@ impl State {
     }
 
     pub(crate) fn capture_drawn(&mut self) -> Result<(), Error> {
+        if self.lock.locked {
+            return Ok(());
+        }
         for index in 0..self.captures.sessions.len() {
             let session = &self.captures.sessions[index];
             if !drawn(session) || !session.dirty || !waiting(session) {

@@ -52,6 +52,10 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
     ) {
         if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, .. } = request {
             let resource = data_init.init(input_method, ());
+            if !state.text.methods.is_empty() {
+                resource.unavailable();
+                return;
+            }
             state.text.methods.push(Method {
                 resource,
                 grab: None,
@@ -137,8 +141,10 @@ impl State {
         let (hint, purpose) = field
             .content
             .unwrap_or((ContentHint::None, ContentPurpose::Normal));
+        let sensitive =
+            self.lock.locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
         for method in &self.text.methods {
-            if let Some((text, cursor, anchor)) = &field.surrounding {
+            if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
                 method
                     .resource
                     .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);
