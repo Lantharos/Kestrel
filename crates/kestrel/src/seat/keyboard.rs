@@ -94,6 +94,7 @@ impl State {
             self.seat.strikes.key(key);
         }
         if pressed {
+            self.corners.cancel();
             self.activation.pressed();
             if self.press_shortcut(time, key) {
                 return;

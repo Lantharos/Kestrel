@@ -1,4 +1,5 @@
 mod constraint;
+mod corners;
 mod drag;
 mod gesture;
 mod idle;
@@ -13,6 +14,7 @@ mod tablet;
 mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
+pub(crate) use corners::Corners;
 pub(crate) use drag::Drag;
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;

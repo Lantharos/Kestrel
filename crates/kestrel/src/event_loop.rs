@@ -80,6 +80,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             .poller
             .watch(visitor.timer.fd(), crate::poller::VISITOR)?;
     }
+    state
+        .poller
+        .watch(state.corners.timer.fd(), crate::poller::CORNER)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
         .poller
@@ -225,6 +228,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 }
                 ACCESS => state.access_timer_fired(),
                 crate::poller::VISITOR => state.visitor_timer(),
+                crate::poller::CORNER => state.corner_due(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();
@@ -311,6 +315,7 @@ fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Resul
 fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
     for event in events {
         let wakes = wakes_displays(&event);
+        let moved = pointer_motion(&event);
         if is_input(&event) {
             state.idle.input();
             if let Some(visitor) = &mut state.visitor {
@@ -413,6 +418,9 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::Bell => state.access_bell(),
             Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
+        if moved {
+            state.check_corner();
+        }
         if wakes {
             state.set_display_power(true);
         }
@@ -424,13 +432,10 @@ fn pointing(event: &Event) -> Option<Pointing> {
     match event {
         Event::Touch(_) | Event::TouchAt(_) => Some(Pointing::Touch),
         Event::Tablet(event) if event.is_input() => Some(Pointing::Pen),
-        Event::PointerMotion { .. }
-        | Event::PointerRelative { .. }
-        | Event::PointerAbsolute { .. }
-        | Event::PointerAt { .. }
-        | Event::PointerButton { .. }
-        | Event::Axis { .. }
-        | Event::Gesture(_) => Some(Pointing::Pointer),
+        Event::PointerButton { .. } | Event::Axis { .. } | Event::Gesture(_) => {
+            Some(Pointing::Pointer)
+        }
+        event if pointer_motion(event) => Some(Pointing::Pointer),
         _ => None,
     }
 }
@@ -442,18 +447,26 @@ fn wakes_displays(event: &Event) -> bool {
     }
 }
 
-fn is_input(event: &Event) -> bool {
+fn pointer_motion(event: &Event) -> bool {
     matches!(
         event,
         Event::PointerMotion { .. }
             | Event::PointerRelative { .. }
             | Event::PointerAbsolute { .. }
             | Event::PointerAt { .. }
-            | Event::PointerButton { .. }
-            | Event::Axis { .. }
-            | Event::Key { .. }
-            | Event::Touch(_)
-            | Event::TouchAt(_)
-            | Event::Gesture(_)
-    ) || matches!(event, Event::Tablet(event) if event.is_input())
+    )
+}
+
+fn is_input(event: &Event) -> bool {
+    pointer_motion(event)
+        || matches!(
+            event,
+            Event::PointerButton { .. }
+                | Event::Axis { .. }
+                | Event::Key { .. }
+                | Event::Touch(_)
+                | Event::TouchAt(_)
+                | Event::Gesture(_)
+        )
+        || matches!(event, Event::Tablet(event) if event.is_input())
 }

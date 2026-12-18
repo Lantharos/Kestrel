@@ -183,6 +183,7 @@ impl State {
         if self.text.pointing == pointing {
             return;
         }
+        self.corners.cancel();
         self.text.pointing = pointing;
         for mode in &self.text.input_modes {
             pointing.send(mode);

@@ -158,6 +158,7 @@ impl State {
     }
 
     pub(crate) fn pointer_left(&mut self) {
+        self.corners.cancel();
         self.set_pointer_focus(None);
     }
 
@@ -233,6 +234,7 @@ impl State {
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if pressed {
+            self.corners.cancel();
             self.activation.pressed();
             self.access_button();
             if !self.lock.locked {
@@ -371,6 +373,7 @@ impl State {
 
     pub(crate) fn pointer_axis(&mut self, event: AxisEvent) {
         if matches!(event, AxisEvent::Value { .. }) {
+            self.corners.cancel();
             self.cancel_held_shortcuts();
         }
         if self.workspace_scroll(&event) {

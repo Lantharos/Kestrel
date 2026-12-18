@@ -5,6 +5,27 @@ use crate::state::State;
 use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
 
 impl Windows {
+    pub(crate) fn exclusive_focus(&self) -> Option<&ObjectId> {
+        let popup = self
+            .popups
+            .iter()
+            .rev()
+            .find(|popup| popup.grabbed && popup.mapped)
+            .map(|popup| &popup.surface);
+        let layer = || {
+            self.layers
+                .iter()
+                .rev()
+                .find(|layer| {
+                    layer.mapped
+                        && layer.current.layer >= LAYER_TOP
+                        && layer.current.keyboard == KEYBOARD_EXCLUSIVE
+                })
+                .map(|layer| &layer.surface)
+        };
+        popup.or_else(layer)
+    }
+
     pub(crate) fn restack(&mut self) {
         self.stack.sort_by_key(|window| {
             (
@@ -139,24 +160,6 @@ impl State {
             return;
         }
         let windows = &self.windows;
-        let popup = windows
-            .popups
-            .iter()
-            .rev()
-            .find(|popup| popup.grabbed && popup.mapped)
-            .map(|popup| popup.surface.clone());
-        let layer = || {
-            windows
-                .layers
-                .iter()
-                .rev()
-                .find(|layer| {
-                    layer.mapped
-                        && layer.current.layer >= LAYER_TOP
-                        && layer.current.keyboard == KEYBOARD_EXCLUSIVE
-                })
-                .map(|layer| layer.surface.clone())
-        };
         let chosen_layer = || {
             windows.focused_layer.clone().filter(|id| {
                 windows
@@ -171,7 +174,11 @@ impl State {
                 .clone()
                 .filter(|id| windows.window(id).is_some_and(|window| window.visible()))
         };
-        let target = popup.or_else(layer).or_else(chosen_layer).or_else(window);
+        let target = windows
+            .exclusive_focus()
+            .cloned()
+            .or_else(chosen_layer)
+            .or_else(window);
         if target.is_none()
             && let Some(top) = self
                 .windows

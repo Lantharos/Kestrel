@@ -7,6 +7,7 @@ use crate::state::State;
 impl State {
     pub(crate) fn layout_changed(&mut self) {
         self.place_outputs();
+        self.corners.arrange(&self.outputs);
         let bounds = self.layout_bounds();
         if !bounds.is_empty() && !bounds.contains(self.seat.position.0, self.seat.position.1) {
             self.seat.position = (

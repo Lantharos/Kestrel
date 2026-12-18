@@ -178,6 +178,10 @@ impl Settings {
         self.value(schema, key)?.try_into().ok()
     }
 
+    pub(crate) fn hot_corners(&self) -> bool {
+        self.get(INTERFACE, "enable-hot-corners").unwrap_or(true)
+    }
+
     pub(crate) fn reopen_apps(&self) -> bool {
         self.get(KESTREL, "reopen-apps").unwrap_or(false)
     }

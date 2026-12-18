@@ -73,6 +73,7 @@ pub(crate) struct State {
     pub(crate) lock: Lock,
     pub(crate) visitor: Option<crate::confinement::Visitor>,
     pub(crate) seat: Seat,
+    pub(crate) corners: crate::seat::Corners,
     pub(crate) tablets: Tablets,
     pub(crate) text: Text,
     pub(crate) shortcuts: Shortcuts,
@@ -169,6 +170,7 @@ impl State {
             lock: Lock::default(),
             visitor: crate::confinement::Visitor::new()?,
             seat,
+            corners: crate::seat::Corners::new(settings.hot_corners())?,
             tablets: Tablets::new(settings.pen()),
             text: Text::default(),
             shortcuts: Shortcuts::new(&settings)?,
@@ -224,6 +226,8 @@ impl State {
 
     pub(crate) fn settings_changed(&mut self) {
         self.settings.drain();
+        self.corners
+            .set_enabled(&self.outputs, self.settings.hot_corners());
         self.shortcuts.reload(&self.settings);
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         self.edge_tiling = self.settings.edge_tiling();
@@ -276,6 +280,7 @@ impl State {
     }
 
     pub(crate) fn session_active(&mut self, active: bool) {
+        self.corners.cancel();
         if active {
             for output in &mut self.outputs {
                 output.damage_all();
