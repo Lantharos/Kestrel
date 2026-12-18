@@ -95,6 +95,11 @@ impl State {
             }
         }
         for surface in self.surfaces.values_mut() {
+            if !surface.damage.is_empty()
+                && let Some(content) = surface.content
+            {
+                self.renderer.textures.changed(content.texture);
+            }
             surface.damage.clear();
         }
         damage

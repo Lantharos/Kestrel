@@ -19,7 +19,7 @@ pub(crate) const PROFILES: u64 = 11;
 pub(crate) const POWER_PROFILE: u64 = 12;
 pub(crate) const PALETTE: u64 = 13;
 pub(crate) const BACKEND: std::ops::Range<u64> = 14..22;
-pub(crate) const XWAYLAND: std::ops::Range<u64> = 22..30;
+pub(crate) const XWAYLAND: std::ops::Range<u64> = 22..31;
 pub(crate) const PINGS: u64 = XWAYLAND.end;
 pub(crate) const WORKSPACES: u64 = PINGS + 1;
 pub(crate) const KEYS: u64 = WORKSPACES + 1;
@@ -27,7 +27,8 @@ pub(crate) const VISUALS: u64 = KEYS + 1;
 pub(crate) const FOCUS: u64 = VISUALS + 1;
 pub(crate) const VISITOR: u64 = FOCUS + 1;
 pub(crate) const CORNER: u64 = VISITOR + 1;
-const FIRST_DYNAMIC: u64 = CORNER + 1;
+pub(crate) const RELIGHT: u64 = CORNER + 1;
+const FIRST_DYNAMIC: u64 = RELIGHT + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

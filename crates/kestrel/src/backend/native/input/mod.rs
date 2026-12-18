@@ -1,4 +1,5 @@
 mod palm;
+mod pointing;
 mod posture;
 mod tablet;
 mod touch;
@@ -12,7 +13,7 @@ use input::event::keyboard::{KeyState, KeyboardEventTrait};
 use input::event::pointer::{Axis, ButtonState, PointerEventTrait, PointerScrollEvent};
 use input::event::switch::SwitchEvent;
 use input::event::{DeviceEvent, EventTrait, KeyboardEvent, PointerEvent};
-use input::{DeviceCapability, Libinput, LibinputInterface};
+use input::{Libinput, LibinputInterface};
 
 use crate::Error;
 use crate::backend::Event;
@@ -21,7 +22,8 @@ use crate::backend::keyboard::{KeyAction, Keyboard};
 use crate::backend::native::session::Session;
 use crate::backend::tablet::DeviceConfig;
 use crate::seat::Motion;
-use crate::settings::Touchpad;
+use pointing::Hardware;
+pub(crate) use pointing::Pointing;
 use posture::Posture;
 use tablet::Tablets;
 
@@ -48,8 +50,8 @@ impl LibinputInterface for Interface {
 pub(crate) struct Input {
     libinput: Libinput,
     pub(crate) keyboard: Keyboard,
-    touchpad: Touchpad,
-    touchpads: Vec<input::Device>,
+    pointing: Pointing,
+    devices: Vec<Hardware>,
     posture: Posture,
     tablets: Tablets,
 }
@@ -59,7 +61,7 @@ impl Input {
         session: Rc<RefCell<Session>>,
         xkb: &Xkb,
         group: u32,
-        touchpad: Touchpad,
+        pointing: Pointing,
     ) -> Result<Self, Error> {
         let mut libinput = Libinput::new_with_udev(Interface(session));
         libinput
@@ -68,8 +70,8 @@ impl Input {
         Ok(Self {
             libinput,
             keyboard: Keyboard::new(xkb, group)?,
-            touchpad,
-            touchpads: Vec::new(),
+            pointing,
+            devices: Vec::new(),
             posture: Posture::default(),
             tablets: Tablets::new()?,
         })
@@ -87,13 +89,13 @@ impl Input {
         self.tablets.palm.expired(events);
     }
 
-    pub(crate) fn configure_touchpads(&mut self, touchpad: Touchpad) {
-        if self.touchpad == touchpad {
+    pub(crate) fn configure_pointing(&mut self, pointing: Pointing) {
+        if self.pointing == pointing {
             return;
         }
-        self.touchpad = touchpad;
-        for device in &mut self.touchpads {
-            configure_touchpad(device, touchpad);
+        self.pointing = pointing;
+        for device in &mut self.devices {
+            device.apply(pointing);
         }
     }
 
@@ -117,17 +119,17 @@ impl Input {
         for event in &mut self.libinput {
             match event {
                 input::Event::Device(DeviceEvent::Added(added)) => {
-                    let mut device = added.device();
-                    if is_touchpad(&device) {
-                        configure_touchpad(&mut device, self.touchpad);
-                        self.touchpads.push(device.clone());
+                    let device = added.device();
+                    if let Some(mut pointer) = Hardware::new(&device) {
+                        pointer.apply(self.pointing);
+                        self.devices.push(pointer);
                     }
                     self.posture.added(&device);
                     self.tablets.added(&device, events);
                 }
                 input::Event::Device(DeviceEvent::Removed(removed)) => {
                     let device = removed.device();
-                    self.touchpads.retain(|known| known != &device);
+                    self.devices.retain(|known| known.device != device);
                     self.posture.removed(&device);
                     self.tablets.removed(&device, events);
                 }
@@ -141,7 +143,9 @@ impl Input {
                         action = Some(taken);
                     }
                 }
-                input::Event::Pointer(pointer) => translate_pointer(pointer, events),
+                input::Event::Pointer(pointer) => {
+                    translate_pointer(pointer, &self.devices, self.pointing.scroll_speed, events)
+                }
                 input::Event::Touch(event) => {
                     if let Some(touched) = touch::translate_touch(event) {
                         self.tablets.palm.touch(
@@ -164,36 +168,12 @@ impl Input {
     }
 }
 
-fn is_touchpad(device: &input::Device) -> bool {
-    device.has_capability(DeviceCapability::Pointer)
-        && unsafe { device.udev_device() }.is_some_and(|udev| {
-            udev.property_value("ID_INPUT_TOUCHPAD")
-                .is_some_and(|value| value == "1")
-        })
-}
-
-fn configure_touchpad(device: &mut input::Device, settings: Touchpad) {
-    if device.config_tap_finger_count() > 0 {
-        if device.config_tap_enabled() != settings.tap {
-            let _ = device.config_tap_set_enabled(settings.tap);
-        }
-        if device.config_tap_drag_enabled() != settings.drag {
-            let _ = device.config_tap_set_drag_enabled(settings.drag);
-        }
-    }
-    if device.config_dwt_is_available()
-        && device.config_dwt_enabled() != settings.disable_while_typing
-    {
-        let _ = device.config_dwt_set_enabled(settings.disable_while_typing);
-    }
-    if device.config_scroll_has_natural_scroll()
-        && device.config_scroll_natural_scroll_enabled() != settings.natural_scroll
-    {
-        let _ = device.config_scroll_set_natural_scroll_enabled(settings.natural_scroll);
-    }
-}
-
-fn translate_pointer(event: PointerEvent, events: &mut Vec<Event>) {
+fn translate_pointer(
+    event: PointerEvent,
+    devices: &[Hardware],
+    speed: f64,
+    events: &mut Vec<Event>,
+) {
     match event {
         PointerEvent::Motion(motion) => events.push(Event::PointerRelative {
             time: motion.time(),
@@ -229,8 +209,21 @@ fn translate_pointer(event: PointerEvent, events: &mut Vec<Event>) {
                 }
             }
         }
-        PointerEvent::ScrollFinger(scroll) => scroll_axes(&scroll, SOURCE_FINGER, events),
-        PointerEvent::ScrollContinuous(scroll) => scroll_axes(&scroll, SOURCE_CONTINUOUS, events),
+        PointerEvent::ScrollFinger(scroll) => {
+            let speed = if speed != 1.
+                && devices
+                    .iter()
+                    .any(|p| p.touchpad && p.device == scroll.device())
+            {
+                speed
+            } else {
+                1.
+            };
+            scroll_axes(&scroll, SOURCE_FINGER, speed, events)
+        }
+        PointerEvent::ScrollContinuous(scroll) => {
+            scroll_axes(&scroll, SOURCE_CONTINUOUS, 1., events)
+        }
         _ => return,
     }
     events.push(Event::PointerFrame);
@@ -239,6 +232,7 @@ fn translate_pointer(event: PointerEvent, events: &mut Vec<Event>) {
 fn scroll_axes(
     scroll: &(impl PointerScrollEvent + PointerEventTrait),
     source: u32,
+    speed: f64,
     events: &mut Vec<Event>,
 ) {
     events.push(Event::AxisSource(source));
@@ -246,7 +240,7 @@ fn scroll_axes(
         if !scroll.has_axis(axis) {
             continue;
         }
-        let value = scroll.scroll_value(axis);
+        let value = scroll.scroll_value(axis) * speed;
         events.push(if value == 0.0 {
             Event::AxisStop {
                 time: scroll.time(),

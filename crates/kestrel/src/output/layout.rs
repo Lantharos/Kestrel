@@ -32,8 +32,10 @@ pub(crate) struct Layouts {
 impl Layouts {
     pub(crate) fn load() -> Self {
         let path = config_dir().map(|folder| folder.join("kestrel/displays"));
-        let saved = path
+        let login_layout = std::env::var_os("KESTREL_LOGIN_LAYOUT").map(PathBuf::from);
+        let saved = login_layout
             .as_ref()
+            .or(path.as_ref())
             .and_then(|path| fs::read_to_string(path).ok())
             .map(|text| text.lines().filter_map(parse).collect())
             .unwrap_or_default();

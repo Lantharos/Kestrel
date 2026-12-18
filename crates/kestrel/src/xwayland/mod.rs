@@ -16,7 +16,6 @@ use x11rb::connection::Connection;
 use crate::Error;
 use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
-use crate::seat::Board;
 use crate::state::State;
 use process::Process;
 pub(crate) use scale::x11_scale_for;
@@ -31,6 +30,7 @@ const LINGERED: u64 = XWAYLAND.start + 5;
 
 const GTK: u64 = XWAYLAND.start + 6;
 const SESSION: u64 = XWAYLAND.start + 7;
+const CLIPBOARD: u64 = XWAYLAND.start + 8;
 
 pub(crate) struct Xwayland {
     gtk_feed: Option<Followed<settings::Gtk>>,
@@ -144,6 +144,12 @@ impl State {
                 Ok(())
             }
             LINGERED => self.xwayland_lingered(),
+            CLIPBOARD => {
+                if let Some(wm) = &mut self.xwayland.wm {
+                    wm.expire_transfers();
+                }
+                Ok(())
+            }
             _ => Ok(()),
         };
         if let Err(error) = result {
@@ -185,6 +191,7 @@ impl State {
         };
         let wm = Wm::connect(stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
+        self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
         if let Some(sockets) = &self.xwayland.sockets {
             match std::process::Command::new("/usr/libexec/ibus-x11")
                 .env("DISPLAY", format!(":{}", sockets.display))
@@ -197,8 +204,7 @@ impl State {
             }
         }
         self.xwayland.wm = Some(wm);
-        self.claim_x11_selection(Board::Clipboard);
-        self.claim_x11_selection(Board::Primary);
+        self.claim_x11_selection();
         self.x11_settings_changed();
         self.x11_windows_changed();
         Ok(())

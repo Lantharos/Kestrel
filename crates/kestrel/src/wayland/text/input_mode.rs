@@ -184,6 +184,7 @@ impl State {
             return;
         }
         self.corners.cancel();
+        self.cancel_click();
         self.text.pointing = pointing;
         for mode in &self.text.input_modes {
             pointing.send(mode);

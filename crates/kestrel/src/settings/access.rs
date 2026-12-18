@@ -1,9 +1,11 @@
+use std::time::Duration;
 use zvariant::Value;
 
 use crate::settings::Settings;
 
 const APPLICATIONS: &str = "org.gnome.desktop.a11y.applications";
 const MAGNIFIER: &str = "org.gnome.desktop.a11y.magnifier";
+const MOUSE: &str = "org.gnome.desktop.a11y.mouse";
 const KEYBOARD: &str = "org.gnome.desktop.a11y.keyboard";
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const KESTREL: &str = "com.lantharos.kestrel";
@@ -47,7 +49,15 @@ pub(crate) struct KeyboardAccess {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Clicks {
+    pub(crate) dwell: Option<Duration>,
+    pub(crate) secondary: Option<Duration>,
+    pub(crate) threshold: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Access {
+    pub(crate) clicks: Clicks,
     pub(crate) magnifier: Magnifier,
     pub(crate) locate_pointer: bool,
     pub(crate) shake_pointer: bool,
@@ -75,7 +85,25 @@ impl Settings {
             },
             _ => Tracking::default(),
         };
+        let delay = |key| {
+            Duration::from_secs_f64(
+                self.get::<f64>(MOUSE, key)
+                    .filter(|time| time.is_finite())
+                    .unwrap_or(1.2)
+                    .clamp(0.2, 3.),
+            )
+        };
         Access {
+            clicks: Clicks {
+                dwell: flag(MOUSE, "dwell-click-enabled", false).then(|| delay("dwell-time")),
+                secondary: flag(MOUSE, "secondary-click-enabled", false)
+                    .then(|| delay("secondary-click-time")),
+                threshold: self
+                    .get::<i32>(MOUSE, "dwell-threshold")
+                    .unwrap_or(10)
+                    .max(1)
+                    .into(),
+            },
             magnifier: Magnifier {
                 enabled: flag(APPLICATIONS, "screen-magnifier-enabled", false),
                 factor: match self.value(MAGNIFIER, "mag-factor") {

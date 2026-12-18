@@ -178,5 +178,6 @@ fn owned_texture(
         source,
         layout: Layout::Fresh,
         last_used: 0,
+        revision: 0,
     })
 }

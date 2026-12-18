@@ -96,6 +96,7 @@ impl State {
     }
 
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
+        self.move_held_click(position);
         let from = std::mem::replace(&mut self.seat.position, position);
         self.access_pointer_moved(time, from);
         self.seat.moved_at = time;
@@ -159,6 +160,7 @@ impl State {
 
     pub(crate) fn pointer_left(&mut self) {
         self.corners.cancel();
+        self.cancel_click();
         self.set_pointer_focus(None);
     }
 
@@ -201,6 +203,7 @@ impl State {
         if self.seat.pointer_focus == target {
             return;
         }
+        self.cancel_click();
         let serial = self.next_serial();
         if let Some(old) = self.seat.pointer_focus.take()
             && let Some(surface) = self.surfaces.get(&old)
@@ -374,7 +377,14 @@ impl State {
     pub(crate) fn pointer_axis(&mut self, event: AxisEvent) {
         if matches!(event, AxisEvent::Value { .. }) {
             self.corners.cancel();
+            self.cancel_click();
             self.cancel_held_shortcuts();
+        }
+        if let AxisEvent::Source(source) = event {
+            self.seat.smooth_axis = matches!(
+                AxisSource::try_from(source),
+                Ok(AxisSource::Finger | AxisSource::Continuous)
+            );
         }
         if self.workspace_scroll(&event) {
             return;
@@ -387,7 +397,12 @@ impl State {
             match event {
                 AxisEvent::Value { time, axis, value } => {
                     if let Ok(axis) = Axis::try_from(axis) {
-                        pointer.axis(time, axis, value);
+                        let scale = if self.seat.smooth_axis {
+                            pointer.data::<f64>().copied().unwrap_or(1.)
+                        } else {
+                            1.
+                        };
+                        pointer.axis(time, axis, value * scale);
                     }
                 }
                 AxisEvent::Source(source) if version >= 5 => {
@@ -419,6 +434,7 @@ impl State {
     }
 
     pub(crate) fn pointer_frame(&mut self) {
+        self.seat.smooth_axis = false;
         if self.workspace_scroll_frame() {
             return;
         }

@@ -228,6 +228,9 @@ impl Renderer {
         if !filtered && glass().next().is_none() {
             return Ok(());
         }
+        if self.grain.is_none() && glass().any(|glass| glass.material != Material::Rina) {
+            self.prepare_grain()?;
+        }
         let size = view.logical();
         let format = view.format.vk;
         let blur = match &mut view.blur {

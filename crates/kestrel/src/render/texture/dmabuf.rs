@@ -105,6 +105,7 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
         source: Source::Dmabuf,
         layout: Layout::Fresh,
         last_used: 0,
+        revision: 0,
     })
 }
 

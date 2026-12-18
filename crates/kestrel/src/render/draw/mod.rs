@@ -210,7 +210,7 @@ impl<'a> Draw<'a> {
     ) {
         let size = self.size;
         self.begin(view, size, region, Some(clear));
-        for item in items {
+        for (index, item) in items.iter().enumerate() {
             if let Some(shadow) = item.shadow {
                 self.shadow(shadow);
             }
@@ -225,7 +225,7 @@ impl<'a> Draw<'a> {
                                 area: Area::of(piece.rect),
                                 radius: piece.radius,
                                 outline: 0.0,
-                                round: piece.round,
+                                profile: piece.round.into(),
                             })
                         } else {
                             item.shape
@@ -238,7 +238,22 @@ impl<'a> Draw<'a> {
                     })
                     .collect();
                 if !pieces.is_empty() {
-                    self.glass(image, view, glass, &pieces, region);
+                    let backdrop = if glass.wallpaper
+                        || glass.material == crate::render::Material::Rina
+                        || self.capturing
+                    {
+                        None
+                    } else {
+                        super::backdrop::Backdrop::behind(
+                            &self.renderer.textures,
+                            &items[..index],
+                            item.shadow,
+                            glass.material,
+                            glass::bounds(&pieces),
+                            clear,
+                        )
+                    };
+                    self.glass(image, view, glass, &pieces, region, backdrop);
                 }
             }
             if item
@@ -542,7 +557,7 @@ impl<'a> Draw<'a> {
             shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
-            round: shape.is_some_and(|shape| shape.round).into(),
+            round: shape.map_or(0., |shape| shape.profile),
             turn: 0,
             spin: item.spin,
             clip: UNCLIPPED,

@@ -7,7 +7,7 @@ use wayland_server::protocol::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::seat::{Board, Selection};
+use crate::seat::Selection;
 use crate::state::State;
 use crate::surface::Role;
 
@@ -103,7 +103,7 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
     ) {
         state.drag_source_gone(source);
         if state.seat.selection == Some(Selection::Client(source.clone())) {
-            state.set_selection(Board::Clipboard, None);
+            state.set_selection(None);
         }
     }
 }
@@ -148,7 +148,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                     }
                     return;
                 }
-                state.set_selection(Board::Clipboard, source.map(Selection::Client));
+                state.set_selection(source.map(Selection::Client));
             }
             _ => {}
         }
@@ -176,7 +176,7 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     ) {
         match request {
             wl_data_offer::Request::Receive { mime_type, fd } => {
-                state.receive_selection(Board::Clipboard, &data.source, mime_type, fd);
+                state.receive_selection(&data.source, mime_type, fd);
             }
             wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
                 state.drag_accepted(mime_type);

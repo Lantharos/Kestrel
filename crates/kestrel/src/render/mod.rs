@@ -1,3 +1,4 @@
+mod backdrop;
 mod blur;
 mod draw;
 mod effects;
@@ -121,7 +122,7 @@ pub(crate) struct Shape {
     pub(crate) area: Area,
     pub(crate) radius: f32,
     pub(crate) outline: f32,
-    pub(crate) round: bool,
+    pub(crate) profile: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -187,6 +188,7 @@ struct Drawn {
 pub(crate) struct Renderer {
     gpu: Gpu,
     pipelines: Pipelines,
+    grain: Option<TextureId>,
     effects: effects::Programs,
     pub(crate) textures: Textures,
     importable: Vec<ImportableModifier>,
@@ -228,6 +230,7 @@ impl Renderer {
             effects: effects::Programs::new(gpu.device.clone(), pipelines.layout),
             gpu,
             pipelines,
+            grain: None,
             textures: Textures::default(),
             frames,
             staging: (0..FRAMES_IN_FLIGHT).map(|_| Staging::uploads()).collect(),
@@ -395,6 +398,7 @@ impl Renderer {
             self.textures
                 .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?;
         if !copy.regions.is_empty() {
+            self.textures.changed(texture);
             self.textures.get_mut(texture).last_used = self.serial;
             self.copies.push(copy);
         }
@@ -483,6 +487,9 @@ impl Renderer {
         for view in self.views.values_mut() {
             view.clear(&old, &mut self.retired);
             view.tone = None;
+        }
+        if let Some(grain) = self.grain.take() {
+            self.textures.remove(grain);
         }
         let lost = self.textures.lose(&old);
         std::mem::replace(&mut self.pipelines, pipelines).destroy(&old);

@@ -115,6 +115,7 @@ impl State {
                 output.describe_all(x11_scale);
             }
             if mode != output.mode() {
+                self.relight.forget(output.key());
                 self.display_requests
                     .push(DisplayRequest::Mode(output.key(), mode));
             }

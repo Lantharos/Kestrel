@@ -1,3 +1,4 @@
+mod clicks;
 mod focus;
 mod growth;
 mod shake;
@@ -24,6 +25,7 @@ const LARGEST_ZOOMED_SCALE_120: u32 = 4 * 120;
 
 pub(crate) struct Access {
     pub(crate) settings: Settings,
+    clicks: clicks::Clicks,
     growth: Growth,
     focus: focus::Focus,
     shake: Shake,
@@ -40,6 +42,7 @@ impl Access {
             zoom: Zoom::new(settings.magnifier),
             settings,
             growth: Growth::default(),
+            clicks: clicks::Clicks::default(),
             focus: focus::Focus::default(),
             shake: Shake::default(),
             shown: None,
@@ -84,6 +87,9 @@ impl State {
     pub(crate) fn access_settings_changed(&mut self) {
         let settings = self.settings.access();
         let before = std::mem::replace(&mut self.access.settings, settings);
+        if before.clicks != settings.clicks {
+            self.reset_clicks();
+        }
         if !settings.shake_pointer {
             self.access.shake.reset();
         }
@@ -168,6 +174,7 @@ impl State {
 
     pub(crate) fn access_timer_fired(&mut self) {
         self.access.timer.fired();
+        self.advance_click();
         let now = Instant::now();
         self.access
             .growth
@@ -235,10 +242,14 @@ impl State {
     }
 
     fn rearm_access(&mut self) {
-        let deadline = [self.access.growth.deadline(), self.access.zoom.deadline()]
-            .into_iter()
-            .flatten()
-            .min();
+        let deadline = [
+            self.access.clicks.deadline(),
+            self.access.growth.deadline(),
+            self.access.zoom.deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         self.access.timer.arm(deadline);
     }
 }

@@ -103,11 +103,11 @@ impl State {
             },
             ..request
         };
-        let source = match wm
-            .board_of(request.selection)
-            .and_then(|board| self.seat.board(board).clone())
-        {
-            Some(source @ (Selection::Client(_) | Selection::Primary(_))) => source,
+        if request.selection != wm.atoms.CLIPBOARD {
+            return wm.notify(&request, NONE);
+        }
+        let source = match self.seat.selection.clone() {
+            Some(source @ (Selection::Client(_) | Selection::Control(_))) => source,
             _ => return wm.notify(&request, NONE),
         };
         let mime_types = source.mime_types();

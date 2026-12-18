@@ -86,7 +86,7 @@ impl Options {
             }
         }
         if headless {
-            options.choice = Choice::Headless(size.ok_or("--headless needs --virtual-monitor")?);
+            options.choice = size.ok_or("--headless needs --virtual-monitor")?;
         }
         if peek {
             if !options.command.is_empty() {
@@ -103,7 +103,24 @@ fn peek_host() -> String {
     std::env::var(ROOF_BUILD).map_or_else(|_| PEEK_HOST.into(), |build| format!("{build}/peek"))
 }
 
-fn parse_size(text: &str) -> Result<(u32, u32), Error> {
-    let (width, height) = text.split_once('x').ok_or("sizes look like 1280x800")?;
-    Ok((width.parse()?, height.parse()?))
+fn parse_size(text: &str) -> Result<Choice, Error> {
+    let (pixels, physical_mm) = match text.split_once(':') {
+        Some((pixels, mm)) => {
+            let (w, h) = mm
+                .strip_suffix("mm")
+                .and_then(|size| size.split_once('x'))
+                .ok_or("physical sizes look like 344x194mm")?;
+            let size = (w.parse()?, h.parse()?);
+            if size.0 <= 0 || size.1 <= 0 {
+                return Err("physical size must be positive".into());
+            }
+            (pixels, size)
+        }
+        None => (text, (0, 0)),
+    };
+    let (width, height) = pixels.split_once('x').ok_or("sizes look like 1280x800")?;
+    Ok(Choice::Headless {
+        size: (width.parse()?, height.parse()?),
+        physical_mm,
+    })
 }

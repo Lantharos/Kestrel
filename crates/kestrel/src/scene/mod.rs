@@ -74,6 +74,7 @@ impl Element {
     ) -> bool {
         self.input
             && self.rect.contains(x, y)
+            && self.look.is_none_or(|look| look.accepts(x, y))
             && surfaces.get(&self.surface).is_some_and(|surface| {
                 let (ox, oy) = self.origin();
                 surface.accepts_input(x - f64::from(ox), y - f64::from(oy))
@@ -162,6 +163,7 @@ impl State {
                 self.push_root(&layer.surface, &mut elements);
             }
         }
+        elements.extend(self.click_countdown());
         let cursor = elements.len();
         self.push_cursor(&mut elements);
         self.warp_cursor(&mut elements, wallpaper, cursor);
@@ -327,13 +329,7 @@ impl State {
         elements: &mut Vec<Element>,
         input: bool,
     ) {
-        let mut look = Look::window(
-            frame,
-            window.fullscreen
-                || window.maximized
-                || (self.gapless_tiles && window.tile_output.is_some()),
-            window.activated,
-        );
+        let mut look = self.window_look(window, frame);
         let see_through = self.see_through.chosen(&window.listing.app_id);
         look.see_through = see_through.then_some(SeeThroughLook {
             opacity: self.see_through.opacity,
@@ -357,11 +353,14 @@ impl State {
         for element in &mut elements[start..] {
             element.window = Some(window.surface.clone());
             element.look = Some(look);
+            if let Some(glass) = &mut element.glass {
+                look.fill_corners(&mut glass.pieces);
+            }
         }
         if see_through && let Some(first) = elements.get_mut(start) {
             let piece = GlassPiece {
                 rect: frame,
-                radius: look.radius,
+                radius: 0.,
                 round: false,
                 shade: None,
             };

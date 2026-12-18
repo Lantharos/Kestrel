@@ -83,6 +83,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.corners.timer.fd(), crate::poller::CORNER)?;
+    state
+        .poller
+        .watch(state.relight.timer.fd(), crate::poller::RELIGHT)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
         .poller
@@ -154,6 +157,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     KeyboardRequest::Keymap(xkb, group) => backend.set_keymap(&xkb, group)?,
                     KeyboardRequest::Group(group) => backend.lock_group(group),
                     KeyboardRequest::NumLock(on) => backend.lock_num(on),
+                    KeyboardRequest::ConsumeHeld(resource, serial) => {
+                        let keys = state.consume_held(&resource, serial);
+                        backend.consume_modifiers(keys)
+                    }
                 };
                 handle_events(&mut state, events)?;
             }
@@ -229,6 +236,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 ACCESS => state.access_timer_fired(),
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
+                crate::poller::RELIGHT => state.restore_monitors(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();
@@ -379,7 +387,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
                 time,
                 button,
                 pressed,
-            } => state.pointer_button(time, button, pressed),
+            } => state.access_pointer_button(time, button, pressed),
             Event::Axis { time, axis, value } => {
                 state.pointer_axis(AxisEvent::Value { time, axis, value })
             }
@@ -405,6 +413,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             Event::Keymap { format, fd, size } => state.keymap_changed(Keymap { format, fd, size }),
             Event::KeyboardEnter { keys } => state.seat.pressed = keys,
             Event::KeyboardLeave => state.keyboard_left(),
+            Event::ConsumedRelease { time, key } => state.release_consumed(time, key),
             Event::Key { time, key, pressed } => state.key(time, key, pressed),
             Event::Modifiers {
                 depressed,
@@ -420,6 +429,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
         }
         if moved {
             state.check_corner();
+            state.hover_click();
         }
         if wakes {
             state.set_display_power(true);

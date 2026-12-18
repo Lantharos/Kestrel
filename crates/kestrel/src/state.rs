@@ -81,6 +81,7 @@ pub(crate) struct State {
     pub(crate) idle: Idle,
     pub(crate) outputs: Vec<Output>,
     pub(crate) layouts: Layouts,
+    pub(crate) relight: crate::output::Relight,
     pub(crate) orientation: Orientation,
     pub(crate) display_requests: Vec<DisplayRequest>,
     pub(crate) disabled_outputs: Vec<OutputInfo>,
@@ -103,6 +104,8 @@ pub(crate) struct State {
     pub(crate) input_sources: InputSources,
     pub(crate) edge_tiling: bool,
     pub(crate) gapless_tiles: bool,
+    pub(crate) rounded_windows: bool,
+    pub(crate) floating_bar: bool,
     pub(crate) attach_modal_dialogs: bool,
     pub(crate) center_new_windows: bool,
     pub(crate) auto_maximize: bool,
@@ -178,6 +181,7 @@ impl State {
             idle: Idle::new()?,
             outputs: Vec::new(),
             layouts: Layouts::load(),
+            relight: crate::output::Relight::new()?,
             orientation: Orientation::new(settings.orientation_locked())?,
             display_requests: Vec::new(),
             disabled_outputs: Vec::new(),
@@ -199,6 +203,8 @@ impl State {
             input_sources,
             edge_tiling: settings.edge_tiling(),
             gapless_tiles: settings.gapless_tiles(),
+            rounded_windows: settings.rounded_windows(),
+            floating_bar: settings.floating_bar(),
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
@@ -232,18 +238,26 @@ impl State {
         self.refresh_follows_fullscreen = self.settings.refresh_follows_fullscreen();
         self.edge_tiling = self.settings.edge_tiling();
         let gapless_tiles = self.settings.gapless_tiles();
-        if self.gapless_tiles != gapless_tiles {
+        let rounded = self.settings.rounded_windows();
+        let corners_changed = rounded != self.rounded_windows;
+        let floating_bar = self.settings.floating_bar();
+        if self.floating_bar != floating_bar {
+            self.floating_bar = floating_bar;
+            self.damaged = true;
+        }
+        if corners_changed || self.gapless_tiles != gapless_tiles {
+            self.rounded_windows = rounded;
+            self.damaged = true;
             self.gapless_tiles = gapless_tiles;
             let tiled: Vec<_> = self
                 .windows
                 .stack
                 .iter()
-                .filter(|window| window.tile_output.is_some())
+                .filter(|window| window.mapped && (corners_changed || window.tile_output.is_some()))
                 .map(|window| window.surface.clone())
                 .collect();
             for id in tiled {
                 self.configure_window(&id);
-                self.damaged = true;
             }
         }
         self.set_animations(self.settings.animations());
@@ -281,6 +295,7 @@ impl State {
 
     pub(crate) fn session_active(&mut self, active: bool) {
         self.corners.cancel();
+        self.cancel_click();
         if active {
             for output in &mut self.outputs {
                 output.damage_all();

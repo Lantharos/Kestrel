@@ -194,6 +194,7 @@ impl State {
             }),
             look: Some(Look {
                 frame: rect,
+                corners: 0b1111,
                 radius: RADIUS,
                 outline: false,
                 shadow: false,

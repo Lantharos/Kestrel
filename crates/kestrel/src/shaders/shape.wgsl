@@ -26,8 +26,16 @@ fn round_distance(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
 fn shape_distance(point: vec2<f32>, rect: vec4<f32>, radius: f32, round: f32) -> f32 {
     let half_size = rect.zw * 0.5;
     let p = point - rect.xy - half_size;
-    if round > 0.5 {
+    if round == 1.0 {
         return round_distance(p, half_size, radius);
+    }
+    if round >= 2.0 {
+        let mask = u32(round - 2.0);
+        let bit = select(select(1u, 2u, p.x >= 0.0), select(8u, 4u, p.x >= 0.0), p.y >= 0.0);
+        if (mask & bit) == 0u {
+            let edge = abs(p) - half_size;
+            return max(edge.x, edge.y);
+        }
     }
     return squircle_distance(p, half_size, radius);
 }

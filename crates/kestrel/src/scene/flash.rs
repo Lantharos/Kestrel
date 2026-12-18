@@ -118,10 +118,8 @@ impl State {
     pub(super) fn window_flash(&self, window: &Window, frame: Rect) -> Option<Element> {
         let shown = self.flash.shown.as_ref()?;
         (shown.window.as_ref() == Some(&window.surface)).then_some(())?;
-        let plain = window.fullscreen
-            || window.maximized
-            || (self.gapless_tiles && window.tile_output.is_some());
-        self.flash_element(frame, Look::window(frame, plain, false).radius)
+        let look = self.window_look(window, frame);
+        self.flash_element(frame, look.radius, look.corners)
     }
 
     pub(super) fn screen_flash(&self) -> Option<Element> {
@@ -134,10 +132,10 @@ impl State {
             .iter()
             .map(|output| output.rect())
             .reduce(|all, rect| all.union(rect))?;
-        self.flash_element(screen, 0.0)
+        self.flash_element(screen, 0.0, 0)
     }
 
-    fn flash_element(&self, rect: Rect, radius: f32) -> Option<Element> {
+    fn flash_element(&self, rect: Rect, radius: f32, corners: u8) -> Option<Element> {
         let texture = self.flash.texture?;
         let opacity = self.flash.shown.as_ref()?.opacity(self.motions.now?)?;
         Some(Element {
@@ -152,6 +150,7 @@ impl State {
             look: Some(Look {
                 frame: rect,
                 radius,
+                corners,
                 outline: false,
                 shadow: false,
                 focused: false,

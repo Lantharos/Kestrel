@@ -31,7 +31,10 @@ pub(crate) enum Choice {
     Automatic,
     Nested,
     Native,
-    Headless((u32, u32)),
+    Headless {
+        size: (u32, u32),
+        physical_mm: (i32, i32),
+    },
 }
 
 pub(crate) enum Backend {
@@ -55,8 +58,13 @@ impl Backend {
         settings: &Settings,
     ) -> Result<Self, Error> {
         let nested = match choice {
-            Choice::Headless(size) => {
-                return Ok(Self::Headless(Box::new(Headless::open(size, xkb, group)?)));
+            Choice::Headless { size, physical_mm } => {
+                return Ok(Self::Headless(Box::new(Headless::open(
+                    size,
+                    physical_mm,
+                    xkb,
+                    group,
+                )?)));
             }
             Choice::Nested => true,
             Choice::Native => false,
@@ -70,7 +78,7 @@ impl Backend {
                 group,
             )?))
         } else {
-            Self::Native(Box::new(Native::open(xkb, group, settings.touchpad())?))
+            Self::Native(Box::new(Native::open(xkb, group, settings.pointing())?))
         })
     }
 
@@ -140,7 +148,7 @@ impl Backend {
             state.repeat_changed(rate, delay);
         }
         if let Self::Native(native) = self {
-            native.input.configure_touchpads(state.settings.touchpad());
+            native.input.configure_pointing(state.settings.pointing());
         }
     }
 
@@ -168,6 +176,12 @@ impl Backend {
         let mut events = Vec::new();
         self.keyboard().set_keymap(xkb, group, &mut events)?;
         Ok(events)
+    }
+
+    pub(crate) fn consume_modifiers(&mut self, keys: Vec<u32>) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.keyboard().consume_modifiers(keys, &mut events);
+        events
     }
 
     pub(crate) fn remote_key(&mut self, time: u32, key: u32, pressed: bool) -> Vec<Event> {
@@ -216,6 +230,12 @@ impl Backend {
             (Self::Host(_) | Self::Headless(_), _) => Ok(Vec::new()),
             (Self::Native(native), DisplayRequest::Mode(output, mode)) => {
                 native.set_mode(output, mode)
+            }
+            (Self::Native(native), DisplayRequest::Relight(output, mode)) => {
+                if let Err(error) = native.set_mode(output, mode) {
+                    eprintln!("kestrel: could not relight output {output}: {error}");
+                }
+                Ok(Vec::new())
             }
             (Self::Native(native), DisplayRequest::Power(output, enabled)) => {
                 native.set_enabled(output, enabled)

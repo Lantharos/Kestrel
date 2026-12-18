@@ -240,13 +240,7 @@ impl State {
                 "focused": window.activated,
                 "kind": if dialog { "dialog" } else { "normal" }
             });
-            let radius = crate::scene::Look::window(
-                rect,
-                window.fullscreen || window.maximized,
-                window.activated,
-            )
-            .radius;
-            item["radii"] = json!([radius, radius, radius, radius]);
+            item["radii"] = json!(self.window_look(window, rect).radii());
             windows.push(item);
         }
         let panels: Vec<_> = self

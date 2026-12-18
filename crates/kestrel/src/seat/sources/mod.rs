@@ -17,6 +17,10 @@ mod keymaps;
 mod withhold;
 
 pub(crate) enum KeyboardRequest {
+    ConsumeHeld(
+        kestrel_protocols::shortcuts::server::kestrel_shortcut_v1::KestrelShortcutV1,
+        u32,
+    ),
     Keymap(Xkb, u32),
     Group(u32),
     NumLock(bool),

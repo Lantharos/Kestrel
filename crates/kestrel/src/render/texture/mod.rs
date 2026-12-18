@@ -47,6 +47,7 @@ pub(crate) struct Texture {
     pub(crate) source: Source,
     pub(crate) layout: Layout,
     pub(crate) last_used: u64,
+    pub(super) revision: u64,
 }
 
 impl Texture {
@@ -86,13 +87,21 @@ pub(crate) struct LostTexture {
 #[derive(Default)]
 pub(crate) struct Textures {
     slots: Vec<Option<Texture>>,
+    revision: u64,
     free: Vec<u32>,
     doomed: Vec<TextureId>,
     pinned: HashSet<TextureId>,
 }
 
 impl Textures {
-    fn insert(&mut self, texture: Texture) -> TextureId {
+    pub(crate) fn changed(&mut self, id: TextureId) {
+        self.revision += 1;
+        self.get_mut(id).revision = self.revision;
+    }
+
+    fn insert(&mut self, mut texture: Texture) -> TextureId {
+        self.revision += 1;
+        texture.revision = self.revision;
         match self.free.pop() {
             Some(index) => {
                 self.slots[index as usize] = Some(texture);

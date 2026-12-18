@@ -15,6 +15,7 @@ pub(crate) enum Action {
     Maximize,
     Unmaximize,
     RestoreShortcuts,
+    Relight,
     Workspace(WorkspaceKey),
 }
 
@@ -22,7 +23,13 @@ const WM: &str = "org.gnome.desktop.wm.keybindings";
 const MUTTER: &str = "org.gnome.mutter.keybindings";
 const MUTTER_WAYLAND: &str = "org.gnome.mutter.wayland.keybindings";
 
-const BINDINGS: [(&str, &str, Action, &[&str]); 10] = [
+const BINDINGS: [(&str, &str, Action, &[&str]); 11] = [
+    (
+        "com.lantharos.kestrel.keybindings",
+        "relight-displays",
+        Action::Relight,
+        &["<Super><Control><Shift>b"],
+    ),
     (
         MUTTER,
         "toggle-tiled-left",
@@ -88,6 +95,10 @@ impl Action {
 
 impl State {
     pub(crate) fn run_action(&mut self, action: Action) -> bool {
+        if action == Action::Relight {
+            self.relight_displays();
+            return true;
+        }
         if action == Action::RestoreShortcuts {
             return self.restore_shortcuts();
         }
@@ -117,7 +128,9 @@ impl State {
             Action::Maximize => self.set_maximized(&id, true),
             Action::Unmaximize if !maximized && window.snapped.is_some() => self.unsnap(&id),
             Action::Unmaximize => self.set_maximized(&id, false),
-            Action::RestoreShortcuts | Action::Workspace(_) => unreachable!("handled above"),
+            Action::Relight | Action::RestoreShortcuts | Action::Workspace(_) => {
+                unreachable!("handled above")
+            }
         }
         true
     }

@@ -56,6 +56,7 @@ impl State {
                 _ => {}
             }
         }
+        self.forget_countdown();
         self.upload_software_cursor_again();
         self.frame_fences.clear();
         self.release_finished();

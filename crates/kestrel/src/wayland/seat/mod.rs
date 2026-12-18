@@ -2,8 +2,8 @@ mod constraints;
 mod cursor_shape;
 mod data_device;
 mod gestures;
-mod primary;
 mod relative;
+mod scrolling;
 mod selection;
 mod sources;
 mod virtual_pointer;
@@ -28,7 +28,6 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, WpCursorShapeManagerV1, ()>(1, ());
     display.create_global::<State, wl_data_device_manager::WlDataDeviceManager, ()>(3, ());
     gestures::create_global(display);
-    primary::create_global(display);
     sources::create_global(display);
     constraints::create_global(display);
     relative::create_global(display);
@@ -56,7 +55,7 @@ impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
 impl Dispatch<wl_seat::WlSeat, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &wl_seat::WlSeat,
         request: wl_seat::Request,
         _: &(),
@@ -65,7 +64,11 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
     ) {
         match request {
             wl_seat::Request::GetPointer { id } => {
-                let pointer = data_init.init(id, ());
+                let scale = client
+                    .get_credentials(&state.display)
+                    .ok()
+                    .map_or(1., |c| scrolling::factor(c.pid));
+                let pointer = data_init.init(id, scale);
                 state.seat.pointers.push(pointer);
             }
             wl_seat::Request::GetKeyboard { id } => {
@@ -112,13 +115,13 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
     }
 }
 
-impl Dispatch<wl_pointer::WlPointer, ()> for State {
+impl Dispatch<wl_pointer::WlPointer, f64> for State {
     fn request(
         state: &mut Self,
         _: &Client,
         pointer: &wl_pointer::WlPointer,
         request: wl_pointer::Request,
-        _: &(),
+        _: &f64,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
@@ -145,7 +148,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         state: &mut Self,
         _: wayland_server::backend::ClientId,
         pointer: &wl_pointer::WlPointer,
-        _: &(),
+        _: &f64,
     ) {
         state.seat.pointers.retain(|known| known != pointer);
     }

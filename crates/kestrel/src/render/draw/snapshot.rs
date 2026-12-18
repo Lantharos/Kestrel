@@ -22,6 +22,7 @@ impl Draw<'_> {
             &FRESH
         };
         self.draw_items(items, image, view, size, (before, &ATTACHMENT, &SAMPLED));
+        self.renderer.textures.changed(into);
         let snapshot = self.renderer.textures.get_mut(into);
         snapshot.layout = Layout::Sampled;
         snapshot.last_used = self.renderer.serial;

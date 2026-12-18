@@ -32,10 +32,6 @@ use wayland_protocols::ext::data_control::v1::server::{
     ext_data_control_device_v1::ExtDataControlDeviceV1,
     ext_data_control_source_v1::ExtDataControlSourceV1,
 };
-use wayland_protocols::wp::primary_selection::zv1::server::{
-    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
-    zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
-};
 
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
@@ -62,16 +58,9 @@ pub(crate) enum Cursor {
     Hidden,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Board {
-    Clipboard,
-    Primary,
-}
-
 #[derive(Clone, PartialEq)]
 pub(crate) enum Selection {
     Client(WlDataSource),
-    Primary(ZwpPrimarySelectionSourceV1),
     Control(ExtDataControlSourceV1),
     X11(Vec<String>),
 }
@@ -87,7 +76,6 @@ impl Selection {
                         .mime_types
                         .clone()
                 }),
-            Self::Primary(source) => Self::offered(source),
             Self::Control(source) => Self::offered(source),
             Self::X11(mime_types) => mime_types.clone(),
         }
@@ -107,7 +95,6 @@ impl Selection {
     pub(crate) fn send(&self, mime_type: String, fd: BorrowedFd<'_>) {
         match self {
             Self::Client(source) if source.is_alive() => source.send(mime_type, fd),
-            Self::Primary(source) if source.is_alive() => source.send(mime_type, fd),
             Self::Control(source) if source.is_alive() => source.send(mime_type, fd),
             _ => {}
         }
@@ -125,6 +112,7 @@ pub(crate) struct Seat {
     pub(crate) strikes: strikes::Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
+    pub(crate) smooth_axis: bool,
     pub(crate) touch: Touch,
     pub(crate) gestures: Gestures,
     pub(crate) keyboards: Vec<WlKeyboard>,
@@ -144,8 +132,6 @@ pub(crate) struct Seat {
     pub(crate) pointer_cursor: Option<Cursor>,
     pub(crate) data_devices: Vec<WlDataDevice>,
     pub(crate) selection: Option<Selection>,
-    pub(crate) primary_devices: Vec<ZwpPrimarySelectionDeviceV1>,
-    pub(crate) primary: Option<Selection>,
     pub(crate) control_devices: Vec<ExtDataControlDeviceV1>,
     pub(crate) drag: Option<Drag>,
     pub(crate) relative_pointers: Vec<ZwpRelativePointerV1>,
@@ -158,6 +144,7 @@ impl Seat {
         Self {
             seats: Vec::new(),
             pointers: Vec::new(),
+            smooth_axis: false,
             touch: Touch::default(),
             gestures: Gestures::default(),
             keyboards: Vec::new(),
@@ -179,36 +166,12 @@ impl Seat {
             pointer_cursor: None,
             data_devices: Vec::new(),
             selection: None,
-            primary_devices: Vec::new(),
-            primary: None,
             control_devices: Vec::new(),
             drag: None,
             relative_pointers: Vec::new(),
             constraints: Vec::new(),
             host_position: None,
         }
-    }
-
-    pub(crate) fn board(&self, board: Board) -> &Option<Selection> {
-        match board {
-            Board::Clipboard => &self.selection,
-            Board::Primary => &self.primary,
-        }
-    }
-
-    fn board_mut(&mut self, board: Board) -> &mut Option<Selection> {
-        match board {
-            Board::Clipboard => &mut self.selection,
-            Board::Primary => &mut self.primary,
-        }
-    }
-
-    pub(crate) fn replace_selection(
-        &mut self,
-        board: Board,
-        selection: Option<Selection>,
-    ) -> Option<Selection> {
-        std::mem::replace(self.board_mut(board), selection)
     }
 
     pub(crate) fn pointers_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlPointer> {

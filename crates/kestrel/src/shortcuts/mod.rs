@@ -23,6 +23,7 @@ use crate::state::State;
 
 pub(crate) struct Bound {
     pub(crate) accelerator: Accelerator,
+    pub(crate) press: Option<u32>,
     pub(crate) resource: KestrelShortcutV1,
     pub(crate) unmaskable: bool,
     pub(crate) lock_screen: bool,
@@ -179,6 +180,14 @@ impl State {
             && let Some(output) = self.output_at(self.seat.position)
         {
             resource.output(output.info.name.clone());
+        }
+        if let Some(binding) = self
+            .shortcuts
+            .bound
+            .iter_mut()
+            .find(|b| b.resource == *resource)
+        {
+            binding.press = Some(serial);
         }
         resource.pressed(serial, time);
     }

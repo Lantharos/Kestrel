@@ -1,5 +1,27 @@
+use crate::Error;
 use crate::rect::Rect;
-use crate::render::{DrawItem, GlassDraw, Material};
+use crate::render::texture::{ClientFormat, ShmUpload};
+use crate::render::{DrawItem, GlassDraw, Material, Renderer};
+
+impl Renderer {
+    pub(super) fn prepare_grain(&mut self) -> Result<(), Error> {
+        let noise: &[u8; 64 * 64] = include_bytes!("../shaders/blue-noise.r8");
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).unwrap();
+        let texture = self.create_shm_texture((64, 64), format)?;
+        let pixels: Vec<_> = noise.iter().flat_map(|&v| [v, v, v, 255]).collect();
+        self.upload(
+            texture,
+            &ShmUpload {
+                pixels: &pixels,
+                stride: 64 * 4,
+                damage: &[Rect::new(0, 0, 64, 64)],
+            },
+        )?;
+        self.flush_copies();
+        self.grain = Some(texture);
+        Ok(())
+    }
+}
 
 struct Pane {
     rect: Rect,

@@ -30,6 +30,10 @@ impl State {
             if x11.geometry != rect {
                 wm.configure(id, rect);
             }
+            wm.set_edges(
+                id,
+                gtk_edges(window, self.rounded_windows, self.gapless_tiles),
+            );
             wm.set_net_state(id, net_state(&atoms, window));
         }
         let focus = self
@@ -92,6 +96,21 @@ impl State {
         }
         self.damaged = true;
     }
+}
+
+fn gtk_edges(window: &Window, rounded: bool, gapless: bool) -> u32 {
+    use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+    let fixed = window.maximized || window.fullscreen;
+    let square = !rounded || fixed || (gapless && window.tile_output.is_some());
+    let snapped = window.snapped.map_or(0, |state| state.edges);
+    [EDGE_TOP, EDGE_RIGHT, EDGE_BOTTOM, EDGE_LEFT]
+        .into_iter()
+        .enumerate()
+        .fold(0, |flags, (index, edge)| {
+            let tiled = square || snapped & edge != 0;
+            let resizable = !fixed && snapped & edge == 0;
+            flags | ((u32::from(tiled) | (u32::from(resizable) << 1)) << (index * 2))
+        })
 }
 
 fn net_state(atoms: &Atoms, window: &Window) -> Vec<u32> {

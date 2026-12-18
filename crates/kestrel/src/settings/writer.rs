@@ -8,11 +8,14 @@ const SERVICE: &str = "ca.desrt.dconf";
 const WRITER: &str = "/ca/desrt/dconf/Writer/user";
 const INTERFACE: &str = "ca.desrt.dconf.Writer";
 
-pub(crate) fn write_flag(path: &'static str, value: bool) {
+pub(crate) fn write_setting(
+    path: &'static str,
+    value: impl Into<Variant<'static>> + Send + 'static,
+) {
     let spawned = thread::Builder::new()
         .name("kestrel-dconf".into())
         .spawn(move || {
-            if let Err(error) = zbus::block_on(change(path, value)) {
+            if let Err(error) = zbus::block_on(change(path, value.into())) {
                 eprintln!("kestrel: couldn't save {path}: {error}");
             }
         });
@@ -21,8 +24,8 @@ pub(crate) fn write_flag(path: &'static str, value: bool) {
     }
 }
 
-async fn change(path: &str, value: bool) -> zbus::Result<()> {
-    let changes = HashMap::from([(path, Some(Variant::from(value)))]);
+async fn change(path: &str, value: Variant<'static>) -> zbus::Result<()> {
+    let changes = HashMap::from([(path, Some(value))]);
     let bytes = to_bytes(Context::new(Endian::Little, 0), &changes)
         .map_err(|error| zbus::Error::Failure(error.to_string()))?;
     let connection = zbus::Connection::session().await?;

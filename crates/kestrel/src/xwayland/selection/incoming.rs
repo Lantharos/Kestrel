@@ -1,6 +1,8 @@
 use std::io::Write;
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
@@ -9,39 +11,67 @@ use x11rb::protocol::xproto::{
     AtomEnum, ConnectionExt, GetPropertyReply, Property, PropertyNotifyEvent, SelectionNotifyEvent,
 };
 
-use crate::seat::{Board, Selection};
+use crate::seat::Selection;
 use crate::state::State;
 use crate::xwayland::selection::NONE;
 use crate::xwayland::wm::Wm;
 
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_READERS: usize = 8;
+
 pub(super) struct Incoming {
-    chunks: Sender<Vec<u8>>,
+    readers: Vec<OwnedFd>,
+    chunks: Vec<Sender<Arc<Vec<u8>>>>,
     incremental: bool,
+    deadline: Instant,
 }
 
 impl Incoming {
     fn new(fd: OwnedFd) -> Self {
-        let (chunks, received) = mpsc::channel::<Vec<u8>>();
-        std::thread::spawn(move || {
-            let mut file = std::fs::File::from(fd);
-            for chunk in received {
-                if file.write_all(&chunk).is_err() {
-                    break;
-                }
-            }
-        });
         Self {
-            chunks,
+            readers: vec![fd],
+            chunks: Vec::new(),
             incremental: false,
+            deadline: Instant::now() + TRANSFER_TIMEOUT,
         }
     }
 
-    fn write(&self, chunk: Vec<u8>) {
-        let _ = self.chunks.send(chunk);
+    fn write(&mut self, chunk: Vec<u8>) {
+        for fd in self.readers.drain(..) {
+            let (chunks, received) = mpsc::channel::<Arc<Vec<u8>>>();
+            let writer = std::thread::Builder::new()
+                .name("kestrel-paste".into())
+                .spawn(move || {
+                    let mut file = std::fs::File::from(fd);
+                    for chunk in received {
+                        if file.write_all(&chunk).is_err() {
+                            break;
+                        }
+                    }
+                });
+            if writer.is_ok() {
+                self.chunks.push(chunks);
+            }
+        }
+        let chunk = Arc::new(chunk);
+        self.chunks
+            .retain(|sender| sender.send(chunk.clone()).is_ok());
     }
 }
 
 impl Wm {
+    fn arm_transfers(&mut self) {
+        self.transfer_timer
+            .arm(self.selections.incoming.values().map(|i| i.deadline).min());
+    }
+
+    pub(crate) fn expire_transfers(&mut self) {
+        self.transfer_timer.fired();
+        let now = Instant::now();
+        self.selections.incoming.retain(|_, i| i.deadline > now);
+        self.arm_transfers();
+    }
+
     fn take_property(&self, property: u32) -> Option<GetPropertyReply> {
         self.connection
             .get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -52,27 +82,30 @@ impl Wm {
 }
 
 impl State {
-    pub(crate) fn receive_x11_selection(&mut self, board: Board, mime_type: String, fd: OwnedFd) {
+    pub(crate) fn receive_x11_selection(&mut self, mime_type: String, fd: OwnedFd) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
         let Some(&(_, target)) = wm
             .selections
-            .bridge(board)
             .offered
             .iter()
             .find(|(offered, _)| *offered == mime_type)
         else {
             return;
         };
-        let selection = wm.selection_atom(board);
+        let selection = wm.atoms.CLIPBOARD;
         let Some(property) = wm.property_for(selection, target) else {
             return;
         };
-        if wm.selections.incoming.contains_key(&property) {
+        if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
+            if (1..MAX_READERS).contains(&incoming.readers.len()) {
+                incoming.readers.push(fd);
+            }
             return;
         }
         wm.selections.incoming.insert(property, Incoming::new(fd));
+        wm.arm_transfers();
         let _ =
             wm.connection
                 .convert_selection(wm.window, selection, target, property, CURRENT_TIME);
@@ -83,19 +116,22 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let Some(board) = wm.board_of(event.selection) else {
+        if event.selection != wm.atoms.CLIPBOARD {
             return;
         };
+        wm.selections.incoming.clear();
+        wm.transfer_timer.arm(None);
+        wm.selections.offered.clear();
         if event.owner == wm.window {
             return;
         }
         if event.owner == NONE {
-            if matches!(self.seat.board(board), Some(Selection::X11(_))) {
-                self.set_selection(board, None);
+            if matches!(self.seat.selection, Some(Selection::X11(_))) {
+                self.set_selection(None);
             }
             return;
         }
-        wm.selections.bridge(board).owned = false;
+        wm.selections.owned = false;
         let targets = wm.atoms.TARGETS;
         let Some(property) = wm.property_for(event.selection, targets) else {
             return;
@@ -113,7 +149,7 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let Some(board) = wm.board_of(event.selection) else {
+        if event.selection != wm.atoms.CLIPBOARD {
             return;
         };
         let Some(property) = wm.property_for(event.selection, event.target) else {
@@ -124,20 +160,23 @@ impl State {
             .flatten();
         let Some(reply) = reply else {
             wm.selections.incoming.remove(&property);
+            wm.arm_transfers();
             return;
         };
         if event.target == wm.atoms.TARGETS {
             let targets: Vec<u32> = reply.value32().map(Iterator::collect).unwrap_or_default();
             let offered = wm.mime_types_of(&targets);
             let mime_types = offered.iter().map(|(mime, _)| mime.clone()).collect();
-            wm.selections.bridge(board).offered = offered;
-            self.set_selection(board, Some(Selection::X11(mime_types)));
+            wm.selections.offered = offered;
+            self.set_selection(Some(Selection::X11(mime_types)));
         } else if reply.type_ == wm.atoms.INCR {
             if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
                 incoming.incremental = true;
+                incoming.deadline = Instant::now() + TRANSFER_TIMEOUT;
             }
-        } else if let Some(incoming) = wm.selections.incoming.remove(&property) {
+        } else if let Some(mut incoming) = wm.selections.incoming.remove(&property) {
             incoming.write(reply.value);
+            wm.arm_transfers();
         }
     }
 
@@ -161,7 +200,9 @@ impl State {
             .unwrap_or_default();
         if chunk.is_empty() {
             wm.selections.incoming.remove(&event.atom);
-        } else if let Some(incoming) = wm.selections.incoming.get(&event.atom) {
+            wm.arm_transfers();
+        } else if let Some(incoming) = wm.selections.incoming.get_mut(&event.atom) {
+            incoming.deadline = Instant::now() + TRANSFER_TIMEOUT;
             incoming.write(chunk);
         }
         true

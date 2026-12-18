@@ -20,6 +20,7 @@ impl State {
                 }
             }
         }
+        self.follow_suspension(&entered);
         for (id, outputs) in entered {
             let Some(surface) = self.surfaces.get_mut(&id) else {
                 continue;
@@ -45,6 +46,29 @@ impl State {
             }
             surface.outputs = outputs;
             self.send_surface_scale(&id);
+        }
+    }
+
+    fn follow_suspension(&mut self, entered: &HashMap<ObjectId, Vec<u32>>) {
+        let mut changed = Vec::new();
+        for window in &mut self.windows.stack {
+            if !window.mapped
+                || !matches!(&window.shell,crate::windows::Shell::Xdg{toplevel,..} if toplevel.version()>=6)
+            {
+                continue;
+            }
+            let hidden = !self.display_power.on
+                || (!window.visible() && !entered.contains_key(&window.surface));
+            let suspended=hidden && !self.captures.sessions.iter().any(|session|
+                !session.stopped && matches!(&session.source,crate::capture::Source::Window(root) if root==&window.surface)
+            );
+            if window.suspended != suspended {
+                window.suspended = suspended;
+                changed.push(window.surface.clone());
+            }
+        }
+        for window in changed {
+            self.configure_window(&window);
         }
     }
 

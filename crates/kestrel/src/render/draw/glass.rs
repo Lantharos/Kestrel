@@ -3,6 +3,7 @@ use std::ops::Range;
 use ash::vk;
 
 use crate::rect::{Area, Rect};
+use crate::render::backdrop::Backdrop;
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
 use crate::render::{GlassDraw, Material, Shape};
@@ -57,7 +58,16 @@ impl Draw<'_> {
                 .grow(2)
                 .intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
             areas.push(level_area);
-            self.barrier(image, &RELEASED, &ATTACHMENT);
+            let previous = if first + index == 0
+                && let Some(blur) = self.blur.as_mut()
+                && !blur.retained.is_empty()
+            {
+                blur.retained.retain(|saved| !saved.overlaps(level_area));
+                &SAMPLED
+            } else {
+                &RELEASED
+            };
+            self.barrier(image, previous, &ATTACHMENT);
             self.begin(view, size, level_area, None);
             self.bind_source(down, from.0);
             self.push(bytemuck::bytes_of(&pass(
@@ -102,9 +112,19 @@ impl Draw<'_> {
         glass: &GlassDraw,
         pieces: &[GlassCut],
         region: Rect,
+        backdrop: Option<Backdrop>,
     ) {
         if glass.wallpaper {
             self.frosted_glass(glass, pieces);
+            self.scissor(region);
+            return;
+        }
+        if let Some(saved) = &backdrop
+            && let Some(blur) = &self.blur
+            && blur.retained.contains(saved)
+        {
+            let level = &blur.levels[0];
+            self.shade(level.view, level.size, glass, pieces);
             self.scissor(region);
             return;
         }
@@ -113,6 +133,11 @@ impl Draw<'_> {
             self.rina(image, view, glass, pieces, region);
         } else {
             self.blurred(image, view, glass, pieces, region);
+            if let Some(saved) = backdrop
+                && let Some(blur) = self.blur.as_mut()
+            {
+                blur.retained.push(saved);
+            }
         }
         self.scissor(region);
     }
@@ -161,7 +186,13 @@ impl Draw<'_> {
         };
         let color = [color[0], color[1], color[2], glass.opacity];
         let texel = texel(level_size, 0.5);
-        self.bind_source(pipeline, level);
+        let grain = self.renderer.grain.expect("blurred glass has a grain tile");
+        self.bind_sources(
+            pipeline,
+            level,
+            self.renderer.textures.get(grain).view,
+            false,
+        );
         for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
             self.scissor(piece.rect);
             self.push(bytemuck::bytes_of(&BlurPass {
@@ -216,7 +247,7 @@ pub(super) fn pass(
         color,
         shape: shape.map_or([0.0; 4], |shape| shape.area.array()),
         radius: shape.map_or(-1.0, |shape| shape.radius),
-        round: shape.is_some_and(|shape| shape.round).into(),
+        round: shape.map_or(0., |shape| shape.profile),
         blend: [0.0; 2],
         shade: 0.0,
         padding: [0.0; 3],

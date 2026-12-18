@@ -17,6 +17,7 @@ pub(crate) struct X11Window {
     pub(crate) properties: Properties,
     pub(crate) wants_maximized: bool,
     pub(crate) wants_fullscreen: bool,
+    pub(crate) edges: Option<u32>,
     pub(crate) net_state: Vec<u32>,
 }
 
@@ -31,6 +32,7 @@ impl X11Window {
             wants_maximized: false,
             wants_fullscreen: false,
             net_state: Vec::new(),
+            edges: None,
         }
     }
 }

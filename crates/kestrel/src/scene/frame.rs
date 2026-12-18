@@ -154,6 +154,7 @@ impl State {
         }
         self.prepare_tile_preview()?;
         self.prepare_flash()?;
+        self.prepare_countdown()?;
         let (elements, wallpaper) = self.build_scene();
         if self.wallpaper_changed(&elements[..wallpaper]) {
             for output in &mut self.outputs {

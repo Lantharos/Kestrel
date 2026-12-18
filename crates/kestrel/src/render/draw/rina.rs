@@ -33,12 +33,12 @@ fn open_edges(slab: Rect, full: Rect) -> [f32; 4] {
     .map(f32::from)
 }
 
-fn slab_shape(pieces: &[GlassCut]) -> (f32, bool) {
+fn slab_shape(pieces: &[GlassCut]) -> (f32, f32) {
     pieces
         .iter()
         .filter_map(|piece| piece.shape)
         .max_by(|a, b| a.radius.total_cmp(&b.radius))
-        .map_or((0.0, false), |shape| (shape.radius, shape.round))
+        .map_or((0.0, 0.), |shape| (shape.radius, shape.profile))
 }
 
 impl Draw<'_> {
@@ -111,7 +111,7 @@ impl Draw<'_> {
                 slab: Area::of(slab).array(),
                 open: open_edges(slab, full),
                 radius,
-                round: round.into(),
+                round,
                 frost: glass.frost,
                 scale: glass.scale,
                 lenses: lenses.count,

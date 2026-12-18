@@ -3,7 +3,7 @@ use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::backend::KeysFeature;
-use crate::settings::write_flag;
+use crate::settings::write_setting;
 use crate::state::State;
 
 const STICKY_KEYS: &str = "/org/gnome/desktop/a11y/keyboard/stickykeys-enable";
@@ -65,7 +65,7 @@ impl State {
             KeysFeature::Sticky => (STICKY_KEYS, Feature::StickyKeys),
             KeysFeature::Slow => (SLOW_KEYS, Feature::SlowKeys),
         };
-        write_flag(path, enabled);
+        write_setting(path, enabled);
         for listener in &self.access.listeners {
             listener.keys_toggled(wire, u32::from(enabled));
         }

@@ -44,6 +44,7 @@ pub(crate) struct Wm {
     pub(crate) focus: Option<u32>,
     pub(crate) stack: Vec<u32>,
     pub(crate) selections: Selections,
+    pub(crate) transfer_timer: crate::timer::Timer,
     pub(crate) settings: Published,
     pub(crate) root_cursor: Option<(String, i32)>,
 }
@@ -112,6 +113,7 @@ impl Wm {
                 atoms._NET_CLIENT_LIST,
                 atoms._NET_WM_NAME,
                 atoms._NET_WM_PING,
+                atoms._GTK_EDGE_CONSTRAINTS,
                 atoms._NET_WM_STATE,
                 atoms._NET_WM_STATE_MAXIMIZED_VERT,
                 atoms._NET_WM_STATE_MAXIMIZED_HORZ,
@@ -148,16 +150,15 @@ impl Wm {
             xkb::MapPart::from(0u16),
             &xkb::SelectEventsAux::new(),
         )?;
-        for selection in [atoms.CLIPBOARD, AtomEnum::PRIMARY.into()] {
-            xfixes::select_selection_input(
-                &connection,
-                window,
-                selection,
-                SelectionEventMask::SET_SELECTION_OWNER
-                    | SelectionEventMask::SELECTION_WINDOW_DESTROY
-                    | SelectionEventMask::SELECTION_CLIENT_CLOSE,
-            )?;
-        }
+
+        xfixes::select_selection_input(
+            &connection,
+            window,
+            atoms.CLIPBOARD,
+            SelectionEventMask::SET_SELECTION_OWNER
+                | SelectionEventMask::SELECTION_WINDOW_DESTROY
+                | SelectionEventMask::SELECTION_CLIENT_CLOSE,
+        )?;
         connection.flush()?;
         Ok(Self {
             connection,
@@ -171,6 +172,7 @@ impl Wm {
             focus: None,
             stack: Vec::new(),
             selections: Selections::default(),
+            transfer_timer: crate::timer::Timer::new()?,
             settings: Published::default(),
             root_cursor: None,
         })
@@ -224,6 +226,22 @@ impl Wm {
         );
     }
 
+    pub(crate) fn set_edges(&mut self, id: u32, edges: u32) {
+        let Some(window) = self.windows.get_mut(&id) else {
+            return;
+        };
+        if window.edges == Some(edges) {
+            return;
+        }
+        let _ = self.connection.change_property32(
+            PropMode::REPLACE,
+            id,
+            self.atoms._GTK_EDGE_CONSTRAINTS,
+            AtomEnum::CARDINAL,
+            &[edges],
+        );
+        window.edges = Some(edges);
+    }
     pub(crate) fn set_net_state(&mut self, id: u32, states: Vec<u32>) {
         let Some(window) = self.windows.get_mut(&id) else {
             return;

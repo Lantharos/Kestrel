@@ -16,7 +16,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     if crate::confinement::kiosk() {
         return;
     }
-    display.create_global::<State, KestrelShortcutManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelShortcutManagerV1, ()>(3, ());
     inhibit::create_globals(display);
     prompter::create_global(display);
 }
@@ -67,6 +67,7 @@ impl Dispatch<KestrelShortcutManagerV1, ()> for State {
         };
         state.shortcuts.bound.push(Bound {
             accelerator: parsed,
+            press: None,
             resource,
             unmaskable: flags.contains(kestrel_shortcut_manager_v1::Flags::Unmaskable),
             lock_screen: flags.contains(kestrel_shortcut_manager_v1::Flags::LockScreen),
@@ -84,14 +85,23 @@ impl Dispatch<KestrelShortcutManagerV1, ()> for State {
 
 impl Dispatch<KestrelShortcutV1, ()> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &KestrelShortcutV1,
-        _: kestrel_shortcut_v1::Request,
+        resource: &KestrelShortcutV1,
+        request: kestrel_shortcut_v1::Request,
         _: &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let kestrel_shortcut_v1::Request::ConsumeHeld { serial } = request {
+            state
+                .input_sources
+                .requests
+                .push(crate::seat::KeyboardRequest::ConsumeHeld(
+                    resource.clone(),
+                    serial,
+                ));
+        }
     }
 
     fn destroyed(state: &mut Self, _: ClientId, resource: &KestrelShortcutV1, _: &()) {

@@ -138,6 +138,7 @@ impl State {
         };
         let shown = !window.minimized && !window.away;
         window.mapped = false;
+        window.suspended = false;
         window.minimized = false;
         self.forget_motions(id);
         if shown
@@ -215,10 +216,13 @@ impl State {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
+        if window.visible() && self.display_power.on {
+            window.suspended = false;
+        }
         let mut states = Vec::new();
         let tiled = if window.maximized || window.fullscreen {
             0
-        } else if self.gapless_tiles && window.tile_output.is_some() {
+        } else if !self.rounded_windows || (self.gapless_tiles && window.tile_output.is_some()) {
             EDGE_TOP | EDGE_LEFT | EDGE_BOTTOM | EDGE_RIGHT
         } else {
             window.snapped.map_or(0, |snapped| snapped.edges)
@@ -230,6 +234,7 @@ impl State {
             (window.fullscreen, ToplevelState::Fullscreen),
             (window.resizing, ToplevelState::Resizing),
             (window.activated, ToplevelState::Activated),
+            (window.suspended, ToplevelState::Suspended),
             (
                 tiled_states && tiled & EDGE_LEFT != 0,
                 ToplevelState::TiledLeft,

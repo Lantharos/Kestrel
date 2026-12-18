@@ -110,6 +110,7 @@ impl Level {
 
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
+    pub(super) retained: Vec<super::backdrop::Backdrop>,
     pub(crate) filters: std::collections::HashMap<(usize, u32), Level>,
     pub(crate) backdrop: Option<Level>,
     pub(crate) frosted: Frosted,
@@ -123,6 +124,7 @@ impl BlurImages {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             levels,
+            retained: Vec::new(),
             filters: Default::default(),
             backdrop: None,
             frosted: Frosted::default(),

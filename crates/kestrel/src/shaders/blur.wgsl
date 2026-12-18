@@ -14,6 +14,7 @@ var<immediate> pass_: Pass;
 
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var source_sampler: sampler;
+@group(0) @binding(2) var blue_noise: texture_2d<f32>;
 
 struct PassOut {
     @builtin(position) position: vec4<f32>,
@@ -57,7 +58,8 @@ fn fs_up(in: PassOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
     let color = shaded(upsample(in.uv), pass_.color.x, pass_.color.y, pass_.color.z);
-    return color * pass_.color.w * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
+    let rgb = grain(color.rgb / max(color.a, 0.001), in.position.xy);
+    return vec4<f32>(rgb * color.a, color.a) * pass_.color.w * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }
 
 @fragment
@@ -68,7 +70,7 @@ fn fs_outline(in: PassOut) -> @location(0) vec4<f32> {
 }
 
 const BLEND_LUMA: vec3<f32> = vec3<f32>(0.3, 0.59, 0.11);
-const SPECKLE: f32 = 0.02;
+const GRAIN: f32 = 0.005;
 
 fn with_luminosity(color: vec3<f32>, goal: f32) -> vec3<f32> {
     let moved = color + goal - dot(color, BLEND_LUMA);
@@ -84,8 +86,12 @@ fn with_luminosity(color: vec3<f32>, goal: f32) -> vec3<f32> {
     return kept;
 }
 
-fn noise(position: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715))));
+fn grain(color: vec3<f32>, position: vec2<f32>) -> vec3<f32> {
+    let cell = vec2<i32>(position) & vec2<i32>(63);
+    let other = (cell + vec2<i32>(32, 21)) & vec2<i32>(63);
+    let dither = textureLoad(blue_noise, cell, 0).r + textureLoad(blue_noise, other, 0).r - 1.0;
+    let strength = GRAIN * mix(0.5, 1.0, dot(color, LUMA));
+    return clamp(color + dither * strength, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 @fragment
@@ -95,8 +101,7 @@ fn fs_maris(in: PassOut) -> @location(0) vec4<f32> {
     var color = blurred.rgb / max(blurred.a, 0.001);
     color = mix(color, with_luminosity(color, dot(tint, BLEND_LUMA)), pass_.blend.x);
     color = mix(color, with_luminosity(tint, dot(color, BLEND_LUMA)), pass_.blend.y);
-    let grain = (noise(in.position.xy) + noise(in.position.xy + vec2<f32>(32.0, 21.0))) * 0.5;
-    color = clamp(mix(color, vec3<f32>(grain), SPECKLE), vec3<f32>(0.0), vec3<f32>(1.0));
+    color = grain(color, in.position.xy);
     let coverage = shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
     return vec4<f32>(color * blurred.a, blurred.a) * pass_.color.w * coverage;
 }

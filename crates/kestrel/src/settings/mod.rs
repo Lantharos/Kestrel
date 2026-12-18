@@ -27,7 +27,7 @@ pub(crate) use palette::Palette;
 pub(crate) use pen::{PenAction, PenButton, PenSettings, TabletSettings, tablet_id};
 pub(crate) use see_through::SeeThrough;
 pub(crate) use write::write_tablet_output;
-pub(crate) use writer::write_flag;
+pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const KESTREL: &str = "com.lantharos.kestrel";
@@ -35,14 +35,6 @@ const MUTTER: &str = "org.gnome.mutter";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 const DEFAULT_LAYOUT: &str = "us";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Touchpad {
-    pub(crate) tap: bool,
-    pub(crate) drag: bool,
-    pub(crate) disable_while_typing: bool,
-    pub(crate) natural_scroll: bool,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Animations {
@@ -197,6 +189,16 @@ impl Settings {
         self.get::<String>(KESTREL, "variable-refresh").as_deref() == Some("fullscreen")
     }
 
+    pub(crate) fn rounded_windows(&self) -> bool {
+        self.get(KESTREL, "rounded-window-corners").unwrap_or(true)
+    }
+    pub(crate) fn floating_bar(&self) -> bool {
+        matches!(
+            self.get::<String>(KESTREL, "taskbar-style").as_deref(),
+            Some("floating" | "separate")
+        )
+    }
+
     pub(crate) fn gapless_tiles(&self) -> bool {
         self.get::<String>(KESTREL, "tiling-gaps").as_deref() == Some("none")
     }
@@ -265,19 +267,6 @@ impl Settings {
             0
         };
         (rate, delay.min(i32::MAX as u32) as i32)
-    }
-
-    pub(crate) fn touchpad(&self) -> Touchpad {
-        let flag = |key| {
-            self.get("org.gnome.desktop.peripherals.touchpad", key)
-                .unwrap_or(true)
-        };
-        Touchpad {
-            tap: flag("tap-to-click"),
-            drag: flag("tap-and-drag"),
-            disable_while_typing: flag("disable-while-typing"),
-            natural_scroll: flag("natural-scroll"),
-        }
     }
 
     pub(crate) fn sources(&self) -> Sources {

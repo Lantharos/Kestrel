@@ -19,11 +19,11 @@ use crate::color::Correction;
 use crate::poller::{BACKEND, Poller};
 use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
-use crate::settings::Touchpad;
 use crate::state::{CursorRequest, State};
 use cursor::Pointer;
 use drm::Drm;
 use input::Input;
+use input::Pointing;
 use master::MasterWait;
 use session::Session;
 
@@ -45,12 +45,12 @@ pub(crate) struct Native {
 }
 
 impl Native {
-    pub(crate) fn open(xkb: &Xkb, group: u32, touchpad: Touchpad) -> Result<Self, Error> {
+    pub(crate) fn open(xkb: &Xkb, group: u32, pointing: Pointing) -> Result<Self, Error> {
         let session = Session::open()?;
         let path = primary_card()?;
         let fd = session.borrow_mut().open_device(&path)?;
         let drm = Drm::new(fd, &path)?;
-        let input = Input::new(session.clone(), xkb, group, touchpad)?;
+        let input = Input::new(session.clone(), xkb, group, pointing)?;
         let pending = vec![input.keyboard.keymap_event()?];
         let hotplug = udev::MonitorBuilder::new()?
             .match_subsystem("drm")?

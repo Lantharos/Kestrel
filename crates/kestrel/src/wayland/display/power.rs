@@ -31,13 +31,18 @@ impl State {
         if self.display_power.on == on {
             return;
         }
+        if !on {
+            self.finish_relight();
+            self.cancel_click();
+        }
         self.display_power.on = on;
+        self.damaged = true;
         self.display_requests.push(DisplayRequest::Asleep(!on));
         if on {
+            self.wake_monitors(None);
             for output in &mut self.outputs {
                 output.damage_all();
             }
-            self.damaged = true;
         }
         for follower in &self.display_power.followers {
             follower.mode(mode(on));

@@ -66,6 +66,7 @@ pub(crate) struct Keyboard {
     group: u32,
     modifiers: [u32; 4],
     swallowed: Vec<u32>,
+    consumed: Vec<u32>,
     pub(crate) access: KeyAccess,
 }
 
@@ -81,6 +82,7 @@ impl Keyboard {
             group: 0,
             modifiers: [0; 4],
             swallowed: Vec::new(),
+            consumed: Vec::new(),
             access: KeyAccess::new()?,
         };
         keyboard.lock_group(group, &mut Vec::new());
@@ -172,11 +174,21 @@ impl Keyboard {
         self.announce_modifiers(events);
     }
 
+    pub(crate) fn consume_modifiers(&mut self, keys: Vec<u32>, events: &mut Vec<Event>) {
+        for key in keys {
+            self.state
+                .update_key(xkb::Keycode::new(key + EVDEV_OFFSET), xkb::KeyDirection::Up);
+            self.consumed.push(key);
+        }
+        self.announce_modifiers(events);
+    }
+
     pub(crate) fn release_all(&mut self, events: &mut Vec<Event>) {
         let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED) & !self.access.sticky.locked;
         self.state = xkb::State::new(&self.keymap);
         self.state.update_mask(0, 0, locked, 0, 0, self.group);
         self.swallowed.clear();
+        self.consumed.clear();
         self.access.sticky.clear();
         self.announce_modifiers(events);
     }
@@ -199,6 +211,11 @@ impl Keyboard {
             self.access.release(key, sym, events)
         };
         self.sticky_followed(sticky, events);
+        if !pressed && let Some(index) = self.consumed.iter().position(|&held| held == key) {
+            self.consumed.swap_remove(index);
+            events.push(Event::ConsumedRelease { time, key });
+            return None;
+        }
         match filter {
             Filter::Swallow => None,
             Filter::Pass => self.deliver(time, key, pressed, sym, events),

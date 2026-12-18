@@ -2,6 +2,8 @@ mod arrange;
 mod crossing;
 mod global;
 mod layout;
+mod relight;
+pub(crate) use relight::Relight;
 mod orientation;
 mod scale;
 mod transform;
@@ -196,8 +198,10 @@ impl State {
         let origin = (self.layout_bounds().x1, 0);
         self.color.output_added(info.key, info.colord.clone());
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
+        let key = output.key();
         self.outputs.push(output);
         self.layout_changed();
+        self.wake_monitors(Some(key));
         Ok(())
     }
 
@@ -240,6 +244,7 @@ impl State {
         let Some(index) = self.outputs.iter().position(|output| output.key() == key) else {
             return Ok(());
         };
+        self.relight.forget(key);
         let output = self.outputs.remove(index);
         self.health.stop_waiting(key);
         self.color.output_removed(key);

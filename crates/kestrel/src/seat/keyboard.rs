@@ -95,6 +95,7 @@ impl State {
         }
         if pressed {
             self.corners.cancel();
+            self.cancel_click();
             self.activation.pressed();
             if self.press_shortcut(time, key) {
                 return;
@@ -181,6 +182,7 @@ impl State {
     }
 
     pub(crate) fn keyboard_left(&mut self) {
+        self.reset_consumed();
         self.seat.pressed.clear();
         let [_, _, locked, group] = self.seat.modifiers;
         self.modifiers_changed([0, 0, locked, group]);

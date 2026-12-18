@@ -18,7 +18,6 @@ use crate::surface::Shown;
 const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const REFRESH_MILLIHERTZ: u32 = 60_000;
 const FRAME: Duration = Duration::from_nanos(16_666_667);
-const SCALE_120: u32 = 120;
 
 pub(crate) struct Headless {
     size: (u32, u32),
@@ -40,7 +39,12 @@ struct Waiting {
 }
 
 impl Headless {
-    pub(crate) fn open(size: (u32, u32), xkb: &Xkb, group: u32) -> Result<Self, Error> {
+    pub(crate) fn open(
+        size: (u32, u32),
+        physical_mm: (i32, i32),
+        xkb: &Xkb,
+        group: u32,
+    ) -> Result<Self, Error> {
         let mut headless = Self {
             size,
             main_device: render_node()?,
@@ -58,7 +62,7 @@ impl Headless {
         };
         headless.pending = vec![
             headless.keyboard.keymap_event()?,
-            Event::OutputAdded(headless.output_info()),
+            Event::OutputAdded(headless.output_info(physical_mm)),
         ];
         Ok(headless)
     }
@@ -70,7 +74,7 @@ impl Headless {
         }
     }
 
-    fn output_info(&self) -> OutputInfo {
+    fn output_info(&self, physical_mm: (i32, i32)) -> OutputInfo {
         OutputInfo {
             key: 0,
             name: "HEADLESS-1".into(),
@@ -79,10 +83,10 @@ impl Headless {
             serial: String::new(),
             modes: vec![self.mode()],
             preferred: self.mode(),
-            physical_mm: (0, 0),
+            physical_mm,
             mode: self.size,
             refresh: REFRESH_MILLIHERTZ,
-            scale_120: SCALE_120,
+            scale_120: crate::output::default_scale(self.size, physical_mm),
             fourcc: DRM_FORMAT_ARGB8888,
             formats: Vec::new(),
             scanout_formats: Vec::new(),

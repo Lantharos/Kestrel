@@ -16,6 +16,7 @@ pub(crate) struct DisplayMode {
 pub(crate) enum DisplayRequest {
     Mode(u32, DisplayMode),
     Power(u32, bool),
+    Relight(u32, DisplayMode),
     Asleep(bool),
 }
 
@@ -138,6 +139,10 @@ pub(crate) enum Event {
         keys: Vec<u32>,
     },
     KeyboardLeave,
+    ConsumedRelease {
+        time: u32,
+        key: u32,
+    },
     Key {
         time: u32,
         key: u32,

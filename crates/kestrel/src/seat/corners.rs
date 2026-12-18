@@ -156,9 +156,11 @@ impl State {
         let Some(output) = self.overview_target(hit.output) else {
             return;
         };
+        let name = output.info.name.clone();
+        self.cancel_click();
         for mode in &self.text.input_modes {
             if mode.version() >= 7 {
-                mode.hot_corner(output.info.name.clone());
+                mode.hot_corner(name.clone());
             }
         }
     }
