@@ -217,7 +217,12 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                 known.pending.drop = Some(
                     side.into_result()
                         .ok()
-                        .filter(|_| center >= 0 && width > 0 && depth > 0 && progress <= 1000)
+                        .filter(|_| {
+                            center >= 0
+                                && width > 0
+                                && depth > 0
+                                && (-1000..=1000).contains(&progress)
+                        })
                         .map(|side| DropSpec {
                             side,
                             center,

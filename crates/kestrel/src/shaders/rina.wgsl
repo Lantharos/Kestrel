@@ -204,6 +204,26 @@ struct GlassEdge {
     curve: f32,
 }
 
+fn returning(plain: GlassEdge, tangent: vec2<f32>, x: f32, y: f32) -> GlassEdge {
+    let axis = rina.axis;
+    let width = rina.bridge.y;
+    let depth = rina.bridge.z;
+    let tip = depth * 1.25 * (1.0 - smoothstep(0.4, 0.9, -rina.bridge.w));
+    let radius = min(width * 0.44, tip * 0.58);
+    let center = tip - radius;
+    let shaft = tangent * x + axis * (y - clamp(y, 0.0, center));
+    let local = tangent * x + axis * (y - center);
+    let joint = max(0.01, radius * 0.74);
+    let drop = melt(bulb(shaft, radius * 0.73), bulb(local, radius), joint);
+    let base = melt(drop, Outline(depth - y, -axis), joint);
+    var shape = melt(plain.shape, base, joint);
+    shape.normal /= max(length(shape.normal), 0.001);
+    let body = smoothstep(-joint, joint, y) * (1.0 - smoothstep(0.75 * width, width, abs(x)));
+    let span = max(1.0, radius);
+    return GlassEdge(shape, mix(plain.local, local, body), mix(plain.half_size, vec2<f32>(span), body),
+        mix(plain.radius, span * 0.95, body), 0.0, body);
+}
+
 fn glass_edge(position: vec2<f32>) -> GlassEdge {
     let axis = rina.axis;
     let depth = rina.bridge.z;
@@ -222,6 +242,9 @@ fn glass_edge(position: vec2<f32>) -> GlassEdge {
     let y = dot(p, axis) - dot(half_size, abs(axis));
     if abs(x) > width || y < -width {
         return plain;
+    }
+    if progress < 0.0 {
+        return returning(plain, tangent, x, y);
     }
     let size = width * 0.5 * (1.0 - smoothstep(0.32, 0.72, progress));
     let softness = max(rina.scale, size);

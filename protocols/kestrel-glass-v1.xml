@@ -189,7 +189,9 @@
         bottom edges or a y coordinate for the sides. Width runs along the
         edge and depth runs outward from it, in surface-local units. The
         drop must fit inside the surface. Progress runs from 0 to 1000
-        as the pane opens. A width of zero clears the drop.
+        as the pane opens. When the fully open pane returns, use -1000
+        to 0 so the glass flows from the pane to the anchor. Keep the
+        same sign when reversing a partial motion. Zero width clears the drop.
 
         Like the blur region, this is double-buffered and applied on the
         next wl_surface.commit. The default is no drop.
@@ -198,7 +200,7 @@
       <arg name="center" type="int"/>
       <arg name="width" type="int"/>
       <arg name="depth" type="int"/>
-      <arg name="progress" type="uint"/>
+      <arg name="progress" type="int"/>
     </request>
 
     <event name="material">
