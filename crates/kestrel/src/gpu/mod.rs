@@ -39,6 +39,8 @@ pub(crate) struct Gpu {
     pub(crate) family: u32,
     pub(crate) render_node: Arc<RenderNode>,
     pub(crate) render_device: u64,
+    pub(crate) hardware_venus: bool,
+    pub(crate) virgl_formats: Option<render_node::VirglFormats>,
     main_device: u64,
 }
 
@@ -69,6 +71,12 @@ impl Gpu {
             None => Arc::new(RenderNode::open(render_minor)?),
         };
         let render_device = render_node.device_number()?;
+        let hardware_venus = driver_id(&instance, physical) == vk::DriverId::MESA_VENUS
+            && unsafe { instance.get_physical_device_properties(physical) }.device_type
+                != vk::PhysicalDeviceType::CPU;
+        let virgl_formats = hardware_venus
+            .then(|| render_node.virgl_formats())
+            .flatten();
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
 
         let priorities = [1.0];
@@ -108,6 +116,8 @@ impl Gpu {
             family,
             render_node,
             render_device,
+            hardware_venus,
+            virgl_formats,
             main_device,
         })
     }

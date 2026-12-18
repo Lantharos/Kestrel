@@ -44,7 +44,7 @@ impl RenderNode {
         Ok(node)
     }
 
-    pub(crate) fn virgl_supports_modifiers(&self) -> bool {
+    pub(crate) fn virgl_formats(&self) -> Option<VirglFormats> {
         #[repr(C)]
         struct VirtGpuGetCaps {
             cap_set_id: u32,
@@ -67,8 +67,13 @@ impl RenderNode {
             size: size_of_val(&caps) as u32,
             pad: 0,
         };
-        unsafe { ioctl(&self.fd, Updater::<GET_CAPS, _>::new(&mut request)) }.is_ok()
-            && caps[CAPABILITY_BITS_V2] & QUERY_FORMAT_MODIFIER != 0
+        unsafe { ioctl(&self.fd, Updater::<GET_CAPS, _>::new(&mut request)) }.ok()?;
+        if caps[CAPABILITY_BITS_V2] & QUERY_FORMAT_MODIFIER == 0 {
+            return None;
+        }
+        let mut scanout = [0u32; 16];
+        scanout.copy_from_slice(&caps[CAPABILITY_BITS_V2 - 16..CAPABILITY_BITS_V2]);
+        Some(VirglFormats(scanout))
     }
 
     pub(crate) fn device_number(&self) -> Result<u64, Error> {
@@ -147,5 +152,26 @@ impl RenderNode {
 
     pub(crate) fn destroy_timeline(&self, timeline: syncobj::Handle) {
         let _ = self.destroy_syncobj(timeline);
+    }
+}
+
+pub(crate) struct VirglFormats([u32; 16]);
+
+impl VirglFormats {
+    pub(crate) fn supports(&self, fourcc: u32) -> bool {
+        let format = match &fourcc.to_le_bytes() {
+            b"AR24" => 1,
+            b"XR24" => 2,
+            b"AB24" => 67,
+            b"XB24" => 134,
+            b"AR30" => 131,
+            b"XR30" => 233,
+            b"AB30" => 8,
+            b"XB30" => 308,
+            b"AB4H" => 94,
+            b"XB4H" => 236,
+            _ => return false,
+        };
+        self.0[format / 32] & (1 << (format % 32)) != 0
     }
 }

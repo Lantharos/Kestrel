@@ -213,11 +213,7 @@ pub(crate) struct Renderer {
 
 impl Renderer {
     pub(crate) fn venus_without_virgl_modifiers(&self) -> bool {
-        let gpu = &self.gpu;
-        crate::gpu::driver_id(&gpu.instance, gpu.physical) == vk::DriverId::MESA_VENUS
-            && unsafe { gpu.instance.get_physical_device_properties(gpu.physical) }.device_type
-                != vk::PhysicalDeviceType::CPU
-            && !gpu.render_node.virgl_supports_modifiers()
+        self.gpu.hardware_venus && self.gpu.virgl_formats.is_none()
     }
 
     pub(crate) fn new(main_device: u64) -> Result<Self, Error> {

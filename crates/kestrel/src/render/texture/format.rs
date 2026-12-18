@@ -82,6 +82,11 @@ pub(crate) struct ImportableModifier {
 pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
     CLIENT_FORMATS
         .iter()
+        .filter(|format| {
+            gpu.virgl_formats
+                .as_ref()
+                .is_none_or(|formats| formats.supports(format.fourcc))
+        })
         .flat_map(|format| {
             modifiers_with(
                 gpu,
