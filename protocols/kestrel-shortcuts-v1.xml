@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_shortcut_manager_v1" version="2">
+  <interface name="kestrel_shortcut_manager_v1" version="3">
     <description summary="bind keyboard shortcuts for the whole desktop">
       A shell binds the shortcuts that work wherever the keyboard focus is,
       such as opening its launcher or showing its notifications. The keys of
@@ -61,8 +61,9 @@
         An accelerator of modifiers alone, such as Super or Super with Alt,
         or naming a modifier key, such as Super_L, is held rather than typed: it is pressed once exactly its
         modifiers are held and released when one of them is let go of. Its
-        keys still reach the focused window. Any other key, button or scroll
-        while it is held cancels it instead of releasing it.
+        keys reach the focused window. Until consumed with consume_held,
+        any other key, button or scroll while it is held cancels it instead
+        of releasing it.
 
         An accelerator the compositor can't read binds a shortcut that never
         fires.
@@ -87,7 +88,7 @@
     </event>
   </interface>
 
-  <interface name="kestrel_shortcut_v1" version="2">
+  <interface name="kestrel_shortcut_v1" version="3">
     <description summary="one bound shortcut">
       Destroying the object unbinds the shortcut. A shortcut destroyed while
       it is pressed still keeps its key's release from the focused window.
@@ -133,6 +134,17 @@
         their repeats.
       </description>
     </event>
+
+    <request name="consume_held" since="3">
+      <description summary="use up the modifiers of an active shortcut">
+        After a press becomes a hold, the shell may consume the modifiers
+        held for that press. They are released for the focused client and
+        no longer modify input until pressed again. The shortcut remains
+        active until its physical release, even if other input arrives.
+        A serial that does not identify an active press is ignored.
+      </description>
+      <arg name="serial" type="uint" summary="serial of the pressed event"/>
+    </request>
   </interface>
   <interface name="kestrel_shortcut_inhibit_prompter_v1" version="1">
     <description summary="decide which windows may inhibit shortcuts">
