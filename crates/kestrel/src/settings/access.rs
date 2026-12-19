@@ -8,7 +8,7 @@ const MAGNIFIER: &str = "org.gnome.desktop.a11y.magnifier";
 const MOUSE: &str = "org.gnome.desktop.a11y.mouse";
 const KEYBOARD: &str = "org.gnome.desktop.a11y.keyboard";
 const INTERFACE: &str = "org.gnome.desktop.interface";
-const KESTREL: &str = "com.lantharos.kestrel";
+const KESTREL: &str = "com.lantharos.luft";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Tracking {

@@ -55,7 +55,7 @@ impl State {
         }
         let mut known = self
             .settings
-            .string_list("com.lantharos.kestrel", "monitors-needing-wake")
+            .string_list("com.lantharos.luft", "monitors-needing-wake")
             .unwrap_or_default();
         if !manual && known.is_empty() {
             return;
@@ -96,7 +96,7 @@ impl State {
         }
         self.relight.arm();
         if known.len() != count {
-            crate::settings::write_setting("/com/lantharos/kestrel/monitors-needing-wake", known);
+            crate::settings::write_setting("/com/lantharos/luft/monitors-needing-wake", known);
         }
     }
 

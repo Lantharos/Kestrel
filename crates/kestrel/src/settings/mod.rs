@@ -30,7 +30,7 @@ pub(crate) use write::write_tablet_output;
 pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
-const KESTREL: &str = "com.lantharos.kestrel";
+const KESTREL: &str = "com.lantharos.luft";
 const MUTTER: &str = "org.gnome.mutter";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
@@ -236,7 +236,7 @@ impl Settings {
     }
 
     pub(crate) fn orientation_locked(&self) -> bool {
-        self.get("com.lantharos.kestrel.touchscreen", "orientation-lock")
+        self.get("com.lantharos.luft.touchscreen", "orientation-lock")
             .unwrap_or(false)
     }
 

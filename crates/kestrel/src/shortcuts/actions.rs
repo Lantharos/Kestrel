@@ -25,7 +25,7 @@ const MUTTER_WAYLAND: &str = "org.gnome.mutter.wayland.keybindings";
 
 const BINDINGS: [(&str, &str, Action, &[&str]); 11] = [
     (
-        "com.lantharos.kestrel.keybindings",
+        "com.lantharos.luft.keybindings",
         "relight-displays",
         Action::Relight,
         &["<Super><Control><Shift>b"],

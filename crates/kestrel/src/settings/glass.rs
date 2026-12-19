@@ -5,7 +5,7 @@ use crate::follow::{Bus, Followed, Properties, Service};
 use crate::render::Material;
 use crate::settings::{Palette, Settings, palette};
 
-const SCHEMA: &str = "com.lantharos.kestrel.glass";
+const SCHEMA: &str = "com.lantharos.luft.glass";
 const POWER_PROFILES: Service = Service {
     bus: Bus::System,
     name: "net.hadess.PowerProfiles",

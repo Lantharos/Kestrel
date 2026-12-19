@@ -2,7 +2,7 @@ use zvariant::Value;
 
 use crate::settings::Settings;
 
-const SCHEMA: &str = "com.lantharos.kestrel";
+const SCHEMA: &str = "com.lantharos.luft";
 const DEFAULT_OPACITY: f32 = 0.7;
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -12,7 +12,7 @@ const DEFAULT_UPSCALED_APPS: [&str; 4] = ["XCalc", "XClock", "XEyes", "Xmessage"
 
 pub(crate) fn upscaled_apps(settings: &Settings) -> Vec<String> {
     settings
-        .string_list("com.lantharos.kestrel", "x11-upscaled-apps")
+        .string_list("com.lantharos.luft", "x11-upscaled-apps")
         .unwrap_or_else(|| DEFAULT_UPSCALED_APPS.map(str::to_owned).to_vec())
 }
 

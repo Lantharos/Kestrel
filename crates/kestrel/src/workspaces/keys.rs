@@ -17,7 +17,7 @@ pub(crate) enum WorkspaceKey {
 }
 
 const WM: &str = "org.gnome.desktop.wm.keybindings";
-const KESTREL: &str = "com.lantharos.kestrel.keybindings";
+const KESTREL: &str = "com.lantharos.luft.keybindings";
 const NUMBERED: usize = 12;
 const SHELL_NUMBERED: usize = 10;
 

@@ -2,7 +2,7 @@ use zvariant::Value;
 
 use crate::settings::Settings;
 
-const PEN: &str = "com.lantharos.kestrel.pen";
+const PEN: &str = "com.lantharos.luft.pen";
 pub(super) const TABLETS: &str = "/org/gnome/desktop/peripherals/tablets/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
