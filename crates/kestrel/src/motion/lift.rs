@@ -12,22 +12,15 @@ use crate::state::State;
 const GROW_PIXELS: f32 = 14.0;
 const MIN_GROW: f32 = 0.015;
 const MAX_GROW: f32 = 0.025;
-const VERTICAL_PIVOT: f32 = 0.55;
 const LIFT_EPSILON: f32 = 1e-3;
 
 pub(crate) struct DragLift {
     lifted: bool,
-    pivot: (f32, f32),
     channel: Channel,
 }
 
 impl State {
-    pub(crate) fn set_drag_lift(
-        &mut self,
-        id: &ObjectId,
-        lifted: bool,
-        pointer: Option<(f64, f64)>,
-    ) {
+    pub(crate) fn set_drag_lift(&mut self, id: &ObjectId, lifted: bool) {
         if self.animations == Animations::Off {
             self.motions.lifts.remove(id);
             return;
@@ -38,27 +31,11 @@ impl State {
             return;
         }
         let from = current.map_or(Sampled::at(0.0), |lift| lift.channel.sample(now));
-        let pivot = if lifted {
-            let x = pointer
-                .zip(self.window_frame(id))
-                .filter(|(_, frame)| frame.width() > 0)
-                .map_or(0.5, |((pointer_x, _), frame)| {
-                    ((pointer_x as f32 - frame.x0 as f32) / frame.width() as f32).clamp(0.0, 1.0)
-                });
-            (x, VERTICAL_PIVOT)
-        } else {
-            current.map_or((0.5, VERTICAL_PIVOT), |lift| lift.pivot)
-        };
         let to = if lifted { 1.0 } else { 0.0 };
         let channel = Channel::spring(from, to, spring::SNAPPY, LIFT_EPSILON, now);
-        self.motions.lifts.insert(
-            id.clone(),
-            DragLift {
-                lifted,
-                pivot,
-                channel,
-            },
-        );
+        self.motions
+            .lifts
+            .insert(id.clone(), DragLift { lifted, channel });
         self.damaged = true;
     }
 
@@ -91,16 +68,13 @@ impl State {
         let grow = (GROW_PIXELS / longest).clamp(MIN_GROW, MAX_GROW);
         let scale = 1.0 + grow * progress;
         let area = Area::of(frame);
-        let pivot = (
-            area.x + lift.pivot.0 * area.width,
-            area.y + lift.pivot.1 * area.height,
-        );
+        let center = (area.x + area.width * 0.5, area.y + area.height * 0.5);
         Motion {
             scale: (base.scale.0 * scale, base.scale.1 * scale),
             origin: base.origin,
             offset: (
-                (base.origin.0 - pivot.0) * (scale - 1.0) + base.offset.0 * scale,
-                (base.origin.1 - pivot.1) * (scale - 1.0) + base.offset.1 * scale,
+                (base.origin.0 - center.0) * (scale - 1.0) + base.offset.0 * scale,
+                (base.origin.1 - center.1) * (scale - 1.0) + base.offset.1 * scale,
             ),
             opacity: base.opacity,
         }
