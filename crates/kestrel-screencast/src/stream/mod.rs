@@ -126,8 +126,13 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
             let streamer = streamer.clone();
             let fail = fail.clone();
             move |stream, _, _, state| {
-                if let Err(error) = streamer.borrow_mut().state_changed(stream, state) {
-                    fail(error);
+                let trigger = streamer.borrow_mut().state_changed(stream, state);
+                match trigger {
+                    Ok(true) => {
+                        let _ = stream.trigger_process();
+                    }
+                    Ok(false) => {}
+                    Err(error) => fail(error),
                 }
             }
         })
@@ -184,8 +189,13 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
         let stream = stream.clone();
         let fail = fail.clone();
         move |_| {
-            if let Err(error) = streamer.borrow_mut().forward(&stream) {
-                fail(error);
+            let trigger = streamer.borrow_mut().forward(&stream);
+            match trigger {
+                Ok(true) => {
+                    let _ = stream.trigger_process();
+                }
+                Ok(false) => {}
+                Err(error) => fail(error),
             }
         }
     });
@@ -215,7 +225,7 @@ impl Streamer {
         )
     }
 
-    fn state_changed(&mut self, stream: &Stream, state: StreamState) -> Result<(), Error> {
+    fn state_changed(&mut self, stream: &Stream, state: StreamState) -> Result<bool, Error> {
         if state == StreamState::Paused && !self.announced {
             self.announced = true;
             let (width, height) = self.constraints.size;
@@ -225,13 +235,11 @@ impl Streamer {
         }
         let entered = state == StreamState::Streaming && !self.streaming;
         self.streaming = state == StreamState::Streaming;
-        if entered {
-            stream.trigger_process()?;
-        }
         if entered && self.delivered {
             self.refresh()?;
         }
-        self.kick(stream)
+        self.kick(stream)?;
+        Ok(entered)
     }
 
     fn refresh(&mut self) -> Result<(), Error> {
@@ -282,23 +290,29 @@ impl Streamer {
         }
     }
 
-    fn forward(&mut self, stream: &Stream) -> Result<(), Error> {
+    fn forward(&mut self, stream: &Stream) -> Result<bool, Error> {
         let outcome = self.capture.dispatch()?;
         if let Some(cursor) = self.cursor.as_mut() {
             cursor.service(&mut self.capture)?;
         }
         if self.capture.take_changed() {
-            return self.renegotiate(stream);
+            self.renegotiate(stream)?;
+            return Ok(false);
         }
-        match (outcome, self.in_flight) {
+        let triggered = match (outcome, self.in_flight) {
             (Outcome::Ready, Some(buffer)) => {
                 self.in_flight = None;
-                self.send(stream, buffer, true)?;
+                self.send(stream, buffer, true);
+                true
             }
-            (Outcome::Failed, Some(buffer)) => self.capture.capture(&self.slots[&buffer].buffer)?,
-            _ => self.send_cursor(stream)?,
-        }
-        self.kick(stream)
+            (Outcome::Failed, Some(buffer)) => {
+                self.capture.capture(&self.slots[&buffer].buffer)?;
+                false
+            }
+            _ => self.send_cursor(stream),
+        };
+        self.kick(stream)?;
+        Ok(triggered)
     }
 
     fn renegotiate(&mut self, stream: &Stream) -> Result<(), Error> {
@@ -352,7 +366,7 @@ impl Streamer {
         None
     }
 
-    fn send_cursor(&mut self, stream: &Stream) -> Result<(), Error> {
+    fn send_cursor(&mut self, stream: &Stream) -> bool {
         let moved = self
             .capture
             .events
@@ -360,27 +374,23 @@ impl Streamer {
             .as_ref()
             .is_some_and(|cursor| cursor.moved);
         if !moved || !self.streaming || self.slots.len() < 2 || self.in_flight.is_none() {
-            return Ok(());
+            return false;
         }
         if self
             .cursor_sent
             .is_some_and(|sent| sent.elapsed() < CURSOR_INTERVAL)
         {
-            return Ok(());
+            return false;
         }
         let Some(buffer) = self.dequeue(stream) else {
-            return Ok(());
+            return false;
         };
         self.cursor_sent = Some(Instant::now());
-        self.send(stream, buffer, false)
+        self.send(stream, buffer, false);
+        true
     }
 
-    fn send(
-        &mut self,
-        stream: &Stream,
-        buffer: *mut pw_buffer,
-        picture: bool,
-    ) -> Result<(), Error> {
+    fn send(&mut self, stream: &Stream, buffer: *mut pw_buffer, picture: bool) {
         let spa = unsafe { (*buffer).buffer };
         let data = unsafe { &mut *(*spa).datas };
         let chunk = unsafe { &mut *data.chunk };
@@ -393,8 +403,6 @@ impl Streamer {
             cursor.moved = false;
         }
         unsafe { stream.queue_raw_buffer(buffer) };
-        stream.trigger_process()?;
-        Ok(())
     }
 }
 
