@@ -235,19 +235,22 @@ impl State {
         }
         let picture = self.picture_of(id)?;
         self.motions.windows.remove(id);
-        let from = picture.frame();
+        let from = self
+            .apply_drag_lift(id, picture.frame(), Motion::default())
+            .apply(Area::of(picture.frame()));
+        self.motions.lifts.remove(id);
         let thrown = velocity.unwrap_or((0.0, 0.0));
         let start = [
             Sampled {
-                value: from.x0 as f32,
+                value: from.x,
                 velocity: thrown.0,
             },
             Sampled {
-                value: from.y0 as f32,
+                value: from.y,
                 velocity: thrown.1,
             },
-            Sampled::at(from.width() as f32),
-            Sampled::at(from.height() as f32),
+            Sampled::at(from.width),
+            Sampled::at(from.height),
         ];
         self.motions.morphs.insert(
             id.clone(),

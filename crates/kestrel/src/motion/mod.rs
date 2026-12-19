@@ -3,6 +3,7 @@ pub(crate) mod channel;
 pub(crate) mod curve;
 mod dim;
 mod ghost;
+mod lift;
 mod morph;
 mod peek;
 pub(crate) mod spring;
@@ -47,6 +48,7 @@ pub(crate) struct Motions {
     pub(crate) peek: Option<Peek>,
     pub(crate) morphs: HashMap<ObjectId, Morph>,
     pub(crate) dims: HashMap<ObjectId, dim::Dim>,
+    pub(crate) lifts: HashMap<ObjectId, lift::DragLift>,
     opening: HashMap<ObjectId, Opening>,
     pub(crate) now: Option<Instant>,
 }
@@ -130,6 +132,7 @@ impl State {
         self.motions.windows.remove(id);
         self.motions.opening.remove(id);
         self.motions.dims.remove(id);
+        self.motions.lifts.remove(id);
         if let Some(morph) = self.motions.morphs.remove(id) {
             morph.forget(&mut self.renderer);
         }
@@ -151,6 +154,7 @@ impl State {
                 self.tile_preview.moving(now)
                     || self.flash.flashing(now)
                     || self.dims_moving(now)
+                    || self.lifts_moving(now)
                     || self
                         .motions
                         .peek
@@ -169,13 +173,15 @@ impl State {
         let Some(now) = self.motions.now else {
             return Motion::default();
         };
-        if let Some(morph) = self.motions.morphs.get(window) {
-            return morph.live_motion(frame, now);
-        }
-        match self.motions.windows.get(window) {
-            Some(animation) => animation.motion(frame, now),
-            None => Motion::default(),
-        }
+        let base = if let Some(morph) = self.motions.morphs.get(window) {
+            morph.live_motion(frame, now)
+        } else {
+            match self.motions.windows.get(window) {
+                Some(animation) => animation.motion(frame, now),
+                None => Motion::default(),
+            }
+        };
+        self.apply_drag_lift(window, frame, base)
     }
 
     pub(crate) fn shows_while_hidden(&self, window: &ObjectId) -> bool {
@@ -217,5 +223,6 @@ impl State {
         }
         self.advance_morphs(now);
         self.advance_dims(now);
+        self.advance_lifts(now);
     }
 }

@@ -9,6 +9,7 @@ const OUTLINE: f32 = 1.0;
 const SAMPLE_MARGIN: i32 = 6;
 const FOCUSED_SHADOW: (f32, f32, f32) = (24.0, 8.0, 0.59);
 const SHADOW: (f32, f32, f32) = (14.0, 4.0, 0.35);
+const LIFTED_SHADOW: (f32, f32, f32) = (52.0, 24.0, 0.68);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Look {
@@ -18,6 +19,7 @@ pub(crate) struct Look {
     pub(crate) outline: bool,
     pub(crate) shadow: bool,
     pub(crate) focused: bool,
+    pub(crate) lift: f32,
     pub(crate) see_through: Option<SeeThroughLook>,
 }
 
@@ -86,6 +88,11 @@ impl State {
             outline: floating,
             shadow: floating,
             focused: window.activated,
+            lift: if floating {
+                self.drag_lift_of(&window.surface)
+            } else {
+                0.0
+            },
             see_through: None,
         }
     }
@@ -245,7 +252,12 @@ impl Look {
     }
 
     pub(crate) fn shadow(self, motion: Motion) -> Option<ShadowDraw> {
-        let (blur, offset, alpha) = if self.focused { FOCUSED_SHADOW } else { SHADOW };
+        let (base_blur, base_offset, base_alpha) =
+            if self.focused { FOCUSED_SHADOW } else { SHADOW };
+        let lift = self.lift;
+        let blur = base_blur + (LIFTED_SHADOW.0 - base_blur) * lift;
+        let offset = base_offset + (LIFTED_SHADOW.1 - base_offset) * lift;
+        let alpha = base_alpha + (LIFTED_SHADOW.2 - base_alpha) * lift;
         let scale = motion.smaller_scale();
         self.shadow.then(|| ShadowDraw {
             frame: motion.apply(Area::of(self.frame)),

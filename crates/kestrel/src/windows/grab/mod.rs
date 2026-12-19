@@ -101,6 +101,7 @@ impl State {
             zone: None,
             throw: Throw::default(),
         });
+        self.set_drag_lift(id, true, Some(pointer));
         self.tell_interaction(id, 16);
     }
 
@@ -272,6 +273,7 @@ impl State {
                 if !cancel {
                     self.snap(&window, zone, size, throw.velocity(Instant::now()));
                 }
+                self.set_drag_lift(&window, false, None);
             }
             Grab::Resize { window, .. } => {
                 if let Some(state) = self.windows.window_mut(&window) {
@@ -279,7 +281,9 @@ impl State {
                     self.configure_window(&window);
                 }
             }
-            Grab::Move { .. } => {}
+            Grab::Move { window, .. } => {
+                self.set_drag_lift(&window, false, None);
+            }
         }
         true
     }

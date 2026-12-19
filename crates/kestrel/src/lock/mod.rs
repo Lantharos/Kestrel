@@ -64,6 +64,7 @@ impl State {
             self.announce_lock();
         }
         self.windows.grab = None;
+        self.clear_drag_lifts();
         self.cancel_drag();
         self.touch(TouchEvent::Cancel);
         self.cancel_tablet_tools();

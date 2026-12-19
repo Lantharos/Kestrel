@@ -200,6 +200,7 @@ impl State {
                 outline: false,
                 shadow: false,
                 focused: false,
+                lift: 0.0,
                 see_through: None,
             }),
             shadow: false,
