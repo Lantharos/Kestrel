@@ -341,7 +341,13 @@ impl Backend {
         if state.cursor_requests.is_empty() && !state.cursor_moved {
             return Ok(());
         }
-        let requests = std::mem::take(&mut state.cursor_requests);
+        let mut requests = std::mem::take(&mut state.cursor_requests);
+        if state.annotation.pointing && !requests.is_empty() {
+            requests.clear();
+            requests.push(crate::state::CursorRequest::CursorShape(
+                cursor::TANDEM_SHAPE,
+            ));
+        }
         let moved = std::mem::take(&mut state.cursor_moved);
         match self {
             Self::Host(host) => host.update_cursor(state, requests, moved),

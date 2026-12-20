@@ -1,3 +1,4 @@
+mod glow;
 use super::{Element, Motion};
 use crate::{
     Error,
@@ -10,13 +11,16 @@ use crate::{
     state::State,
     windows::Window,
 };
+use glow::Glow;
 use wayland_server::{Resource, backend::ObjectId};
 
 #[derive(Default)]
 pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
-    texture: Option<TextureId>,
+    pub(crate) pointing: bool,
+    perimeter: Option<TextureId>,
+    highlight: Option<TextureId>,
     mark: Option<(ObjectId, Rect)>,
     start: Option<(ObjectId, i32, i32)>,
 }
@@ -28,6 +32,15 @@ impl Annotation {
 }
 
 impl State {
+    pub(crate) fn tandem_pointer(&mut self, agent: bool) {
+        let active = agent && self.annotation.observer.is_some() && !self.lock.locked;
+        if self.annotation.pointing != active {
+            self.annotation.pointing = active;
+            self.cursor_requests.push(self.seat_cursor_request());
+            self.damaged = true;
+        }
+    }
+
     pub(crate) fn observe(&mut self, manager: ObjectId, mode: u32) {
         let state = &mut self.annotation;
         if mode == 0 && state.observer.as_ref() != Some(&manager) {
@@ -39,6 +52,9 @@ impl State {
         state.observer = (mode != 0).then_some(manager);
         state.desktop = mode == 2;
         state.mark = None;
+        if mode == 0 {
+            self.tandem_pointer(false)
+        }
         self.damaged = true;
     }
 
@@ -128,28 +144,35 @@ impl State {
     }
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
-        if self.annotation.observer.is_none() || self.annotation.texture.is_some() {
-            return Ok(());
+        if self.annotation.desktop && self.annotation.perimeter.is_none() {
+            self.annotation.perimeter = Some(self.glow_texture(Glow::Desktop)?);
         }
+        if self.annotation.mark.is_some() && self.annotation.highlight.is_none() {
+            self.annotation.highlight = Some(self.glow_texture(Glow::Mark)?);
+        }
+        Ok(())
+    }
+
+    fn glow_texture(&mut self, glow: Glow) -> Result<TextureId, Error> {
+        let side = glow::SIZE;
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-        let texture = self.renderer.create_shm_texture((1, 1), format)?;
+        let texture = self.renderer.create_shm_texture((side, side), format)?;
         self.renderer.begin()?;
         self.renderer.upload(
             texture,
             &ShmUpload {
-                pixels: &[255, 154, 68, 255],
-                stride: 4,
-                damage: &[Rect::new(0, 0, 1, 1)],
+                pixels: &glow.pixels(),
+                stride: side * 4,
+                damage: &[Rect::new(0, 0, side as i32, side as i32)],
             },
         )?;
-        self.annotation.texture = Some(texture);
-        Ok(())
+        Ok(texture)
     }
 
     pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
         if self.annotation.desktop && !self.lock.locked {
             for output in &self.outputs {
-                self.outline(output.rect(), Motion::default(), elements)
+                self.outline(Glow::Desktop, output.rect(), Motion::default(), elements)
             }
         }
     }
@@ -169,34 +192,23 @@ impl State {
             if rect.width() < 6 && rect.height() < 6 {
                 rect = Rect::new(rect.x0 - 12, rect.y0 - 12, 24, 24)
             }
-            self.outline(rect.intersect(frame), motion, elements);
+            self.outline(Glow::Mark, rect.intersect(frame), motion, elements);
         }
     }
 
-    fn outline(&self, area: Rect, motion: Motion, elements: &mut Vec<Element>) {
-        let Some(texture) = self.annotation.texture else {
-            return;
+    fn outline(&self, glow: Glow, area: Rect, motion: Motion, elements: &mut Vec<Element>) {
+        let texture = match glow {
+            Glow::Desktop => self.annotation.perimeter,
+            Glow::Mark => self.annotation.highlight,
         };
-        if area.is_empty() {
-            return;
-        }
-        let w = area.width();
-        let h = area.height();
-        let x = area.x0;
-        let y = area.y0;
-        let d = 3.min(w).min(h);
-        for rect in [
-            Rect::new(x, y, w, d),
-            Rect::new(x, area.y1 - d, w, d),
-            Rect::new(x, y, d, h),
-            Rect::new(area.x1 - d, y, d, h),
-        ] {
+        let Some(texture) = texture else { return };
+        glow.patches(area, |rect, source| {
             elements.push(Element {
                 surface: ObjectId::null(),
                 window: None,
                 rect,
                 texture,
-                source: [0., 0., 1., 1.],
+                source,
                 input: false,
                 crop_offset: (0, 0),
                 glass: None,
@@ -209,7 +221,7 @@ impl State {
                 shaped: None,
                 dim: 0.,
             });
-        }
+        });
     }
 }
 

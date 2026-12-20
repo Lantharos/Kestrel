@@ -49,6 +49,7 @@ impl State {
             lock.finished();
             return;
         }
+        self.tandem_pointer(false);
         let taking_over = self.lock.locked;
         self.lock = Lock {
             locked: true,

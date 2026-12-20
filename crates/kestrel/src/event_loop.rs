@@ -303,7 +303,7 @@ fn deliver_remote(
             continue;
         }
         match input {
-            Injected::Event(event) => handle_events(state, vec![*event])?,
+            Injected::Event(event) => handle_input(state, vec![*event], true)?,
             Injected::Key { time, key, pressed } => {
                 for event in backend.remote_key(time, key, pressed) {
                     match event {
@@ -326,9 +326,25 @@ fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Resul
 }
 
 fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
+    handle_input(state, events, false)
+}
+
+fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<(), Error> {
     for event in events {
         let wakes = wakes_displays(&event);
         let moved = pointer_motion(&event);
+        if moved
+            || matches!(
+                event,
+                Event::PointerEnter { .. }
+                    | Event::PointerButton { .. }
+                    | Event::Axis { .. }
+                    | Event::Tablet(_)
+                    | Event::Touch(_)
+            )
+        {
+            state.tandem_pointer(agent);
+        }
         if is_input(&event) {
             state.idle.input();
             if let Some(visitor) = &mut state.visitor {

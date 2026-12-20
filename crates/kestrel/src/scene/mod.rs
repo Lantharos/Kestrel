@@ -267,6 +267,7 @@ impl State {
             hotspot,
             base_offset,
         } = &self.seat.cursor
+            && !self.annotation.pointing
             && !self.cursor_on_plane
             && let Some(cursor) = self.surfaces.get(surface)
         {
