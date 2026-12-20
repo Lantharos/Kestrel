@@ -66,6 +66,9 @@ impl State {
 
     pub(crate) fn touch_at(&mut self, event: TouchEvent) {
         self.admin_touch(&event);
+        if self.board_touch(event) {
+            return;
+        }
         if let Some(held) = self.touch_grab() {
             match event {
                 TouchEvent::Motion { slot, x, y, .. } if held == slot => {
@@ -133,18 +136,19 @@ impl State {
                     }
                 }
             }
-            TouchEvent::Cancel => {
-                let touch = &mut self.seat.touch;
-                touch.framed.clear();
-                for point in std::mem::take(&mut touch.points) {
-                    for resource in touch.for_surface(&point.surface) {
-                        resource.cancel();
-                    }
-                }
-            }
+            TouchEvent::Cancel => self.cancel_client_touches(),
         }
     }
 
+    pub(crate) fn cancel_client_touches(&mut self) {
+        let touch = &mut self.seat.touch;
+        touch.framed.clear();
+        for point in std::mem::take(&mut touch.points) {
+            for resource in touch.for_surface(&point.surface) {
+                resource.cancel();
+            }
+        }
+    }
     fn touch_down(&mut self, time: u32, slot: i32, position: (f64, f64)) {
         let target = self.scene.hit(&self.surfaces, position);
         if !self.lock.locked

@@ -22,7 +22,7 @@
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
-  <interface name="kestrel_workspace_manager_v1" version="2">
+  <interface name="kestrel_workspace_manager_v1" version="3">
     <description summary="the workspaces of the main display">
       Workspaces are sets of windows on the main display that the person
       switches between. Windows on other displays and windows kept on every
@@ -91,6 +91,16 @@
       </description>
       <arg name="active" type="uint" summary="the index of the active workspace"/>
       <arg name="count" type="uint"/>
+    </event>
+    <request name="set_board" since="3">
+      <arg name="shown" type="uint" summary="show the active workspace as a board"/>
+    </request>
+    <request name="enter_window" since="3">
+      <arg name="identifier" type="string" summary="foreign toplevel identifier, empty for the overview"/>
+    </request>
+    <event name="board" since="3">
+      <arg name="shown" type="uint"/>
+      <arg name="entered" type="string" summary="entered window identifier or empty"/>
     </event>
   </interface>
 </protocol>

@@ -164,6 +164,7 @@ impl State {
                 ..Motion::default()
             },
             copy: None,
+            board: false,
             piece: 0,
             shaped: None,
             dim: 0.0,

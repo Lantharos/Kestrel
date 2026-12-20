@@ -1,6 +1,7 @@
 mod access;
 mod activation;
 mod backend;
+mod board;
 mod capture;
 mod color;
 mod confinement;

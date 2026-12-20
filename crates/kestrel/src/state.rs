@@ -122,6 +122,7 @@ pub(crate) struct State {
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
     pub(crate) workspaces: Workspaces,
+    pub(crate) boards: crate::board::Boards,
     pub(crate) animations: Animations,
     pub(crate) motion_listeners: Vec<KestrelMotionV1>,
     pub(crate) see_through: SeeThrough,
@@ -213,6 +214,7 @@ impl State {
             auto_maximize: settings.auto_maximize(),
             tile_preview: TilePreview::default(),
             flash: Flash::default(),
+            boards: crate::board::Boards::new(&settings),
             settings,
             xwayland: Xwayland::default(),
             captures: Captures::default(),
@@ -225,6 +227,7 @@ impl State {
             color: Color::default(),
             display_power: DisplayPower::default(),
             workspaces: Workspaces::new()?,
+
             serial: 0,
             started: Instant::now(),
         })
@@ -232,6 +235,7 @@ impl State {
 
     pub(crate) fn settings_changed(&mut self) {
         self.settings.drain();
+        self.board_settings_changed();
         self.corners
             .set_enabled(&self.outputs, self.settings.hot_corners());
         self.shortcuts.reload(&self.settings);

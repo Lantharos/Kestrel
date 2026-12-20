@@ -31,6 +31,9 @@ fn of<'a, T: Resource>(
 
 impl State {
     pub(crate) fn gesture(&mut self, event: GestureEvent) {
+        if self.board_gesture(&event) {
+            return;
+        }
         match event {
             GestureEvent::Begin {
                 gesture,

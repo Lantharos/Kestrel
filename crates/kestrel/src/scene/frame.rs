@@ -220,6 +220,7 @@ impl State {
 
     fn update_scene(&mut self) -> Result<bool, Error> {
         self.damaged = false;
+        self.sync_board();
         self.advance_motions();
         if self.snapshots_pending() {
             self.renderer.begin()?;
@@ -227,6 +228,7 @@ impl State {
         }
         self.prepare_tile_preview()?;
         self.prepare_flash()?;
+        self.prepare_board_grid()?;
         self.prepare_countdown()?;
         let (elements, wallpaper) = self.build_scene();
         if self.wallpaper_changed(&elements[..wallpaper]) {

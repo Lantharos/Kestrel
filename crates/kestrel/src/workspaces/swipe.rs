@@ -114,6 +114,7 @@ impl State {
         };
         slide.spring_to(index as f32, velocity);
         self.workspaces.active = target;
+        self.boards.active = false;
         self.workspaces.dirty = true;
         self.damaged = true;
     }
@@ -172,6 +173,7 @@ impl State {
         let index = end as usize;
         if let Some(&target) = self.workspaces.ids.get(index) {
             self.workspaces.active = target;
+            self.boards.active = false;
         }
         if let Some(slide) = &mut self.workspaces.slide {
             slide.spring_to(end, velocity);

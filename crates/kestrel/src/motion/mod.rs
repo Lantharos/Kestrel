@@ -139,7 +139,8 @@ impl State {
     }
 
     pub(crate) fn animating(&self) -> bool {
-        !self.motions.windows.is_empty()
+        self.boards.moving
+            || !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()
             || !self.motions.opening.is_empty()
             || !self.motions.morphs.is_empty()

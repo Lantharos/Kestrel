@@ -8,7 +8,7 @@ use crate::state::State;
 use crate::wayland::unconfined;
 
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(3, ());
 }
 
 impl GlobalDispatch<KestrelWorkspaceManagerV1, ()> for State {
@@ -25,6 +25,7 @@ impl GlobalDispatch<KestrelWorkspaceManagerV1, ()> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let manager = data_init.init(resource, ());
+        state.tell_board(&manager);
         let workspaces = &mut state.workspaces;
         manager.workspaces(
             workspaces.ids.len() as u32,
@@ -48,6 +49,12 @@ impl Dispatch<KestrelWorkspaceManagerV1, ()> for State {
             return;
         }
         match request {
+            kestrel_workspace_manager_v1::Request::SetBoard { shown } => {
+                state.set_board(shown != 0)
+            }
+            kestrel_workspace_manager_v1::Request::EnterWindow { identifier } => {
+                state.enter_identifier(&identifier)
+            }
             kestrel_workspace_manager_v1::Request::Activate { index } => {
                 state.switch_workspace(index as usize, false);
             }

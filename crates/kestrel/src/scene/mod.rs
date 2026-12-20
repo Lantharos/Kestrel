@@ -56,12 +56,26 @@ pub(crate) struct Element {
     pub(crate) copy: Option<ObjectId>,
     pub(crate) lane: Option<usize>,
     pub(crate) piece: u8,
+    pub(crate) board: bool,
     pub(crate) shaped: Option<Area>,
     pub(crate) dim: f32,
 }
 
 impl Element {
-    fn origin(&self) -> (i32, i32) {
+    pub(crate) fn input_point(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        if !self.board {
+            return (x, y);
+        }
+        let m = self.motion;
+        let axis = |p: f64, o: f32, d: f32, s: f32| {
+            (p - f64::from(o) - f64::from(d)) / f64::from(s) + f64::from(o)
+        };
+        (
+            axis(x, m.origin.0, m.offset.0, m.scale.0),
+            axis(y, m.origin.1, m.offset.1, m.scale.1),
+        )
+    }
+    pub(crate) fn origin(&self) -> (i32, i32) {
         (
             self.rect.x0 - self.crop_offset.0,
             self.rect.y0 - self.crop_offset.1,
@@ -73,6 +87,7 @@ impl Element {
         surfaces: &HashMap<ObjectId, Surface>,
         (x, y): (f64, f64),
     ) -> bool {
+        let (x, y) = self.input_point((x, y));
         self.input
             && self.rect.contains(x, y)
             && self.look.is_none_or(|look| look.accepts(x, y))
@@ -187,6 +202,7 @@ impl State {
         for root in layers(LAYER_BOTTOM) {
             self.push_sliding_root(&root, &lanes, elements);
         }
+        self.push_board_grid(elements);
         if self.fullscreen_in_front() {
             for root in layers(LAYER_TOP) {
                 self.push_root(&root, elements);
@@ -279,7 +295,8 @@ impl State {
             else {
                 continue;
             };
-            let mut motion = self.window_motion(&window.surface, frame);
+            let board = self.board_motion(window, frame);
+            let mut motion = board.unwrap_or_else(|| self.window_motion(&window.surface, frame));
             motion.opacity *= peeked;
             motion.offset.0 += shift.unwrap_or(0.0);
             motion.opacity *= self.slide_opacity(&window.surface);
@@ -290,6 +307,7 @@ impl State {
             self.push_window(window, frame, elements, window.visible());
             for (index, element) in elements[start..].iter_mut().enumerate() {
                 element.shadow = index == 0;
+                element.board = board.is_some();
                 element.moved(motion);
                 element.lane = lane;
                 element.dim = dim;
@@ -314,8 +332,15 @@ impl State {
                 }
             }
             for element in &mut elements[popups..] {
+                element.board = board.is_some();
                 element.moved(motion);
                 element.lane = lane;
+            }
+            if board.is_some()
+                && self.outputs.len() > 1
+                && let Some(main) = self.main_output()
+            {
+                window_preview::crop_elements(elements, start, motion, main.rect());
             }
         }
         for ghost in ghosts {
@@ -478,6 +503,7 @@ impl State {
                         },
                         copy: None,
                         lane: None,
+                        board: false,
                         piece: 0,
                         shaped: None,
                         dim: 0.0,

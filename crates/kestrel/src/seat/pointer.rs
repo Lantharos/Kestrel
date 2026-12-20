@@ -102,6 +102,9 @@ impl State {
         self.seat.moved_at = time;
         self.cursor_moved = true;
         self.cursor_over_captures();
+        if self.board_drag(position) {
+            return;
+        }
         self.update_constraints();
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
@@ -173,7 +176,13 @@ impl State {
         surface: &ObjectId,
         (x, y): (f64, f64),
     ) -> Option<(f64, f64)> {
-        let origin = self.global_origin(surface)?;
+        let element = self
+            .scene
+            .elements
+            .iter()
+            .find(|e| e.surface == *surface && e.copy.is_none())?;
+        let origin = element.origin();
+        let (x, y) = element.input_point((x, y));
         let scale = f64::from(self.surface_x11_scale(surface));
         Some((
             (x - f64::from(origin.0)) * scale,
@@ -258,6 +267,9 @@ impl State {
                     self.drop_drag();
                 }
             }
+            return;
+        }
+        if self.board_button(time, button, pressed, self.seat.position) {
             return;
         }
         if button == 272
@@ -386,7 +398,7 @@ impl State {
                 Ok(AxisSource::Finger | AxisSource::Continuous)
             );
         }
-        if self.workspace_scroll(&event) {
+        if self.board_axis(&event) || self.workspace_scroll(&event) {
             return;
         }
         let Some(focus) = self.seat.pointer_focus.clone() else {

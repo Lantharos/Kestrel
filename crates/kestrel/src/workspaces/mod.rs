@@ -248,6 +248,7 @@ impl State {
         {
             let from = self.workspaces.active_index();
             self.workspaces.active = target;
+            self.boards.active = false;
             self.slide_between(from, index);
             self.sync_workspaces();
         }

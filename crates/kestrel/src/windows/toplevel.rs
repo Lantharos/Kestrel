@@ -284,6 +284,9 @@ impl State {
     }
 
     pub(crate) fn set_maximized(&mut self, id: &ObjectId, maximized: bool) {
+        if maximized && self.boards.active && self.board_enter(id.clone()) {
+            return;
+        }
         let Some(usable) = self
             .windows
             .window(id)

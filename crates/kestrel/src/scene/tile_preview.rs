@@ -210,6 +210,7 @@ impl State {
             },
             copy: None,
             lane: None,
+            board: false,
             piece: 0,
             shaped: None,
             dim: 0.0,

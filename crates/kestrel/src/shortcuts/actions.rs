@@ -5,6 +5,10 @@ use crate::workspaces::{self, WorkspaceKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    BoardZoomIn,
+    BoardZoomOut,
+    BoardEnter,
+    BoardFit,
     SnapLeft,
     SnapRight,
     Move,
@@ -23,7 +27,31 @@ const WM: &str = "org.gnome.desktop.wm.keybindings";
 const MUTTER: &str = "org.gnome.mutter.keybindings";
 const MUTTER_WAYLAND: &str = "org.gnome.mutter.wayland.keybindings";
 
-const BINDINGS: [(&str, &str, Action, &[&str]); 11] = [
+const BINDINGS: [(&str, &str, Action, &[&str]); 15] = [
+    (
+        "com.lantharos.luft.keybindings",
+        "board-zoom-in",
+        Action::BoardZoomIn,
+        &["<Super>equal", "<Super>KP_Add"],
+    ),
+    (
+        "com.lantharos.luft.keybindings",
+        "board-zoom-out",
+        Action::BoardZoomOut,
+        &["<Super>minus", "<Super>KP_Subtract"],
+    ),
+    (
+        "com.lantharos.luft.keybindings",
+        "board-enter-window",
+        Action::BoardEnter,
+        &["<Super>Return", "<Super>KP_Enter"],
+    ),
+    (
+        "com.lantharos.luft.keybindings",
+        "board-fit",
+        Action::BoardFit,
+        &["<Super>0"],
+    ),
     (
         "com.lantharos.luft.keybindings",
         "relight-displays",
@@ -88,6 +116,12 @@ pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, Action)> {
 }
 
 impl Action {
+    pub(super) fn board_only(self) -> bool {
+        matches!(
+            self,
+            Self::BoardZoomIn | Self::BoardZoomOut | Self::BoardEnter | Self::BoardFit
+        )
+    }
     pub(crate) fn unmaskable(self) -> bool {
         self == Self::RestoreShortcuts
     }
@@ -99,6 +133,28 @@ impl State {
             self.relight_displays();
             return true;
         }
+        if self.boards.active && !self.shortcuts_inhibited() {
+            match action {
+                Action::BoardZoomIn => self.board_zoom(1.25),
+                Action::BoardZoomOut => self.board_zoom(0.8),
+                Action::BoardEnter => {
+                    if let Some(id) = self.keyboard_window() {
+                        self.board_enter(id);
+                    }
+                }
+                Action::BoardFit => self.board_fit(),
+                Action::RestoreShortcuts => self.board_overview(),
+                Action::SnapLeft => self.board_step(-1., 0.),
+                Action::SnapRight => self.board_step(1., 0.),
+                Action::Maximize => self.board_step(0., -1.),
+                Action::Unmaximize => self.board_step(0., 1.),
+                _ => return self.window_action(action),
+            }
+            return true;
+        }
+        self.window_action(action)
+    }
+    fn window_action(&mut self, action: Action) -> bool {
         if action == Action::RestoreShortcuts {
             return self.restore_shortcuts();
         }
@@ -128,7 +184,13 @@ impl State {
             Action::Maximize => self.set_maximized(&id, true),
             Action::Unmaximize if !maximized && window.snapped.is_some() => self.unsnap(&id),
             Action::Unmaximize => self.set_maximized(&id, false),
-            Action::Relight | Action::RestoreShortcuts | Action::Workspace(_) => {
+            Action::BoardZoomIn
+            | Action::BoardZoomOut
+            | Action::BoardEnter
+            | Action::BoardFit
+            | Action::Relight
+            | Action::RestoreShortcuts
+            | Action::Workspace(_) => {
                 unreachable!("handled above")
             }
         }

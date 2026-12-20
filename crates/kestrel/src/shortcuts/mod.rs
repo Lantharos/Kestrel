@@ -133,7 +133,10 @@ impl State {
             .actions
             .iter()
             .find(|(accelerator, action)| {
-                !locked && matches(accelerator) && (!inhibited || action.unmaskable())
+                (self.boards.active || !action.board_only())
+                    && !locked
+                    && matches(accelerator)
+                    && (!inhibited || action.unmaskable())
             })
             .map(|(_, action)| *action);
         let shell_handles = matches!(
