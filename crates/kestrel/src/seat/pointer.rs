@@ -109,7 +109,7 @@ impl State {
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
-        if self.agent_pointing() || self.update_selection() {
+        if self.update_selection() {
             return;
         }
         if self.dragging() {
@@ -140,7 +140,7 @@ impl State {
     }
 
     pub(crate) fn scene_changed_under_pointer(&mut self, damage: &[Rect]) {
-        let (x, y) = self.pointer_target();
+        let (x, y) = self.seat.position;
         if self.seat.buttons == 0
             && !self.dragging()
             && damage.iter().any(|rect| rect.contains(x, y))
@@ -149,7 +149,7 @@ impl State {
         }
     }
 
-    pub(crate) fn send_pointer_position(&mut self) {
+    fn send_pointer_position(&mut self) {
         if self.seat.buttons == 0 {
             self.refocus_pointer();
         }
@@ -171,7 +171,7 @@ impl State {
     }
 
     fn client_pointer_position(&self, surface: &ObjectId) -> Option<(f64, f64)> {
-        self.client_position(surface, self.pointer_target())
+        self.client_position(surface, self.seat.position)
     }
 
     pub(crate) fn client_position(
@@ -194,8 +194,8 @@ impl State {
     }
 
     pub(crate) fn refocus_pointer(&mut self) {
-        let target = self.scene.hit(&self.surfaces, self.pointer_target());
-        let edge = self.resize_edge_at(target.as_ref(), self.pointer_target());
+        let target = self.scene.hit(&self.surfaces, self.seat.position);
+        let edge = self.edge_at(target.as_ref());
         match &edge {
             Some(edge) => {
                 self.set_pointer_focus(None);
@@ -248,7 +248,7 @@ impl State {
     }
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
-        if !self.agent_pointing() && button == 0x111 && self.point_for_tandem(pressed) {
+        if button == 0x111 && self.point_for_tandem(pressed) {
             return;
         }
         if pressed {
@@ -278,8 +278,7 @@ impl State {
         if self.board_button(time, button, pressed, self.seat.position) {
             return;
         }
-        if !self.agent_pointing()
-            && button == 272
+        if button == 272
             && self.visual_pointer(
                 0,
                 time,

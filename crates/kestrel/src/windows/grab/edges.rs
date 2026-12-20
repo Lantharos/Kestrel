@@ -38,6 +38,10 @@ impl Edge {
 }
 
 impl State {
+    pub(crate) fn edge_at(&self, target: Option<&ObjectId>) -> Option<Edge> {
+        self.resize_edge_at(target, self.seat.position)
+    }
+
     pub(crate) fn resize_edge_at(
         &self,
         target: Option<&ObjectId>,

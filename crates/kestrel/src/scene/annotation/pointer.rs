@@ -35,49 +35,18 @@ fn picture(size: u32) -> (u32, Vec<u8>) {
 #[derive(Default)]
 pub(super) struct Pointer {
     pub(super) position: Option<(f64, f64)>,
-    pub(super) active: bool,
+
     image: Option<(u32, TextureId)>,
 }
 
 impl State {
-    pub(crate) fn agent_pointing(&self) -> bool {
-        self.annotation.pointer.active
-    }
-
-    pub(crate) fn pointer_target(&self) -> (f64, f64) {
-        let pointer = &self.annotation.pointer;
-        pointer
-            .position
-            .filter(|_| pointer.active)
-            .unwrap_or(self.seat.position)
-    }
-
-    pub(crate) fn move_agent(&mut self, time: u32, position: (f64, f64)) {
-        if self.annotation.observer.is_none() || self.lock.locked {
-            return;
-        }
-        let pointer = &mut self.annotation.pointer;
-        self.damaged |= pointer.position.replace(position) != Some(position);
-        pointer.active = true;
-        self.seat.moved_at = time;
-        if self.dragging() {
-            self.drag_motion(time)
-        } else {
-            self.send_pointer_position()
-        }
-    }
-
-    pub(crate) fn human_pointer(&mut self) {
-        if self.annotation.pointer.active {
-            self.annotation.pointer.active = false;
-            self.seat.moved_at = self.now();
-            self.surfaces_moved_under_pointer();
-        }
+    pub(crate) fn place_agent(&mut self, position: (f64, f64)) {
+        self.damaged |= self.annotation.pointer.position.replace(position) != Some(position);
     }
 
     pub(crate) fn clear_agent(&mut self) {
         self.damaged |= self.annotation.pointer.position.take().is_some();
-        self.human_pointer();
+        self.leave_agent_seat();
     }
 
     pub(super) fn prepare_agent(&mut self) -> Result<(), Error> {
@@ -87,25 +56,33 @@ impl State {
             return Ok(());
         }
         let (side, pixels) = picture(size * 2);
-        let texture = self.annotation_texture(side, &pixels)?;
+        let texture = self.annotation_texture(side, side, &pixels)?;
         if let Some((_, old)) = self.annotation.pointer.image.replace((size, texture)) {
             self.renderer.textures.remove(old);
         }
         Ok(())
     }
 
-    pub(super) fn draw_agent(&self, elements: &mut Vec<Element>) {
+    pub(super) fn draw_agent(&self, elements: &mut Vec<Element>, frame: Rect, motion: Motion) {
         let pointer = &self.annotation.pointer;
         let (Some((x, y)), Some((size, texture))) = (pointer.position, pointer.image) else {
             return;
         };
+        if !frame.contains(x + f64::from(frame.x0), y + f64::from(frame.y0)) {
+            return;
+        }
         let unit = size as f64 / 24.;
         let hot = (4. * unit).round() as i32;
         let side = (32. * unit).round() as i32;
         elements.push(Element {
             surface: ObjectId::null(),
             window: None,
-            rect: Rect::new(x.floor() as i32 - hot, y.floor() as i32 - hot, side, side),
+            rect: Rect::new(
+                frame.x0 + x.floor() as i32 - hot,
+                frame.y0 + y.floor() as i32 - hot,
+                side,
+                side,
+            ),
             texture,
             source: [0., 0., 1., 1.],
             input: false,
@@ -114,7 +91,7 @@ impl State {
             look: None,
             shadow: false,
             lane: None,
-            motion: Motion::default(),
+            motion,
             copy: None,
             piece: 0,
             shaped: None,

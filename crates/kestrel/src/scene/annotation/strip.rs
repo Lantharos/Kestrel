@@ -1,0 +1,187 @@
+use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window};
+use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
+use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
+
+static TEXT: i18n::Localizer =
+    i18n::Localizer::new(&[("en", include_str!("../../../locales/en/tandem.ftl"))]);
+const HEIGHT: u32 = 68;
+const PAD: u32 = 30;
+
+struct Label {
+    pixels: Vec<u8>,
+    width: u32,
+}
+struct Loading {
+    signal: UnixStream,
+    labels: mpsc::Receiver<[Label; 2]>,
+}
+
+#[derive(Default)]
+pub(super) struct Strip {
+    loading: Option<Loading>,
+    images: Option<[(TextureId, i32); 2]>,
+}
+
+fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: bool) -> Label {
+    let (status, hint) = if paused {
+        ("tandem-paused", "tandem-resume")
+    } else {
+        ("tandem-active", "tandem-take-over")
+    };
+    let title = TEXT.t(status);
+    let key = TEXT.t(hint);
+    let mut text = Buffer::new(fonts, Metrics::new(26., HEIGHT as f32));
+    let attrs = Attrs::new()
+        .family(Family::Name(family))
+        .weight(Weight::SEMIBOLD);
+    let light = attrs
+        .clone()
+        .weight(Weight::MEDIUM)
+        .color(Color::rgb(220, 230, 255));
+    text.set_rich_text(
+        [
+            (title.as_str(), attrs.clone()),
+            ("     ", attrs.clone()),
+            (key.as_str(), light),
+        ],
+        &attrs,
+        Shaping::Advanced,
+        None,
+    );
+    text.shape_until_scroll(fonts, false);
+    let width = text
+        .layout_runs()
+        .map(|run| run.line_w.ceil() as u32)
+        .max()
+        .unwrap_or(0)
+        + PAD * 2;
+    let base = if paused {
+        [70u8, 55, 47, 255]
+    } else {
+        [190u8, 80, 47, 255]
+    };
+    let mut pixels = base.repeat((width * HEIGHT) as usize);
+    for y in 0..20 {
+        for x in 0..20 {
+            let alpha = (20.5 - (19.5 - x as f32).hypot(19.5 - y as f32)).clamp(0., 1.);
+            for col in [x, width - 1 - x] {
+                let i = ((y * width + col) * 4) as usize;
+                for v in &mut pixels[i..i + 4] {
+                    *v = (*v as f32 * alpha).round() as u8;
+                }
+            }
+        }
+    }
+    text.draw(
+        fonts,
+        cache,
+        Color::rgb(255, 255, 255),
+        |x, y, w, h, color| {
+            for row in y..y + h as i32 {
+                for col in x + PAD as i32..x + PAD as i32 + w as i32 {
+                    if !(0..HEIGHT as i32).contains(&row) || !(0..width as i32).contains(&col) {
+                        continue;
+                    }
+                    let i = (row as usize * width as usize + col as usize) * 4;
+                    let a = u32::from(color.a());
+                    for (v, c) in pixels[i..i + 3]
+                        .iter_mut()
+                        .zip([color.b(), color.g(), color.r()])
+                    {
+                        *v = ((u32::from(*v) * (255 - a) + u32::from(c) * a) / 255) as u8;
+                    }
+                }
+            }
+        },
+    );
+    Label { pixels, width }
+}
+
+impl State {
+    pub(super) fn load_strip(&mut self) -> Result<(), Error> {
+        let strip = &mut self.annotation.strip;
+        if strip.images.is_some() || strip.loading.is_some() {
+            return Ok(());
+        }
+        let (signal, mut wake) = UnixStream::pair()?;
+        let (send, labels) = mpsc::channel();
+        let font = self.settings.desktop().font_name;
+        self.poller.watch(&signal, crate::poller::TANDEM_LABELS)?;
+        thread::Builder::new()
+            .name("tandem-labels".into())
+            .spawn(move || {
+                let family = font
+                    .rsplit_once(' ')
+                    .map_or(font.as_str(), |(name, _)| name);
+                let mut fonts = FontSystem::new();
+                let mut cache = SwashCache::new();
+                let images =
+                    [false, true].map(|paused| render(&mut fonts, &mut cache, family, paused));
+                if send.send(images).is_ok() {
+                    let _ = wake.write_all(&[1]);
+                }
+            })?;
+        strip.loading = Some(Loading { signal, labels });
+        Ok(())
+    }
+
+    pub(crate) fn strip_ready(&mut self) -> Result<(), Error> {
+        let Some(loading) = self.annotation.strip.loading.take() else {
+            return Ok(());
+        };
+        self.poller.unwatch(&loading.signal)?;
+        let [active, paused] = loading.labels.recv()?;
+        let mut upload = |label: Label| -> Result<_, Error> {
+            Ok((
+                self.annotation_texture(label.width, HEIGHT, &label.pixels)?,
+                label.width as i32 / 2,
+            ))
+        };
+        self.annotation.strip.images = Some([upload(active)?, upload(paused)?]);
+        self.damaged = true;
+        Ok(())
+    }
+
+    pub(super) fn draw_strip(
+        &self,
+        window: &Window,
+        frame: Rect,
+        motion: Motion,
+        elements: &mut Vec<Element>,
+    ) {
+        if !window.tandem_paused && self.seat.borrowed.as_ref() != Some(&window.surface) {
+            return;
+        }
+        let Some(images) = self.annotation.strip.images else {
+            return;
+        };
+        let (texture, width) = images[usize::from(window.tandem_paused)];
+        let (bounds, work) = self.output_rects_for(frame);
+        let width = width.min(bounds.width());
+        let x = (frame.x0 + (frame.width() - width) / 2).clamp(bounds.x0, bounds.x1 - width);
+        let height = HEIGHT as i32 / 2;
+        let y = if frame.y0 - height >= work.y0 {
+            frame.y0 - height
+        } else {
+            frame.y0.max(bounds.y0)
+        };
+        elements.push(Element {
+            surface: ObjectId::null(),
+            window: None,
+            rect: Rect::new(x, y, width, height),
+            texture,
+            source: [0., 0., 1., 1.],
+            input: false,
+            crop_offset: (0, 0),
+            glass: None,
+            look: None,
+            shadow: false,
+            motion,
+            copy: None,
+            lane: None,
+            piece: 0,
+            shaped: None,
+            dim: 0.,
+        });
+    }
+}

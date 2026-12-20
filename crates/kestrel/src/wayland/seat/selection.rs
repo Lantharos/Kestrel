@@ -55,6 +55,10 @@ impl State {
     }
 
     pub(crate) fn offer_clipboard(&self, device: &WlDataDevice) {
+        if self.seat.borrowed_by_agent(&device.id()) {
+            device.selection(None);
+            return;
+        }
         let Some(selection) = self.seat.selection.clone() else {
             device.selection(None);
             return;

@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="11">
+  <interface name="kestrel_toplevel_control_manager_v1" version="12">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -71,7 +71,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="11">
+  <interface name="kestrel_toplevel_control_v1" version="12">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -95,6 +95,8 @@
              summary="the window's app hasn't answered a ping for five seconds"/>
       <entry name="sticky" value="2048" since="9"
              summary="the person keeps the window on every workspace"/>
+      <entry name="tandem_seat" value="4096" since="12" summary="the client accepts independent Tandem input"/>
+      <entry name="tandem_paused" value="8192" since="12" summary="the person interrupted Tandem in this window"/>
     </enum>
 
     <enum name="direction" bitfield="true" since="9">

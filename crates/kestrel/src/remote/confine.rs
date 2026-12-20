@@ -4,7 +4,6 @@ use kestrel_protocols::remote_input::server::kestrel_remote_input_session_v1::{
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
-use crate::backend::{Event, TouchEvent};
 use crate::remote::Injected;
 use crate::state::State;
 
@@ -25,9 +24,9 @@ impl Delivery {
 }
 
 pub(crate) struct Confined {
+    pub(super) token: u64,
     pub(super) session: KestrelRemoteInputSessionV1,
     pub(super) windows: Vec<ObjectId>,
-    pub(super) person_holds: bool,
 }
 
 impl Confined {
@@ -39,55 +38,61 @@ impl Confined {
 }
 
 impl State {
-    pub(crate) fn blocks(&self, input: &Injected, confined: &Confined) -> Option<Reason> {
-        if confined.person_holds {
+    pub(crate) fn deliver_agent(
+        &mut self,
+        confined: &Confined,
+        input: &Injected,
+    ) -> Option<Reason> {
+        let [window] = confined.windows.as_slice() else {
+            return Some(Reason::Elsewhere);
+        };
+        if self.lock.locked
+            || !self.annotation.observing()
+            || self.tandem_paused(window)
+            || self.windows.exclusive_focus().is_some()
+        {
+            return Some(Reason::Elsewhere);
+        }
+        if !self
+            .windows
+            .window(window)
+            .is_some_and(|w| w.visible() && !w.tandem)
+        {
+            return Some(Reason::Elsewhere);
+        }
+        let separate = self.remote.independent(window);
+        if !separate
+            && ((self.seat.buttons != 0
+                && self
+                    .seat
+                    .pointer_focus
+                    .as_ref()
+                    .is_some_and(|id| id.same_client_as(window)))
+                || (!self.seat.pressed.is_empty()
+                    && self
+                        .seat
+                        .keyboard_focus
+                        .as_ref()
+                        .is_some_and(|id| id.same_client_as(window))))
+        {
             return Some(Reason::Held);
         }
-        (confined.windows.is_empty() || !self.reaches(input, confined)).then_some(Reason::Elsewhere)
-    }
 
-    fn reaches(&self, input: &Injected, confined: &Confined) -> bool {
-        match input {
-            Injected::Key { .. } => {
-                self.windows.focused_layer.is_none()
-                    && self.within(self.seat.keyboard_focus.as_ref(), confined)
+        if self.remote.agent.target.as_ref() != Some(window)
+            || separate == self.seat.borrowed.is_some()
+        {
+            self.clear_agent();
+            if !separate {
+                self.borrow_client(window);
             }
-            Injected::Event(event) => match event.as_ref() {
-                Event::PointerAt { x, y, .. } | Event::TouchAt(TouchEvent::Down { x, y, .. }) => {
-                    self.within(self.scene.hit(&self.surfaces, (*x, *y)).as_ref(), confined)
-                }
-                Event::TouchAt(_) => true,
-                Event::PointerButton { .. }
-                | Event::Axis { .. }
-                | Event::AxisSource(_)
-                | Event::AxisStop { .. }
-                | Event::AxisValue120 { .. } => {
-                    self.agent_pointing() && self.within(self.seat.pointer_focus.as_ref(), confined)
-                }
-                Event::PointerFrame => self.within(self.seat.pointer_focus.as_ref(), confined),
-                _ => false,
-            },
+            self.remote.agent.target = Some(window.clone());
+            self.damaged = true;
         }
-    }
-
-    fn within(&self, surface: Option<&ObjectId>, confined: &Confined) -> bool {
-        let Some(surface) = surface else {
-            return false;
-        };
-        let mut window = self.windows.root_of(&self.root_surface(surface));
-        for _ in 0..32 {
-            if confined.windows.contains(&window) {
-                return true;
-            }
-            match self
-                .windows
-                .window(&window)
-                .and_then(|known| known.parent.clone())
-            {
-                Some(parent) => window = parent,
-                None => return false,
-            }
+        self.remote.agent.connection = Some(confined.token);
+        if !self.agent_input(window, input) {
+            self.clear_agent();
+            return Some(Reason::Elsewhere);
         }
-        false
+        None
     }
 }

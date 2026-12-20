@@ -108,6 +108,7 @@ pub(crate) struct Keymap {
 }
 
 pub(crate) struct Seat {
+    pub(crate) borrowed: Option<ObjectId>,
     insertion: Option<insert::Insertion>,
     pub(crate) strikes: strikes::Strikes,
     pub(crate) seats: Vec<WlSeat>,
@@ -150,6 +151,7 @@ impl Seat {
             keyboards: Vec::new(),
             position: (0.0, 0.0),
             moved_at: 0,
+            borrowed: None,
             pointer_focus: None,
             busy: false,
             buttons: 0,
@@ -174,16 +176,22 @@ impl Seat {
         }
     }
 
+    pub(crate) fn borrowed_by_agent(&self, id: &ObjectId) -> bool {
+        self.borrowed
+            .as_ref()
+            .is_some_and(|window| window.same_client_as(id))
+    }
+
     pub(crate) fn pointers_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlPointer> {
-        self.pointers
-            .iter()
-            .filter(move |pointer| pointer.id().same_client_as(surface))
+        self.pointers.iter().filter(move |pointer| {
+            !self.borrowed_by_agent(surface) && pointer.id().same_client_as(surface)
+        })
     }
 
     pub(crate) fn keyboards_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlKeyboard> {
-        self.keyboards
-            .iter()
-            .filter(move |keyboard| keyboard.id().same_client_as(surface))
+        self.keyboards.iter().filter(move |keyboard| {
+            !self.borrowed_by_agent(surface) && keyboard.id().same_client_as(surface)
+        })
     }
 }
 
@@ -213,9 +221,6 @@ impl State {
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
-        if self.agent_pointing() {
-            return;
-        }
         match &mut self.seat.pointer_cursor {
             Some(wanted) => {
                 let hidden = cursor == Cursor::Hidden;

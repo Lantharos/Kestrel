@@ -28,7 +28,8 @@ pub(crate) const FOCUS: u64 = VISUALS + 1;
 pub(crate) const VISITOR: u64 = FOCUS + 1;
 pub(crate) const CORNER: u64 = VISITOR + 1;
 pub(crate) const RELIGHT: u64 = CORNER + 1;
-const FIRST_DYNAMIC: u64 = RELIGHT + 1;
+pub(crate) const TANDEM_LABELS: u64 = RELIGHT + 1;
+const FIRST_DYNAMIC: u64 = TANDEM_LABELS + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

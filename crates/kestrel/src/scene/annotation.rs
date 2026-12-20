@@ -1,5 +1,6 @@
 mod glow;
 mod pointer;
+mod strip;
 use super::{Element, Motion};
 use crate::{
     Error,
@@ -20,6 +21,7 @@ pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
     pointer: pointer::Pointer,
+    strip: strip::Strip,
     perimeter: Option<TextureId>,
     highlight: Option<TextureId>,
     mark: Option<(ObjectId, Rect)>,
@@ -27,6 +29,9 @@ pub(crate) struct Annotation {
 }
 
 impl Annotation {
+    pub(crate) fn observing(&self) -> bool {
+        self.observer.is_some()
+    }
     pub(crate) fn owner(&self, id: &ObjectId) -> bool {
         self.observer.as_ref().is_some_and(|o| o.same_client_as(id))
     }
@@ -45,7 +50,16 @@ impl State {
         state.desktop = mode == 2;
         state.mark = None;
         if mode == 0 {
-            self.clear_agent()
+            self.clear_agent();
+            let paused: Vec<_> = self
+                .windows
+                .stack
+                .iter_mut()
+                .filter_map(|w| std::mem::take(&mut w.tandem_paused).then(|| w.surface.clone()))
+                .collect();
+            for window in paused {
+                self.window_state_changed(&window)
+            }
         }
         self.damaged = true;
     }
@@ -137,6 +151,9 @@ impl State {
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
+        if self.seat.borrowed.is_some() {
+            self.load_strip()?;
+        }
         if self.annotation.desktop && self.annotation.perimeter.is_none() {
             self.annotation.perimeter = Some(self.glow_texture(Glow::Desktop)?);
         }
@@ -147,28 +164,30 @@ impl State {
     }
 
     fn glow_texture(&mut self, glow: Glow) -> Result<TextureId, Error> {
-        self.annotation_texture(glow::SIZE, &glow.pixels())
+        self.annotation_texture(glow::SIZE, glow::SIZE, &glow.pixels())
     }
 
-    fn annotation_texture(&mut self, side: u32, pixels: &[u8]) -> Result<TextureId, Error> {
+    fn annotation_texture(
+        &mut self,
+        side: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<TextureId, Error> {
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-        let texture = self.renderer.create_shm_texture((side, side), format)?;
+        let texture = self.renderer.create_shm_texture((side, height), format)?;
         self.renderer.begin()?;
         self.renderer.upload(
             texture,
             &ShmUpload {
                 pixels,
                 stride: side * 4,
-                damage: &[Rect::new(0, 0, side as i32, side as i32)],
+                damage: &[Rect::new(0, 0, side as i32, height as i32)],
             },
         )?;
         Ok(texture)
     }
 
     pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
-        if !self.lock.locked {
-            self.draw_agent(elements);
-        }
         if self.annotation.desktop && !self.lock.locked {
             for output in &self.outputs {
                 self.outline(Glow::Desktop, output.rect(), Motion::default(), elements)
@@ -183,6 +202,12 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
+        if !self.lock.locked {
+            self.draw_strip(window, frame, motion, elements);
+        }
+        if !self.lock.locked && self.remote.agent.target.as_ref() == Some(&window.surface) {
+            self.draw_agent(elements, frame, motion);
+        }
         if let Some((id, area)) = &self.annotation.mark
             && *id == window.surface
             && !self.lock.locked

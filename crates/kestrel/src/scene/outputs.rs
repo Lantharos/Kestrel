@@ -157,7 +157,7 @@ impl State {
             .iter()
             .filter(move |w| {
                 primary
-                    && w.tandem
+                    && (w.tandem || self.remote.agent.target.as_ref() == Some(&w.surface))
                     && w.mapped
                     && self
                         .surfaces

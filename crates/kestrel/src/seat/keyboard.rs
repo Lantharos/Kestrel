@@ -59,14 +59,18 @@ impl State {
         keyboard.modifiers(serial, depressed, latched, locked, group);
     }
 
-    pub(crate) fn introduce_keyboard(&mut self, keyboard: &WlKeyboard) {
+    pub(crate) fn configure_keyboard(&mut self, keyboard: &WlKeyboard) {
         if let Some(keymap) = &self.seat.keymap {
             send_keymap(keyboard, keymap);
         }
         if keyboard.version() >= 4 {
             keyboard.repeat_info(self.seat.repeat.0, self.seat.repeat.1);
         }
+    }
+    pub(crate) fn introduce_keyboard(&mut self, keyboard: &WlKeyboard) {
+        self.configure_keyboard(keyboard);
         if let Some(focus) = self.seat.keyboard_focus.clone()
+            && !self.seat.borrowed_by_agent(&focus)
             && focus.same_client_as(&keyboard.id())
         {
             let serial = self.next_serial();
@@ -77,6 +81,10 @@ impl State {
     }
 
     pub(crate) fn keymap_changed(&mut self, keymap: Keymap) {
+        self.remote.agent.keys = None;
+        for keyboard in &self.remote.agent.keyboards {
+            send_keymap(keyboard, &keymap);
+        }
         for keyboard in &self.seat.keyboards {
             send_keymap(keyboard, &keymap);
         }

@@ -1,0 +1,132 @@
+use crate::{backend::Event, state::State};
+use wayland_server::{Resource, backend::ObjectId};
+
+const F8: u32 = 66;
+
+impl State {
+    pub(crate) fn tandem_paused(&self, window: &ObjectId) -> bool {
+        self.windows.window(window).is_some_and(|w| w.tandem_paused)
+    }
+
+    pub(crate) fn borrow_client(&mut self, window: &ObjectId) {
+        let serial = self.next_serial();
+        if let Some(id) = &self.seat.pointer_focus
+            && id.same_client_as(window)
+            && let Some(s) = self.surfaces.get(id)
+        {
+            for p in self.seat.pointers_for(id) {
+                p.leave(serial, &s.resource);
+                if p.version() >= 5 {
+                    p.frame()
+                }
+            }
+        }
+        if let Some(id) = &self.seat.keyboard_focus
+            && id.same_client_as(window)
+            && let Some(s) = self.surfaces.get(id)
+        {
+            for k in self.seat.keyboards_for(id) {
+                k.leave(serial, &s.resource)
+            }
+        }
+        for device in self
+            .seat
+            .data_devices
+            .iter()
+            .filter(|d| d.id().same_client_as(window))
+        {
+            device.selection(None);
+        }
+        self.seat.borrowed = Some(window.clone());
+    }
+
+    pub(crate) fn return_client(&mut self) {
+        let Some(window) = self.seat.borrowed.take() else {
+            return;
+        };
+        let serial = self.next_serial();
+        if let Some(id) = &self.seat.pointer_focus
+            && id.same_client_as(&window)
+            && let Some(s) = self.surfaces.get(id)
+            && let Some((x, y)) = self.client_position(id, self.seat.position)
+        {
+            for p in self.seat.pointers_for(id) {
+                p.enter(serial, &s.resource, x, y);
+                if p.version() >= 5 {
+                    p.frame()
+                }
+            }
+        }
+        if let Some(id) = &self.seat.keyboard_focus
+            && id.same_client_as(&window)
+            && let Some(s) = self.surfaces.get(id)
+        {
+            for k in self.seat.keyboards_for(id) {
+                self.enter_keyboard(k, &s.resource, serial)
+            }
+            self.announce_selection();
+        }
+        self.damaged = true;
+    }
+
+    fn toggle_agent(&mut self, window: ObjectId) {
+        let pause = !self.tandem_paused(&window);
+        if pause {
+            self.clear_agent();
+            self.interrupt_window(&window);
+        }
+        if let Some(w) = self.windows.window_mut(&window) {
+            w.tandem_paused = pause;
+        }
+        self.window_state_changed(&window);
+        self.damaged = true;
+    }
+
+    pub(crate) fn takeover(&mut self, event: &Event) -> bool {
+        if let Event::Key {
+            key: F8,
+            pressed: false,
+            ..
+        } = event
+        {
+            return std::mem::take(&mut self.remote.takeover_held);
+        }
+        if self.lock.locked {
+            return false;
+        }
+        if let Event::Key {
+            key: F8,
+            pressed: true,
+            ..
+        } = event
+        {
+            let candidate = self.seat.borrowed.clone().or_else(|| {
+                self.windows
+                    .stack
+                    .iter()
+                    .rev()
+                    .find(|w| w.visible() && w.tandem_paused)
+                    .map(|w| w.surface.clone())
+            });
+            if let Some(window) = candidate {
+                self.remote.takeover_held = true;
+                self.toggle_agent(window);
+                return true;
+            }
+        }
+        let Some(window) = self.seat.borrowed.clone() else {
+            return false;
+        };
+        let focus = match event {
+            Event::PointerButton { pressed: true, .. }
+            | Event::AxisSource(_)
+            | Event::Axis { .. } => self.seat.pointer_focus.as_ref(),
+            Event::Key { pressed: true, .. } => self.seat.keyboard_focus.as_ref(),
+            _ => None,
+        };
+        if focus.is_some_and(|id| id.same_client_as(&window)) {
+            self.toggle_agent(window)
+        }
+        false
+    }
+}

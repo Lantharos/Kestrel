@@ -1,7 +1,9 @@
+mod agent;
 mod confine;
 mod connection;
 mod devices;
 mod inject;
+mod lease;
 mod tandem;
 
 use std::os::fd::OwnedFd;
@@ -23,6 +25,8 @@ use crate::state::State;
 
 #[derive(Default)]
 pub(crate) struct Remote {
+    pub(crate) agent: agent::Agent,
+    takeover_held: bool,
     sessions: Vec<Session>,
     connections: Vec<Connection>,
     queued: Vec<Injected>,
@@ -109,10 +113,25 @@ impl State {
         self.remote.connections.push(connection);
     }
 
-    pub(crate) fn end_remote(&mut self, resource: &KestrelRemoteInputSessionV1) {
-        self.remote
+    fn interrupt_window(&mut self, window: &wayland_server::backend::ObjectId) {
+        let sessions: Vec<_> = self
+            .remote
             .sessions
-            .retain(|session| session.resource != *resource);
+            .iter()
+            .filter(|s| {
+                s.confined
+                    && s.aims
+                        .iter()
+                        .any(|a| matches!(&a.source, Source::Window(id) if id == window))
+            })
+            .map(|s| s.resource.clone())
+            .collect();
+        for session in sessions {
+            self.end_remote(&session);
+        }
+    }
+
+    pub(crate) fn end_remote(&mut self, resource: &KestrelRemoteInputSessionV1) {
         let id = resource.id();
         let ended: Vec<u64> = self
             .remote
@@ -125,6 +144,9 @@ impl State {
             let released = self.close_remote(token);
             self.remote.queued.extend(released);
         }
+        self.remote
+            .sessions
+            .retain(|session| session.resource != *resource);
     }
 
     pub(crate) fn remote_ready(&mut self, token: u64) -> Option<Delivery> {
@@ -219,11 +241,11 @@ impl State {
             })
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
-        let held = &self.remote.connections[index].held;
+
         Some(Confined {
+            token: self.remote.connections[index].token,
             session: session.resource.clone(),
             windows,
-            person_holds: held.others_than(&self.seat.pressed, self.seat.buttons),
         })
     }
 
@@ -242,8 +264,19 @@ impl State {
         else {
             return Vec::new();
         };
+        let confined = self.session_of(index).is_some_and(|s| s.confined);
         let connection = self.remote.connections.swap_remove(index);
         let _ = self.poller.unwatch(connection.fd());
-        connection.close()
+        let released = connection.close();
+        if confined {
+            if self.remote.agent.connection == Some(token)
+                && released.iter().any(Injected::releases_control)
+            {
+                self.clear_agent();
+            }
+            Vec::new()
+        } else {
+            released
+        }
     }
 }

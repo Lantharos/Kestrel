@@ -239,6 +239,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     backend.input_settings_changed(&mut state);
                 }
                 ACCESS => state.access_timer_fired(),
+                crate::poller::TANDEM_LABELS => state.strip_ready()?,
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
                 crate::poller::RELIGHT => state.restore_monitors(),
@@ -298,20 +299,9 @@ fn deliver_remote(
     };
     let mut dropped = None;
     for input in delivery.injected {
-        if let Some(reason) = state.blocks(&input, &confined) {
+        if let Some(reason) = state.deliver_agent(&confined, &input) {
             dropped = Some(reason);
-            continue;
-        }
-        match input {
-            Injected::Event(event) => handle_input(state, vec![*event], true)?,
-            Injected::Key { time, key, pressed } => {
-                for event in backend.remote_key(time, key, pressed) {
-                    match event {
-                        Event::Key { time, key, pressed } => state.send_key(time, key, pressed),
-                        event => handle_events(state, vec![event])?,
-                    }
-                }
-            }
+            break;
         }
     }
     if let Some(reason) = dropped {
@@ -321,34 +311,18 @@ fn deliver_remote(
 }
 
 fn handle_backend(state: &mut State, backend: &mut Backend, token: u64) -> Result<(), Error> {
-    let events = backend.dispatch(token)?;
-    handle_events(state, events)
+    for event in backend.dispatch(token)? {
+        if !state.takeover(&event) {
+            handle_events(state, std::iter::once(event))?;
+        }
+    }
+    Ok(())
 }
 
-fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
-    handle_input(state, events, false)
-}
-
-fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<(), Error> {
+fn handle_events(state: &mut State, events: impl IntoIterator<Item = Event>) -> Result<(), Error> {
     for event in events {
         let wakes = wakes_displays(&event);
         let moved = pointer_motion(&event);
-        if !agent
-            && !(moved && state.seat.buttons != 0)
-            && (moved
-                || matches!(
-                    event,
-                    Event::PointerEnter { .. }
-                        | Event::PointerButton { .. }
-                        | Event::Axis { .. }
-                        | Event::AxisSource(_)
-                        | Event::AxisValue120 { .. }
-                        | Event::Tablet(_)
-                        | Event::Touch(_)
-                ))
-        {
-            state.human_pointer();
-        }
         if is_input(&event) {
             state.idle.input();
             if let Some(visitor) = &mut state.visitor {
@@ -408,7 +382,6 @@ fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<()
             }
             Event::PointerRelative { time, motion } => state.pointer_relative(time, motion),
             Event::PointerAbsolute { time, x, y } => state.pointer_absolute(time, (x, y)),
-            Event::PointerAt { time, x, y } if agent => state.move_agent(time, (x, y)),
             Event::PointerAt { time, x, y } => state.pointer_at(time, (x, y)),
             Event::PointerButton {
                 time,
@@ -454,7 +427,7 @@ fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<()
             Event::Bell => state.access_bell(),
             Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
-        if moved && !agent {
+        if moved {
             state.check_corner();
             state.hover_click();
         }

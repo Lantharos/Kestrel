@@ -26,6 +26,9 @@ pub(crate) fn latin_layout(keymap: &xkb::Keymap) -> Option<u32> {
 }
 
 impl Symbols {
+    pub(crate) fn independent_keys(&self) -> xkb::State {
+        xkb::State::new(&self.keymap)
+    }
     pub(crate) fn read(keymap: &Keymap) -> Option<Self> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let fd = keymap.fd.as_fd().try_clone_to_owned().ok()?;

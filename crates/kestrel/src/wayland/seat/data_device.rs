@@ -61,9 +61,14 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
                         .actions = DndAction::Copy;
                 }
             }
-            wl_data_device_manager::Request::GetDataDevice { id, .. } => {
+            wl_data_device_manager::Request::GetDataDevice { id, seat } => {
+                if seat.data::<super::tandem::Agent>().is_some() {
+                    data_init.init(id, super::tandem::Agent);
+                    return;
+                }
                 let device = data_init.init(id, ());
                 if let Some(focus) = state.seat.keyboard_focus.clone()
+                    && !state.seat.borrowed_by_agent(&focus)
                     && focus.same_client_as(&device.id())
                 {
                     state.offer_clipboard(&device);
@@ -137,11 +142,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 state.start_drag(device, source, origin.id(), icon);
             }
             wl_data_device::Request::SetSelection { source, .. } => {
-                let focused = state
-                    .seat
-                    .keyboard_focus
-                    .as_ref()
-                    .is_some_and(|focus| focus.same_client_as(&device.id()));
+                let focused = !state.seat.borrowed_by_agent(&device.id())
+                    && state
+                        .seat
+                        .keyboard_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.same_client_as(&device.id()));
                 if !focused {
                     if let Some(source) = source {
                         source.cancelled();
@@ -178,6 +184,7 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
             wl_data_offer::Request::Receive { mime_type, fd } => {
                 let allowed = data.drag
                     || (!state.lock.locked
+                        && !state.seat.borrowed_by_agent(&offer.id())
                         && state
                             .seat
                             .keyboard_focus
@@ -207,6 +214,26 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     ) {
         if data.drag {
             state.finish_drag(offer, false);
+        }
+    }
+}
+
+impl Dispatch<wl_data_device::WlDataDevice, super::tandem::Agent> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &wl_data_device::WlDataDevice,
+        request: wl_data_device::Request,
+        _: &super::tandem::Agent,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_data_device::Request::SetSelection {
+            source: Some(source),
+            ..
+        } = request
+        {
+            source.cancelled();
         }
     }
 }

@@ -82,6 +82,7 @@ pub(crate) struct Window {
     pub(crate) alive: Alive,
     pub(crate) sheet: Option<Sheet>,
     pub(crate) tandem: bool,
+    pub(crate) tandem_paused: bool,
     pub(crate) workspace: u64,
     pub(crate) sticky: bool,
     pub(crate) away: bool,
@@ -143,6 +144,7 @@ impl Window {
             alive: Alive::default(),
             sheet: None,
             tandem: false,
+            tandem_paused: false,
             workspace: 0,
             sticky: false,
             away: false,
@@ -376,6 +378,9 @@ impl State {
     }
 
     pub(crate) fn windows_forget(&mut self, id: &ObjectId) {
+        if self.remote.agent.target.as_ref() == Some(id) {
+            self.clear_agent();
+        }
         self.forget_bar(id);
         self.forget_sheet(id);
         self.let_go_of_lift(id);

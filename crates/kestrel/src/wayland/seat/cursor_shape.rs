@@ -69,6 +69,15 @@ impl Dispatch<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1, ObjectId> for St
                 return;
             };
             if state
+                .remote
+                .agent
+                .pointers
+                .iter()
+                .any(|p| p.id() == *pointer)
+            {
+                return;
+            }
+            if state
                 .seat
                 .pointer_focus
                 .iter()

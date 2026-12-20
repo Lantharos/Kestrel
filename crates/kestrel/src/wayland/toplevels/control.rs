@@ -58,6 +58,14 @@ impl State {
         let mut flags = kestrel_toplevel_control_v1::State::empty();
         if let Some(window) = self.windows.window(surface) {
             flags.set(
+                kestrel_toplevel_control_v1::State::TandemSeat,
+                self.remote.independent(surface),
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::TandemPaused,
+                window.tandem_paused,
+            );
+            flags.set(
                 kestrel_toplevel_control_v1::State::Activated,
                 window.activated,
             );
@@ -289,7 +297,11 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                     state.mark(surface, Rect::new(x, y, width, height));
                 }
             }
-            kestrel_toplevel_control_v1::Request::Activate => state.activate_window(surface),
+            kestrel_toplevel_control_v1::Request::Activate => {
+                if !state.annotation.owner(&control.id()) || !state.tandem_paused(surface) {
+                    state.activate_window(surface)
+                }
+            }
             kestrel_toplevel_control_v1::Request::Minimize => state.minimize_window(surface),
             kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {
                 state.set_always_on_top(surface, on != 0);
@@ -339,6 +351,12 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
 }
 
 fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_control_v1::State) {
+    if control.version() < 12 {
+        state.remove(
+            kestrel_toplevel_control_v1::State::TandemSeat
+                | kestrel_toplevel_control_v1::State::TandemPaused,
+        );
+    }
     if control.version() < URGENT_SINCE {
         state.remove(kestrel_toplevel_control_v1::State::Urgent);
     }

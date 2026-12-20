@@ -6,6 +6,7 @@ mod relative;
 mod scrolling;
 mod selection;
 mod sources;
+mod tandem;
 mod virtual_pointer;
 mod warp;
 
@@ -28,6 +29,7 @@ pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, WpCursorShapeManagerV1, ()>(1, ());
     display.create_global::<State, wl_data_device_manager::WlDataDeviceManager, ()>(3, ());
     gestures::create_global(display);
+    tandem::create(display);
     sources::create_global(display);
     constraints::create_global(display);
     relative::create_global(display);
