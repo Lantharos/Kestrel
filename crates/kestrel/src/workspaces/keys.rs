@@ -125,17 +125,9 @@ impl State {
         key: WorkspaceKey,
         window: Option<wayland_server::backend::ObjectId>,
     ) {
-        let active = self.workspaces.active_index();
-        let last = self.workspaces.ids.len() - 1;
         match key {
             WorkspaceKey::Switch(target) => {
-                let index = match target {
-                    Target::Left => active.saturating_sub(1),
-                    Target::Right => (active + 1).min(last),
-                    Target::Number(index) => index,
-                    Target::Last => last,
-                };
-                if index <= last {
+                if let Some(index) = self.workspace_target(target, false) {
                     self.switch_workspace(index, true);
                 }
             }
@@ -143,33 +135,40 @@ impl State {
                 let Some(window) = window.filter(|id| {
                     self.windows
                         .window(id)
-                        .is_some_and(|window| !self.everywhere(window))
+                        .is_some_and(|window| !window.fullscreen && !self.everywhere(window))
                 }) else {
                     return;
                 };
-                let index = match target {
-                    Target::Left if active == 0 => {
-                        if !self.prepend_workspace() {
-                            return;
-                        }
-                        0
-                    }
-                    Target::Left => active - 1,
-                    Target::Right => (active + 1).min(last),
-                    Target::Number(index) => index,
-                    Target::Last => last,
-                };
-                let Some(&target) = self.workspaces.ids.get(index) else {
+                let Some(index) = self.workspace_target(target, true) else {
                     return;
                 };
+                let target = self.workspaces.ids[index];
                 self.windows
                     .window_mut(&window)
                     .expect("checked above")
                     .workspace = target;
-                self.workspaces.moving = Some(window.clone());
                 self.switch_workspace(index, true);
+                if self.workspaces.slide.is_some() {
+                    self.workspaces.moving = Some(window.clone());
+                }
                 self.focus(Some(window));
             }
+        }
+    }
+
+    fn workspace_target(&mut self, target: Target, moving: bool) -> Option<usize> {
+        let spaces = &self.workspaces;
+        let active = spaces.active_index();
+        let last = spaces.ids.len() - 1;
+        match target {
+            Target::Number(number) => spaces.numbered(number),
+            Target::Last if moving => spaces.index_of(spaces.desktops().last()?),
+            Target::Last => Some(last),
+            Target::Left if !moving => Some(active.saturating_sub(1)),
+            Target::Right if !moving => Some((active + 1).min(last)),
+            Target::Left if active == 0 => self.prepend_workspace().then_some(0),
+            Target::Left => spaces.numbered(spaces.desktop_number(spaces.active)?.checked_sub(1)?),
+            Target::Right => spaces.numbered(spaces.desktop_number(spaces.active)? + 1),
         }
     }
 }

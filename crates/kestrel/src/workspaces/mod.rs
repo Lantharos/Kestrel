@@ -1,4 +1,5 @@
 mod display;
+mod fullscreen;
 mod keys;
 mod scroll;
 mod slide;
@@ -32,6 +33,7 @@ pub(crate) struct Workspaces {
     pub(crate) agent_scopes: std::collections::HashSet<String>,
     pub(crate) ids: Vec<u64>,
     pub(crate) active: u64,
+    fullscreen: Vec<fullscreen::Fullscreen>,
     next: u64,
     pub(crate) managers: Vec<KestrelWorkspaceManagerV1>,
     told: (usize, usize),
@@ -53,6 +55,7 @@ impl Workspaces {
             agent_scopes: Default::default(),
             ids: vec![1],
             active: 1,
+            fullscreen: Vec::new(),
             next: 2,
             managers: Vec::new(),
             told: (1, 0),
@@ -166,6 +169,12 @@ impl State {
     }
 
     fn window_output(&self, window: &Window) -> Option<u32> {
+        if let Some(key) = window
+            .fullscreen_on
+            .filter(|&key| self.output(key).is_some())
+        {
+            return Some(key);
+        }
         if let Some(key) = window.tile_output
             && self.output(key).is_some()
         {
@@ -183,13 +192,17 @@ impl State {
 
     pub(crate) fn restore_workspace(&mut self, id: &ObjectId, index: usize, sticky: bool) {
         let index = index.min(99);
-        while index >= self.workspaces.ids.len() {
+        while index >= self.workspaces.desktops().count() {
             let workspace = self.workspaces.create();
             self.workspaces.ids.push(workspace);
             self.workspaces.keep_for(workspace, tracker::GRACE);
         }
         if let Some(window) = self.windows.window_mut(id) {
-            window.workspace = self.workspaces.ids[index];
+            window.workspace = self
+                .workspaces
+                .desktops()
+                .nth(index)
+                .expect("restored desktop");
             window.sticky = sticky;
             self.workspaces.dirty = true;
         }
@@ -237,18 +250,25 @@ impl State {
                 .map(|parent| parent.workspace)
                 .or_else(|| self.launch_workspace(&window.listing.app_id))
                 .filter(|workspace| self.workspaces.index_of(*workspace).is_some())
-                .unwrap_or(active)
+                .unwrap_or_else(|| self.workspaces.home(active))
         };
+        let follow = workspace != active
+            && workspace == self.workspaces.home(active)
+            && self.may_focus_new(id);
         let window = self.windows.window_mut(id).expect("checked above");
         window.tandem_home = agent.then_some(active);
         window.tandem = tandem;
         window.workspace = workspace;
         window.away = !window.sticky && workspace != active;
+        if follow {
+            self.come_to_workspace(id);
+        }
         self.workspaces.dirty = true;
     }
 
     pub(crate) fn window_left_workspace(&mut self, id: &ObjectId) {
         if let Some(window) = self.windows.window(id)
+            && self.workspaces.home(window.workspace) == window.workspace
             && window.parent.is_some()
             && window.mapped
         {
@@ -260,6 +280,9 @@ impl State {
 
     pub(crate) fn sync_workspaces(&mut self) {
         self.workspaces.dirty = false;
+        if self.workspaces.slide.is_none() {
+            self.remove_closed_spaces();
+        }
         let active = self.workspaces.active;
         let places: Vec<(bool, u32)> = self
             .windows
@@ -296,6 +319,7 @@ impl State {
             && target != self.workspaces.active
         {
             let from = self.workspaces.active_index();
+            self.workspaces.moving = None;
             self.workspaces.active = target;
             self.boards.active = false;
             self.slide_between(from, index);
@@ -317,11 +341,12 @@ impl State {
         let Some(&target) = self.workspaces.ids.get(index) else {
             return;
         };
-        let everywhere = self
-            .windows
-            .window(id)
-            .is_none_or(|window| self.everywhere(window));
-        if everywhere {
+        if target != self.workspaces.home(target)
+            || self
+                .windows
+                .window(id)
+                .is_none_or(|window| window.fullscreen || self.everywhere(window))
+        {
             return;
         }
         let window = self.windows.window_mut(id).expect("checked above");
@@ -338,7 +363,7 @@ impl State {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
-        if window.sticky == sticky {
+        if window.sticky == sticky || window.fullscreen {
             return;
         }
         window.sticky = sticky;

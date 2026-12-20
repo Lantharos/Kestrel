@@ -15,11 +15,11 @@ impl State {
         else {
             return;
         };
-        let Some(next) = self
+        let Some((key, next)) = self
             .outputs
             .iter()
-            .map(|output| output.rect())
-            .find(|&other| other != own && super::direction_to(own, other) == direction)
+            .map(|output| (output.key(), output.rect()))
+            .find(|&(_, other)| other != own && super::direction_to(own, other) == direction)
         else {
             return;
         };
@@ -40,6 +40,10 @@ impl State {
         window.restore = window.restore.map(carry);
         window.floating = window.floating.map(carry);
         window.tile_output = None;
+        if window.fullscreen {
+            self.set_fullscreen(id, true, Some(key));
+            return;
+        }
         self.fit_windows();
         self.configure_window(id);
         self.workspaces.dirty = true;

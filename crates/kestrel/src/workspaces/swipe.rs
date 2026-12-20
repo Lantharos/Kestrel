@@ -78,6 +78,7 @@ impl State {
             .map_or(active, |slide| slide.position);
         let mut slide = super::Slide::new(position, epsilon);
         slide.follow(position);
+        self.workspaces.moving = None;
         self.workspaces.slide = Some(slide);
         self.damaged = true;
         position

@@ -22,7 +22,7 @@ enum Phase {
         drawn: bool,
     },
     Live {
-        transform: Box<Transform>,
+        transform: Option<Box<Transform>>,
         fade: Channel,
     },
 }
@@ -63,7 +63,9 @@ impl Morph {
                 opacity: 0.0,
                 ..Motion::default()
             },
-            Phase::Live { transform, .. } => transform.motion(frame, now),
+            Phase::Live { transform, .. } => transform
+                .as_ref()
+                .map_or_else(Motion::default, |t| t.motion(frame, now)),
         }
     }
 
@@ -75,7 +77,7 @@ impl Morph {
     }
 
     fn finished(&self, now: Instant) -> bool {
-        matches!(&self.phase, Phase::Live { transform, fade } if transform.done(now) && fade.done(now))
+        matches!(&self.phase, Phase::Live { transform, fade } if transform.as_ref().is_none_or(|t| t.done(now)) && fade.done(now))
     }
 
     fn reveal(&mut self, frame: Rect, now: Instant) {
@@ -117,7 +119,7 @@ impl Morph {
         };
         self.rect = aim(shown, frame, now);
         self.phase = Phase::Live {
-            transform: Box::new(transform),
+            transform: Some(Box::new(transform)),
             fade: Channel::tween(1.0, 0.0, curve::QUICK, curve::LINEAR, now),
         };
     }
@@ -270,7 +272,11 @@ impl State {
             return;
         };
         if let Some(morph) = self.motions.morphs.get_mut(id) {
-            morph.rect = aim(start, target, Instant::now());
+            if self.animations == Animations::Reduced {
+                morph.rect = start.map(|side| Channel::Still(side.value));
+            } else {
+                morph.rect = aim(start, target, Instant::now());
+            }
         }
     }
 
@@ -285,7 +291,14 @@ impl State {
             if let (Phase::Waiting { deadline, drawn }, Some(frame)) = (&mut morph.phase, frame) {
                 let at_target = Some(frame) == target;
                 if (*drawn && at_target) || now >= *deadline {
-                    morph.reveal(frame, now);
+                    if self.animations == Animations::Reduced {
+                        morph.phase = Phase::Live {
+                            transform: None,
+                            fade: Channel::tween(1.0, 0.0, curve::QUICK, curve::LINEAR, now),
+                        };
+                    } else {
+                        morph.reveal(frame, now);
+                    }
                 } else {
                     *drawn = at_target;
                 }

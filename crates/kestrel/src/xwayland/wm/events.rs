@@ -54,9 +54,26 @@ impl State {
                 self.x11_windows_changed();
             }
             Event::MapRequest(event) => {
+                let state = wm.connection.get_property(
+                    false,
+                    event.window,
+                    wm.atoms._NET_WM_STATE,
+                    AtomEnum::ATOM,
+                    0,
+                    4096,
+                );
                 let properties = wm.read_all(event.window);
+                let fullscreen = state
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some_and(|reply| {
+                        reply.value32().is_some_and(|mut atoms| {
+                            atoms.any(|atom| atom == wm.atoms._NET_WM_STATE_FULLSCREEN)
+                        })
+                    });
                 if let Some(window) = wm.windows.get_mut(&event.window) {
                     window.properties = properties;
+                    window.wants_fullscreen = fullscreen;
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }

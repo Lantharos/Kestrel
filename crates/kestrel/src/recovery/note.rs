@@ -226,7 +226,10 @@ impl State {
                 let pid = window.pid.filter(|pid| *pid > 0)?;
                 let focused = self.windows.focused.as_ref() == Some(&window.surface);
                 let frame = self.windows.frame(window, &self.surfaces)?;
-                let workspace = self.workspaces.index_of(window.workspace).unwrap_or(0);
+                let workspace = self
+                    .workspaces
+                    .desktop_number(window.workspace)
+                    .unwrap_or(0);
                 Some(SavedWindow::of(window, pid, focused, frame, workspace))
             })
             .collect()

@@ -2,6 +2,7 @@ mod alive;
 mod decoration;
 mod effects;
 mod focus;
+mod fullscreen;
 mod grab;
 mod identity;
 mod layer;

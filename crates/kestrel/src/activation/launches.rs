@@ -112,7 +112,7 @@ impl State {
             token,
             app_id: launched_as(app_id),
             started: Instant::now(),
-            workspace: self.workspaces.active,
+            workspace: self.workspaces.home(self.workspaces.active),
         });
         launches.arm();
         self.refresh_cursor();

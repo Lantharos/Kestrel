@@ -21,11 +21,12 @@ impl State {
         {
             return;
         }
-        let home = w.workspace;
+        let home = self.workspaces.home(w.workspace);
         let target = w.tandem_home.unwrap_or_else(|| self.agent_workspace());
         let w = self.windows.window_mut(id).expect("window exists");
         w.tandem_home = away.then_some(home);
         w.workspace = target;
+        self.sync_fullscreen_workspace(id);
         self.sync_workspaces();
         self.window_state_changed(id);
         self.damaged = true;
@@ -44,6 +45,7 @@ impl State {
             self.sync_workspaces()
         }
         for id in changed {
+            self.sync_fullscreen_workspace(&id);
             self.window_state_changed(&id)
         }
     }

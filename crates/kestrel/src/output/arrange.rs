@@ -19,6 +19,7 @@ impl State {
         self.follow_magnifier();
         self.cursor_moved = true;
         self.arrange();
+        self.refresh_fullscreen_outputs();
         self.fit_windows();
         self.fit_floating_windows();
         self.damaged = true;
