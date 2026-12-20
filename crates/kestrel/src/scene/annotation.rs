@@ -347,22 +347,21 @@ impl State {
             Glow::Mark => self.annotation.highlight,
         };
         let Some(texture) = texture else { return };
-        let pulse = self
-            .annotation
-            .activity
-            .map(|last| (PULSE.saturating_sub(last.elapsed()).as_secs_f32() / 0.5).min(1.))
-            .unwrap_or_default();
+        let mut motion = motion;
+        if let Glow::Desktop = glow {
+            let wave = match (self.annotation.since, self.annotation.activity) {
+                (Some(start), Some(last)) => {
+                    let now = Instant::now();
+                    let remaining = PULSE.saturating_sub(now.duration_since(last));
+                    let amplitude = (remaining.as_secs_f32() / 0.5).min(1.);
+                    amplitude * (now.duration_since(start).as_secs_f32() * 1.9).sin()
+                }
+                _ => 0.,
+            };
+            motion.opacity *=
+                (0.81 + 0.18 * wave) * if self.annotation.desktop { 1. } else { 0.42 };
+        }
         glow.patches(area, |rect, source| {
-            let mut motion = motion;
-            if let Glow::Desktop = glow
-                && let Some(start) = self.annotation.since
-            {
-                let phase = start.elapsed().as_secs_f32() * 1.9
-                    + (rect.x0 - area.x0) as f32 * 0.002
-                    + (rect.y0 - area.y0) as f32 * 0.003;
-                motion.opacity *= (0.81 + 0.18 * pulse * phase.sin())
-                    * if self.annotation.desktop { 1. } else { 0.42 };
-            }
             elements.push(Element {
                 board: false,
                 surface: ObjectId::null(),

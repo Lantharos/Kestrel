@@ -26,7 +26,9 @@ impl Glow {
                         let distance = (dx.min(dy)
                             - 6. * blend * blend * (1. - dx.max(dy) / 64.).max(0.))
                         .max(0.);
-                        let along = ((dx.max(dy) - 64.) / 64.).clamp(0., 1.);
+                        let slice = SLICE as f32;
+                        let t = ((dx.max(dy) - slice) / slice).clamp(0., 1.);
+                        let along = t * t * (3. - 2. * t);
                         let strength = 0.48 + 0.28 * along + 0.09 * (along * 9.).sin();
                         let reach = 64. * (0.09 + 0.91 * strength);
                         let glow = (-1.8 * distance / reach).exp();
