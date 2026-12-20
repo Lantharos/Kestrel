@@ -1,17 +1,25 @@
 mod camera;
 mod grid;
 mod input;
+mod layout;
 mod touch;
+mod travel;
 use crate::{rect::Rect, scene::Motion, state::State, windows::Window};
 use camera::View;
+use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_v1::Arrangement;
 use kestrel_protocols::workspaces::server::kestrel_workspace_manager_v1::KestrelWorkspaceManagerV1;
 use std::collections::HashMap;
 use wayland_server::{Resource, backend::ObjectId};
 
 #[derive(Default)]
 pub(crate) struct Boards {
+    travel: Option<travel::Travel>,
+    preview: Option<(u64, Canvas)>,
+    pub(crate) progress: f32,
+    velocity: travel::Velocity,
     grid: Option<crate::render::TextureId>,
     pub(crate) moving: bool,
+    pub(crate) refresh_scale: bool,
     spaces: HashMap<u64, Canvas>,
     pub(crate) active: bool,
     enabled: bool,
@@ -20,8 +28,9 @@ pub(crate) struct Boards {
     touches: touch::Touches,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Canvas {
+    coast: Option<travel::Coast>,
     shown: bool,
     boxes: HashMap<ObjectId, Rect>,
     view: View,
@@ -74,16 +83,14 @@ impl State {
         manager.board(u32::from(*shown), identifier);
     }
 
-    pub(crate) fn set_board(&mut self, shown: bool) {
+    fn commit_board(&mut self, shown: bool) {
         let key = self.workspaces.active;
-        if self.lock.locked || crate::confinement::kiosk() || shown && !self.boards.enabled {
-            return;
-        }
         let canvas = self.boards.spaces.entry(key).or_default();
         if canvas.shown == shown {
             return;
         }
         canvas.shown = shown;
+        canvas.coast = None;
         canvas.glide = None;
         self.boards.active = false;
         self.damaged = true;
@@ -94,11 +101,14 @@ impl State {
                 .windows
                 .stack
                 .iter()
-                .filter(|w| w.mapped && w.listed() && !w.away && !self.everywhere(w))
+                .filter(|w| {
+                    w.mapped && w.listed() && w.parent.is_none() && !w.away && !self.everywhere(w)
+                })
                 .map(|w| w.surface.clone())
                 .collect();
             for id in ids {
                 let window = self.windows.window_mut(&id).unwrap();
+                let tiled = window.tile_output.is_some();
                 let (fullscreen, maximized, snapped) = (
                     window.fullscreen,
                     window.maximized,
@@ -115,31 +125,23 @@ impl State {
                 }
                 if snapped {
                     self.unsnap(&id)
+                } else if tiled {
+                    self.arrange_toplevel(&id, Arrangement::Float, [0; 4]);
                 }
             }
-        } else if let Some(id) = canvas.entered.take() {
-            if let Some(view) = canvas.overview.take() {
-                canvas.view = view
-            }
-            let others: Vec<_> = canvas
-                .boxes
-                .keys()
-                .filter(|other| **other != id)
-                .cloned()
-                .collect();
-            if self.windows.window(&id).is_some_and(Window::visible) {
-                for other in others {
-                    if self.windows.window(&other).is_some_and(Window::visible) {
-                        self.minimize_window(&other)
-                    }
-                }
-                self.activate_window(&id);
-                self.set_maximized(&id, true);
-            }
+        } else {
+            let mut canvas = self.boards.spaces.remove(&key).unwrap();
+            self.leave_canvas(&mut canvas);
+            self.boards.spaces.insert(key, canvas);
         }
     }
 
     pub(crate) fn sync_board(&mut self) {
+        let was_moving = std::mem::take(&mut self.boards.moving);
+        self.advance_board();
+        if self.boards.travel.is_none() {
+            self.restore_preview();
+        }
         if self.boards.spaces.is_empty() {
             return;
         }
@@ -152,8 +154,11 @@ impl State {
             .retain(|id, _| self.workspaces.ids.contains(id));
         let mut entered = None;
         let mut active = false;
-        self.boards.moving = false;
-        if self.boards.spaces.get(&key).is_some_and(|c| c.shown) {
+        let shown = self.boards.spaces.get(&key).is_some_and(|c| c.shown);
+        if self.boards.travel.is_none() {
+            self.boards.progress = u8::from(shown) as f32
+        }
+        if shown || self.boards.travel.is_some() {
             let mut canvas = self.boards.spaces.remove(&key).unwrap();
             if !self
                 .windows
@@ -161,10 +166,11 @@ impl State {
                 .iter()
                 .any(|w| w.visible() && w.fullscreen && !self.everywhere(w))
             {
-                active = true;
-                canvas.sync(self, screen);
+                active = shown;
+                canvas.drift();
+                canvas.arrange(self, screen);
                 canvas.advance(self.animations);
-                self.boards.moving = canvas.glide.is_some();
+                self.boards.moving |= canvas.glide.is_some() || canvas.coast.is_some();
                 entered = canvas.entered.clone();
             } else if let Some(fullscreen) = self
                 .windows
@@ -177,6 +183,7 @@ impl State {
             }
             self.boards.spaces.insert(key, canvas);
         }
+        self.boards.refresh_scale |= was_moving && !self.boards.moving;
         if !active || self.boards.active != active {
             self.boards.input = Default::default()
         }
@@ -190,24 +197,45 @@ impl State {
     }
 
     pub(crate) fn board_motion(&self, window: &Window, frame: Rect) -> Option<Motion> {
-        if window.fullscreen || (!self.boards.active && self.workspaces.slide.is_none()) {
+        if window.fullscreen
+            || window.sticky
+            || (!self.boards.active
+                && self.boards.travel.is_none()
+                && self.workspaces.slide.is_none())
+        {
             return None;
         }
         let canvas = self
             .boards
             .spaces
             .get(&window.workspace)
-            .filter(|c| c.shown)?;
-        let target = canvas.boxes.get(&window.surface)?;
+            .filter(|c| c.shown || self.boards.travel.is_some())?;
+        let root = window.parent.as_ref().unwrap_or(&window.surface);
+        let target = canvas.boxes.get(root)?;
+        let frame = if root != &window.surface {
+            let parent = self.windows.window(root)?;
+            parent.outer(self.windows.frame(parent, &self.surfaces)?)
+        } else {
+            frame
+        };
+        let t = if window.workspace == self.workspaces.active {
+            self.boards.progress
+        } else {
+            1.
+        };
         let view = canvas.shown_view;
         Some(Motion {
-            scale: (view.scale, view.scale),
+            scale: (1. + (view.scale - 1.) * t, 1. + (view.scale - 1.) * t),
             origin: (frame.x0 as f32, frame.y0 as f32),
             offset: (
-                view.x + target.x0 as f32 * view.scale - frame.x0 as f32,
-                view.y + target.y0 as f32 * view.scale - frame.y0 as f32,
+                (view.x + target.x0 as f32 * view.scale - frame.x0 as f32) * t,
+                (view.y + target.y0 as f32 * view.scale - frame.y0 as f32) * t,
             ),
-            opacity: 1.,
+            opacity: if canvas.entered.as_ref().is_some_and(|id| id != root) {
+                1. - 0.28 * t
+            } else {
+                1.
+            },
         })
     }
 
@@ -239,6 +267,7 @@ impl State {
         if !canvas.boxes.contains_key(&id) {
             return false;
         }
+        canvas.coast = None;
         canvas.animate = true;
         canvas.overview.get_or_insert(canvas.view);
         canvas.entered = Some(id.clone());
@@ -249,6 +278,7 @@ impl State {
 
     pub(crate) fn board_overview(&mut self) {
         if let Some(canvas) = self.boards.spaces.get_mut(&self.workspaces.active) {
+            canvas.coast = None;
             canvas.animate = true;
             canvas.entered = None;
             if let Some(view) = canvas.overview.take() {

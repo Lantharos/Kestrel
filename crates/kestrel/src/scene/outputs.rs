@@ -10,22 +10,33 @@ use crate::surface::Shows;
 
 impl State {
     pub(super) fn update_surface_outputs(&mut self) {
-        let mut entered: HashMap<ObjectId, Vec<u32>> = HashMap::new();
+        let settled = !self.boards.moving && self.workspaces.board_scale.is_none();
+        let mut entered: HashMap<ObjectId, (Vec<u32>, f32)> = HashMap::new();
         for element in &self.scene.elements {
             let bounds = element.bounds();
-            let outputs = entered.entry(element.surface.clone()).or_default();
+            let (outputs, zoom) = entered.entry(element.surface.clone()).or_default();
             for output in &self.outputs {
                 if !bounds.intersect(output.rect()).is_empty() && !outputs.contains(&output.key()) {
                     outputs.push(output.key());
+                    if element.board {
+                        *zoom = element.motion.scale.0;
+                    }
                 }
             }
         }
         self.follow_suspension(&entered);
-        for (id, outputs) in entered {
+        for (id, (outputs, zoom)) in entered {
             let Some(surface) = self.surfaces.get_mut(&id) else {
                 continue;
             };
-            if surface.outputs == outputs {
+            let scale = if zoom <= 1. || outputs.is_empty() {
+                1.
+            } else if settled {
+                zoom
+            } else {
+                surface.board_scale
+            };
+            if surface.outputs == outputs && scale == surface.board_scale {
                 continue;
             }
             for output in &self.outputs {
@@ -45,11 +56,12 @@ impl State {
                 }
             }
             surface.outputs = outputs;
+            surface.board_scale = scale;
             self.send_surface_scale(&id);
         }
     }
 
-    fn follow_suspension(&mut self, entered: &HashMap<ObjectId, Vec<u32>>) {
+    fn follow_suspension(&mut self, entered: &HashMap<ObjectId, (Vec<u32>, f32)>) {
         let mut changed = Vec::new();
         for window in &mut self.windows.stack {
             if !window.mapped
@@ -89,7 +101,13 @@ impl State {
             .filter(|output| surface.outputs.contains(&output.key()))
             .map(|output| output.scale_120())
             .max()
-            .map(|scale_120| self.zoomed_scale_120(scale_120))
+            .map(|scale| {
+                self.zoomed_scale_120(
+                    ((scale as f32 * surface.board_scale).round() as u32)
+                        .min(480)
+                        .max(scale),
+                )
+            })
         else {
             return;
         };

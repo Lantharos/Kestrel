@@ -202,7 +202,7 @@ impl State {
         for root in layers(LAYER_BOTTOM) {
             self.push_sliding_root(&root, &lanes, elements);
         }
-        self.push_board_grid(elements);
+        self.push_board_grid(elements, lanes.as_ref().map(|l| l.shifts.as_slice()));
         if self.fullscreen_in_front() {
             for root in layers(LAYER_TOP) {
                 self.push_root(&root, elements);
@@ -215,7 +215,16 @@ impl State {
             }
         }
         for unmanaged in &self.windows.unmanaged {
+            let start = elements.len();
             self.push_tree(&unmanaged.surface, unmanaged.position, elements, true);
+            if self.boards.active
+                && let Some(motion) = self.board_popup(&unmanaged.surface, unmanaged.position)
+            {
+                for element in &mut elements[start..] {
+                    element.board = true;
+                    element.moved(motion)
+                }
+            }
         }
         for layer in self
             .windows
@@ -337,10 +346,14 @@ impl State {
                 element.lane = lane;
             }
             if board.is_some()
-                && self.outputs.len() > 1
-                && let Some(main) = self.main_output()
+                && lane.is_some()
+                && let Some(output) = self.main_output()
             {
-                window_preview::crop_elements(elements, start, motion, main.rect());
+                let screen = output.rect();
+                let clip = screen
+                    .translate(shift.unwrap_or_default() as i32, 0)
+                    .intersect(screen);
+                window_preview::crop_elements(elements, start, motion, clip);
             }
         }
         for ghost in ghosts {

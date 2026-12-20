@@ -87,7 +87,9 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let start = window.position;
+        let start = self
+            .board_box(id)
+            .map_or(window.position, |(r, _)| (r.x0, r.y0));
         let size = self
             .windows
             .frame(window, &self.surfaces)
@@ -178,6 +180,11 @@ impl State {
                     start.1 + (y - pointer.1).round() as i32,
                 );
                 let (id, shown) = (window.clone(), *zone);
+                let start = *start;
+                let delta = (x - pointer.0, y - pointer.1);
+                if self.move_on_board(&id, start, delta) {
+                    return true;
+                }
                 if let Some(Grab::Move { throw, .. }) = &mut self.windows.grab {
                     throw.sample(Instant::now(), (x, y));
                 }
@@ -212,9 +219,10 @@ impl State {
                 start,
                 ..
             } => {
+                let scale = self.board_box(window).map_or(1., |(_, s)| s);
                 let (dx, dy) = (
-                    (x - pointer.0).round() as i32,
-                    (y - pointer.1).round() as i32,
+                    ((x - pointer.0) / scale).round() as i32,
+                    ((y - pointer.1) / scale).round() as i32,
                 );
                 let edges = *edges;
                 let mut width = start.width();

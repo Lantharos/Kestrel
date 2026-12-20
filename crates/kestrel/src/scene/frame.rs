@@ -252,7 +252,7 @@ impl State {
         self.scene_changed_under_pointer(&damage);
         self.scene.frosting = self.frosting();
         self.tell_input_popups();
-        if layout_changed {
+        if std::mem::take(&mut self.boards.refresh_scale) || layout_changed {
             self.update_surface_outputs();
             self.refresh_feedback();
         }

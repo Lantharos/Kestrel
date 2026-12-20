@@ -6,6 +6,40 @@ use crate::windows::{Shell, Window};
 use crate::xwayland::wm::atoms::Atoms;
 
 impl State {
+    pub(crate) fn board_popup(
+        &self,
+        surface: &wayland_server::backend::ObjectId,
+        position: (i32, i32),
+    ) -> Option<crate::scene::Motion> {
+        let wm = self.xwayland.wm.as_ref()?;
+        let (&popup, _) = wm
+            .windows
+            .iter()
+            .find(|(_, w)| w.surface.as_ref() == Some(surface))?;
+        let mut owners = self.windows.stack.iter().rev().filter_map(|w| {
+            let Shell::X11(id) = w.shell else { return None };
+            if !w.visible() || (id ^ popup) & !wm.resource_mask != 0 {
+                return None;
+            }
+            let frame = w.outer(self.windows.frame(w, &self.surfaces)?);
+            let motion = self.board_motion(w, frame)?;
+            Some((
+                !frame.contains(position.0 as f64, position.1 as f64),
+                motion,
+            ))
+        });
+        owners
+            .find_map(|(outside, motion)| (!outside).then_some(motion))
+            .or_else(|| {
+                let w = self.windows.window(self.windows.focused.as_ref()?)?;
+                let Shell::X11(id) = w.shell else { return None };
+                if (id ^ popup) & !wm.resource_mask != 0 {
+                    return None;
+                }
+                self.board_motion(w, w.outer(self.windows.frame(w, &self.surfaces)?))
+            })
+    }
+
     pub(crate) fn sync_xwayland(&mut self) {
         let scale = self.xwayland.scale;
         let Some(wm) = self.xwayland.wm.as_mut() else {

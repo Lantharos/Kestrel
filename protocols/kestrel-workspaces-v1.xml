@@ -22,7 +22,7 @@
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
-  <interface name="kestrel_workspace_manager_v1" version="3">
+  <interface name="kestrel_workspace_manager_v1" version="4">
     <description summary="the workspaces of the main display">
       Workspaces are sets of windows on the main display that the person
       switches between. Windows on other displays and windows kept on every
@@ -102,5 +102,9 @@
       <arg name="shown" type="uint"/>
       <arg name="entered" type="string" summary="entered window identifier or empty"/>
     </event>
+    <request name="track_board" since="4">
+      <description summary="preview a board gesture">Follow the gesture without changing window state. Finish with set_board, including on cancellation.</description>
+      <arg name="progress" type="fixed" summary="zero at the desktop and one at the board"/>
+    </request>
   </interface>
 </protocol>

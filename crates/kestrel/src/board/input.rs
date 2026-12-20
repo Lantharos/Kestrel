@@ -1,8 +1,8 @@
-use super::{Canvas, ObjectId, State};
+use super::{Canvas, ObjectId, State, View};
 use crate::{
     backend::{Gesture, GestureEvent},
     seat::AxisEvent,
-    shortcuts::CONTROL,
+    shortcuts::{CONTROL, SHIFT, SUPER},
     windows::LAYER_TOP,
 };
 
@@ -12,6 +12,7 @@ pub(super) struct Input {
     last: Option<(u32, (f64, f64))>,
     hold: Option<u32>,
     tapped: Option<u32>,
+    pinch: Option<(View, Option<ObjectId>, Option<View>)>,
     gesture: Option<(Gesture, f64, f64)>,
 }
 pub(super) struct Drag {
@@ -24,14 +25,17 @@ pub(super) struct Drag {
 impl Canvas {
     fn free(&mut self) {
         self.entered = None;
+        self.coast = None;
         self.glide = None;
         self.overview = None;
     }
 }
 
 impl State {
-    fn board_target(&self, p: (f64, f64)) -> Option<Option<ObjectId>> {
-        if !self.boards.active || self.lock.locked || !self.main_output()?.rect().contains(p.0, p.1)
+    pub(super) fn board_target(&self, p: (f64, f64)) -> Option<Option<ObjectId>> {
+        if !self.boards.active
+            || self.lock.locked
+            || !self.outputs.iter().any(|o| o.rect().contains(p.0, p.1))
         {
             return None;
         }
@@ -45,7 +49,7 @@ impl State {
             return Some(None);
         };
         if e.board {
-            return Some(e.window.clone());
+            return e.window.clone().map(Some);
         }
         let root = self.root_surface(&e.surface);
         self.windows
@@ -72,12 +76,18 @@ impl State {
             ),
             factor,
         );
+        self.boards
+            .spaces
+            .get_mut(&self.workspaces.active)
+            .unwrap()
+            .animate = true;
     }
 
     pub(super) fn zoom_at(&mut self, p: (f64, f64), factor: f32) {
         let c = self.boards.spaces.get_mut(&self.workspaces.active).unwrap();
         c.free();
         c.view.zoom(p, factor);
+        self.workspaces.defer_board_scale();
         self.damaged = true;
     }
 
@@ -92,7 +102,15 @@ impl State {
     pub(crate) fn board_step(&mut self, dx: f32, dy: f32) {
         let c = &self.boards.spaces[&self.workspaces.active];
         if c.entered.is_none() {
-            self.board_pan(f64::from(-dx * 320.), f64::from(-dy * 320.))
+            self.board_pan(
+                f64::from(-dx * c.viewport.width() as f32 / 3.),
+                f64::from(-dy * c.viewport.height() as f32 / 3.),
+            );
+            self.boards
+                .spaces
+                .get_mut(&self.workspaces.active)
+                .unwrap()
+                .animate = true
         } else if let Some(id) = c.neighbor(dx, dy) {
             self.board_enter(id);
         } else if dy < 0. {
@@ -130,7 +148,7 @@ impl State {
                     .last
                     .replace((time, p))
                     .is_some_and(|(t, q)| {
-                        time.wrapping_sub(t) < 350 && (q.0 - p.0).hypot(q.1 - p.1) < 8.
+                        time.wrapping_sub(t) < 400 && (q.0 - p.0).hypot(q.1 - p.1) < 8.
                     })
                 {
                     self.boards.input.last = None;
@@ -143,6 +161,9 @@ impl State {
             return false;
         };
         let c = &self.boards.spaces[&self.workspaces.active];
+        if button == 272 && target.is_none() && self.seat.edge.is_some() {
+            return false;
+        }
         if button != 274
             && (button != 272
                 || target.is_some()
@@ -177,7 +198,7 @@ impl State {
             return true;
         };
         let c = self.boards.spaces.get_mut(&self.workspaces.active).unwrap();
-        let Some(r) = c.boxes.get(id) else {
+        let Some(&r) = c.boxes.get(id) else {
             return true;
         };
         let scale = f64::from(c.view.scale);
@@ -185,10 +206,10 @@ impl State {
         if (x, y) == (0, 0) {
             return true;
         }
-        let target = r.translate(x, y);
+        let target = c.snap(id, r.translate(x, y));
         c.move_window(id, target);
-        d.origin.0 += f64::from(x) * scale;
-        d.origin.1 += f64::from(y) * scale;
+        d.origin.0 += f64::from(target.x0 - r.x0) * scale;
+        d.origin.1 += f64::from(target.y0 - r.y0) * scale;
         self.damaged = true;
         true
     }
@@ -198,22 +219,32 @@ impl State {
         let Some(window) = self.board_target(p) else {
             return false;
         };
-        let ctrl = self
+        let modifiers = self
             .shortcuts
             .symbols
             .as_ref()
-            .is_some_and(|s| s.modifiers(self.seat.modifiers) & CONTROL != 0);
-        let c = &self.boards.spaces[&self.workspaces.active];
-        if !ctrl && window.is_some() && (c.view.scale >= 1. || c.entered == window) {
+            .map_or(0, |s| s.modifiers(self.seat.modifiers));
+        let ctrl = modifiers & CONTROL != 0;
+        if !ctrl && modifiers & SUPER != 0 {
             return false;
         }
-        if let AxisEvent::Value { axis, value, .. } = *event {
+        let c = &self.boards.spaces[&self.workspaces.active];
+        if window.is_some()
+            && (c.view.scale >= 1. || c.entered == window)
+            && !(ctrl && modifiers & SUPER != 0)
+        {
+            return false;
+        }
+        if let AxisEvent::Stop { time, .. } = *event {
+            self.coast(time)
+        }
+        if let AxisEvent::Value { time, axis, value } = *event {
             if ctrl {
                 self.zoom_at(p, (-value as f32 * 0.02).exp())
-            } else if axis == 0 {
-                self.board_pan(0., -value)
+            } else if axis == 0 && modifiers & SHIFT == 0 {
+                self.sample_pan(time, 0., -value)
             } else {
-                self.board_pan(-value, 0.)
+                self.sample_pan(time, -value, 0.)
             }
         }
         true
@@ -247,7 +278,7 @@ impl State {
                         .input
                         .tapped
                         .take()
-                        .is_some_and(|t| time.wrapping_sub(t) < 350)
+                        .is_some_and(|t| time.wrapping_sub(t) < 400)
                     && let Some(Some(id)) = self.board_target(p)
                 {
                     self.boards.input.drag = Some(Drag {
@@ -257,10 +288,20 @@ impl State {
                         moved: true,
                     });
                 }
+                let canvas = self.boards.spaces.get_mut(&self.workspaces.active).unwrap();
+                canvas.coast = None;
+                if gesture == Gesture::Pinch {
+                    self.boards.input.pinch =
+                        Some((canvas.shown_view, canvas.entered.clone(), canvas.overview));
+                    canvas.view = canvas.shown_view;
+                    canvas.glide = None;
+                }
+                self.boards.velocity = Default::default();
+                self.boards.velocity.record(time, 0., 0.);
                 self.boards.input.gesture =
                     Some((gesture, if gesture == Gesture::Pinch { 1. } else { 0. }, 0.));
             }
-            GestureEvent::Swipe { dx, dy, .. } => {
+            GestureEvent::Swipe { time, dx, dy, .. } => {
                 let Some((Gesture::Swipe, x, y)) = &mut self.boards.input.gesture else {
                     return false;
                 };
@@ -280,21 +321,18 @@ impl State {
                     .entered
                     .is_none()
                 {
-                    self.board_pan(dx, dy)
+                    self.sample_pan(time, dx, dy)
                 }
             }
-            GestureEvent::Pinch { scale, .. } => {
-                let Some((Gesture::Pinch, old, _)) = &mut self.boards.input.gesture else {
+            GestureEvent::Pinch { scale, dx, dy, .. } => {
+                let Some((Gesture::Pinch, old, travel)) = &mut self.boards.input.gesture else {
                     return false;
                 };
                 let ratio = scale / *old;
                 *old = scale;
-                if self.boards.spaces[&self.workspaces.active]
-                    .entered
-                    .is_none()
-                {
-                    self.zoom_at(p, ratio as f32)
-                }
+                *travel += dx.hypot(dy);
+                self.zoom_at(p, ratio as f32);
+                self.board_pan(dx, dy);
             }
             GestureEvent::End {
                 gesture: Gesture::Hold,
@@ -308,7 +346,9 @@ impl State {
                     self.boards.input.tapped = Some(time)
                 }
             }
-            GestureEvent::End { cancelled, .. } => {
+            GestureEvent::End {
+                time, cancelled, ..
+            } => {
                 if self
                     .boards
                     .input
@@ -323,34 +363,60 @@ impl State {
                 let Some((kind, x, y)) = self.boards.input.gesture.take() else {
                     return false;
                 };
-                if cancelled {
-                    return true;
-                }
                 if kind == Gesture::Pinch {
-                    if x < 0.85
-                        && self.boards.spaces[&self.workspaces.active]
-                            .entered
-                            .is_some()
-                    {
-                        self.board_overview()
-                    } else if x > 1.15
-                        && let Some(Some(id)) = self.board_target(p)
-                    {
-                        self.board_enter(id);
-                    }
-                } else if self.boards.spaces[&self.workspaces.active]
-                    .entered
-                    .is_some()
-                    && x.hypot(y) > 40.
-                {
-                    if x.abs() > y.abs() {
-                        self.board_step(-x.signum() as f32, 0.)
-                    } else {
-                        self.board_step(0., -y.signum() as f32)
-                    }
+                    self.finish_pinch(p, x, y, cancelled);
+                } else if !cancelled {
+                    self.finish_board_swipe(time, x, y)
                 }
             }
         }
         true
+    }
+
+    pub(super) fn finish_board_swipe(&mut self, time: u32, x: f64, y: f64) {
+        if self.boards.spaces[&self.workspaces.active]
+            .entered
+            .is_none()
+        {
+            self.coast(time)
+        } else if x.hypot(y) > 48. {
+            if x.abs() > y.abs() {
+                self.board_step(-x.signum() as f32, 0.)
+            } else {
+                self.board_step(0., -y.signum() as f32)
+            }
+        }
+    }
+
+    fn finish_pinch(&mut self, p: (f64, f64), scale: f64, travel: f64, cancelled: bool) {
+        let Some((start, entered, overview)) = self.boards.input.pinch.take() else {
+            return;
+        };
+        let target = self.board_target(p).flatten();
+        let c = self.boards.spaces.get_mut(&self.workspaces.active).unwrap();
+        if cancelled {
+            c.view = start;
+            c.entered = entered;
+            c.overview = overview;
+            c.animate = true;
+        } else if travel >= 24. && (1. / 1.08..1.08).contains(&scale) {
+            return;
+        } else if scale > 1.15
+            && let Some(id) = target
+        {
+            c.overview = Some(overview.unwrap_or(start));
+            self.board_enter(id);
+        } else if let Some(id) = entered {
+            c.overview = overview;
+            if scale < 1. / 1.15 {
+                self.board_overview()
+            } else {
+                self.board_enter(id);
+            }
+        } else if (c.view.scale - 1.).abs() < 0.06 {
+            c.view.zoom(p, 1. / c.view.scale);
+            c.animate = true;
+        }
+        self.damaged = true;
     }
 }

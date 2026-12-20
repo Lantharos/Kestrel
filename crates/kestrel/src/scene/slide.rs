@@ -6,7 +6,7 @@ use crate::windows::Window;
 
 pub(super) struct Lanes {
     output: u32,
-    shifts: Vec<(usize, f32)>,
+    pub(super) shifts: Vec<(usize, f32)>,
 }
 
 impl State {

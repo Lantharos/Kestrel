@@ -1,4 +1,4 @@
-use super::{Canvas, ObjectId, Rect, State};
+use super::{Canvas, ObjectId, Rect};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct View {
@@ -15,7 +15,7 @@ fn center(r: Rect) -> (f32, f32) {
 }
 
 impl View {
-    fn fit(screen: Rect, bounds: Rect, limit: f32) -> Self {
+    pub(super) fn fit(screen: Rect, bounds: Rect, limit: f32) -> Self {
         let scale = ((screen.width() - 80) as f32 / bounds.width() as f32)
             .min((screen.height() - 104) as f32 / bounds.height() as f32)
             .clamp(0.08, limit);
@@ -38,80 +38,6 @@ impl View {
 }
 
 impl Canvas {
-    pub(super) fn sync(&mut self, state: &State, screen: Rect) {
-        let resized = self.viewport != screen;
-        self.viewport = screen;
-        let mut visible = 0;
-        let mut changed = false;
-        let columns = (state.windows.stack.iter().filter(|w| w.visible()).count() as f32)
-            .sqrt()
-            .ceil() as usize;
-        let mut row = 0;
-        let mut x = 0;
-        let mut bottom = 0;
-        for w in &state.windows.stack {
-            if !w.visible() || !w.listed() || state.everywhere(w) {
-                continue;
-            }
-            let Some(frame) = state.windows.frame(w, &state.surfaces).map(|r| w.outer(r)) else {
-                continue;
-            };
-            visible += 1;
-            let previous = self.boxes.get(&w.surface).copied();
-            if previous.is_some_and(|r| r.width() == frame.width() && r.height() == frame.height())
-            {
-                continue;
-            }
-            let mut target = Rect::new(x, row, frame.width(), frame.height());
-            if let Some(old) = previous {
-                target = Rect::new(old.x0, old.y0, frame.width(), frame.height())
-            }
-            while let Some(right) = self
-                .boxes
-                .iter()
-                .filter(|(id, r)| **id != w.surface && !r.inset(-32).intersect(target).is_empty())
-                .map(|(_, r)| r.x1)
-                .max()
-            {
-                target = target.translate(right + 32 - target.x0, 0);
-            }
-            bottom = bottom.max(target.y1);
-            x = target.x1 + 32;
-            self.boxes.insert(w.surface.clone(), target);
-            if self.boxes.len().is_multiple_of(columns) {
-                row = bottom + 32;
-                x = 0
-            }
-            changed = true;
-        }
-        if visible != self.boxes.len() {
-            self.boxes.retain(|id, _| {
-                state
-                    .windows
-                    .window(id)
-                    .is_some_and(|w| w.visible() && w.listed() && !state.everywhere(w))
-            });
-        }
-        if let Some(r) = self.entered.as_ref().and_then(|id| self.boxes.get(id)) {
-            self.view = View::fit(screen, *r, 4.);
-            return;
-        }
-        if self.entered.take().is_some() {
-            self.overview = None;
-            self.fit = true
-        }
-        if changed || resized || self.fit {
-            let bounds = self
-                .boxes
-                .values()
-                .copied()
-                .reduce(Rect::union)
-                .unwrap_or(screen);
-            self.view = View::fit(screen, bounds, 1.);
-            self.fit = false;
-        }
-    }
-
     pub(super) fn neighbor(&self, dx: f32, dy: f32) -> Option<ObjectId> {
         let id = self.entered.as_ref()?;
         let (x, y) = center(*self.boxes.get(id)?);
@@ -145,10 +71,15 @@ impl Canvas {
             return;
         }
         let mix = |a: f32, b: f32| a + (b - a) * progress;
+        let scale = from.scale * (self.view.scale / from.scale).powf(progress);
+        let axis = |center: f32, a: f32, b: f32| {
+            center - mix((center - a) / from.scale, (center - b) / self.view.scale) * scale
+        };
+        let (cx, cy) = center(self.viewport);
         self.shown_view = View {
-            x: mix(from.x, self.view.x),
-            y: mix(from.y, self.view.y),
-            scale: mix(from.scale, self.view.scale),
+            x: axis(cx, from.x, self.view.x),
+            y: axis(cy, from.y, self.view.y),
+            scale,
         };
     }
 }

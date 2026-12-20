@@ -46,22 +46,68 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn push_board_grid(&self, elements: &mut Vec<Element>) {
-        if !self.boards.active {
-            return;
-        }
+    pub(crate) fn push_board_grid(
+        &self,
+        elements: &mut Vec<Element>,
+        lanes: Option<&[(usize, f32)]>,
+    ) {
         let Some(texture) = self.boards.grid else {
             return;
         };
-        let canvas = &self.boards.spaces[&self.workspaces.active];
-        let view = canvas.shown_view;
-        let screen = canvas.viewport;
+        let Some(main) = self.main_output() else {
+            return;
+        };
+        let mut lane = 0;
+        for output in &self.outputs {
+            let screen = output.rect();
+            if output.key() == main.key()
+                && let Some(shifts) = lanes
+            {
+                for &(index, offset) in shifts {
+                    if let Some(canvas) = self
+                        .boards
+                        .spaces
+                        .get(&self.workspaces.ids[index])
+                        .filter(|c| c.shown)
+                    {
+                        let mut view = canvas.shown_view;
+                        view.x += offset;
+                        let clip = screen.translate(offset as i32, 0).intersect(screen);
+                        self.grid_tiles(elements, texture, view, clip, &mut lane, 1.);
+                    }
+                }
+            } else if self.boards.active {
+                let view = self.boards.spaces[&self.workspaces.active].shown_view;
+                self.grid_tiles(
+                    elements,
+                    texture,
+                    view,
+                    screen,
+                    &mut lane,
+                    self.boards.progress,
+                );
+            }
+        }
+    }
+
+    fn grid_tiles(
+        &self,
+        elements: &mut Vec<Element>,
+        texture: crate::render::TextureId,
+        view: super::View,
+        screen: Rect,
+        lane: &mut usize,
+        progress: f32,
+    ) {
+        if screen.is_empty() || view.scale <= 0. {
+            return;
+        }
         let spacing = GAP as f32 * 2f32.powf(view.scale.log2().rem_euclid(1.));
         let side = (spacing * (SIDE / GAP) as f32).round() as i32;
         let origin = |offset: f32, edge: i32| {
             edge + ((offset - edge as f32).rem_euclid(spacing) - spacing).round() as i32
         };
-        let mut lane = 0;
+
         for y in (origin(view.y, screen.y0)..screen.y1).step_by(side as usize) {
             for x in (origin(view.x, screen.x0)..screen.x1).step_by(side as usize) {
                 let rect = Rect::new(x, y, side, side).intersect(screen);
@@ -84,20 +130,21 @@ impl State {
                     look: None,
                     shadow: false,
                     motion: crate::scene::Motion {
-                        opacity: if self.scene.scheme == Scheme::Dark {
-                            0.19
-                        } else {
-                            0.32
-                        },
+                        opacity: progress
+                            * if self.scene.scheme == Scheme::Dark {
+                                0.19
+                            } else {
+                                0.32
+                            },
                         ..Default::default()
                     },
                     copy: None,
-                    lane: Some(lane),
+                    lane: Some(*lane),
                     piece: 0,
                     shaped: None,
                     dim: 0.,
                 });
-                lane += 1;
+                *lane += 1;
             }
         }
     }

@@ -37,6 +37,7 @@ pub(crate) struct Workspaces {
     held_until: Option<Instant>,
     grace: Vec<(u64, Instant)>,
     timer: OwnedFd,
+    pub(crate) board_scale: Option<Instant>,
     pub(crate) slide: Option<Slide>,
     pub(crate) moving: Option<ObjectId>,
     pub(crate) scroll: Scroll,
@@ -55,6 +56,7 @@ impl Workspaces {
             prepended: false,
             held_until: None,
             grace: Vec::new(),
+            board_scale: None,
             timer: timerfd_create(
                 TimerfdClockId::Monotonic,
                 TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
@@ -89,12 +91,17 @@ impl Workspaces {
         self.slide.is_some() || self.held_until.is_some() || self.swipe.is_some()
     }
 
+    pub(crate) fn defer_board_scale(&mut self) {
+        self.board_scale = Some(Instant::now() + Duration::from_millis(160));
+        self.arm()
+    }
     fn arm(&self) {
         let wait = self
             .grace
             .iter()
             .map(|&(_, until)| until)
             .chain(self.held_until)
+            .chain(self.board_scale)
             .min()
             .map_or(Duration::ZERO, |until| {
                 until
@@ -129,6 +136,11 @@ impl State {
         let _ = rustix::io::read(&self.workspaces.timer, &mut expirations);
         let now = Instant::now();
         let workspaces = &mut self.workspaces;
+        if workspaces.board_scale.is_some_and(|at| at <= now) {
+            workspaces.board_scale = None;
+            self.damaged = true;
+            self.boards.refresh_scale = true;
+        }
         workspaces.grace.retain(|&(_, until)| until > now);
         if workspaces.held_until.is_some_and(|until| until <= now) {
             workspaces.held_until = None;

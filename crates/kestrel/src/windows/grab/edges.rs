@@ -68,6 +68,9 @@ impl State {
             else {
                 continue;
             };
+            let frame = self
+                .board_motion(window, frame)
+                .map_or(frame, |m| m.apply(crate::rect::Area::of(frame)).bounds());
             if frame.contains(x, y) {
                 return None;
             }
