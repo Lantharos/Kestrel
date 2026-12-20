@@ -128,6 +128,7 @@ impl Draw<'_> {
                 scale: glass.scale,
                 lenses: lenses.count,
                 softness: softness(glass),
+                wallpaper_shift: glass.wallpaper_shift,
                 axis,
             }));
         }

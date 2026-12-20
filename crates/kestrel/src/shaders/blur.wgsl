@@ -11,6 +11,7 @@ struct Pass {
     scale: f32,
     axis: vec2<f32>,
     bridge: vec4<f32>,
+    wallpaper_shift: f32,
 }
 
 var<immediate> pass_: Pass;
@@ -50,7 +51,11 @@ fn fs_down(in: PassOut) -> @location(0) vec4<f32> {
 }
 
 fn upsample(uv: vec2<f32>) -> vec4<f32> {
-    return kawase_up(source, source_sampler, uv, pass_.texel);
+    var at = uv;
+    if pass_.wallpaper_shift != 0.0 {
+        at.x = fract(at.x - pass_.wallpaper_shift);
+    }
+    return kawase_up(source, source_sampler, at, pass_.texel);
 }
 
 @fragment

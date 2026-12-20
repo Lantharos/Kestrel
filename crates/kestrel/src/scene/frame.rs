@@ -296,6 +296,14 @@ impl State {
         };
         let main = self.main_output().map(Output::key);
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
+        let wallpaper_shift = if main == Some(output.key()) {
+            self.scene.elements[..self.scene.wallpaper]
+                .iter()
+                .find(|e| e.lane.is_some())
+                .map_or(0., |e| e.motion.offset.0 / output.rect().width() as f32)
+        } else {
+            0.
+        };
         let target_windows = self.visuals.has_targets();
         let mut below = 0;
         let mut items: Vec<_> = self
@@ -387,6 +395,7 @@ impl State {
                             fade: glass.fade,
                             material: glass.material,
                             wallpaper: glass.wallpaper,
+                            wallpaper_shift: if glass.wallpaper { wallpaper_shift } else { 0. },
                             lenses: glass
                                 .lenses
                                 .iter()
@@ -430,14 +439,15 @@ impl State {
         let scale = output.scale as f32;
         let origin = (output.origin.0 as f32, output.origin.1 as f32);
         let bounds = output.rect();
-        self.scene.elements[..self.scene.wallpaper]
-            .iter()
-            .filter(|element| !element.bounds().intersect(bounds).is_empty())
+        super::slide::wallpaper_layers(&self.scene.elements[..self.scene.wallpaper])
+            .filter(|element| !element.rect.intersect(bounds).is_empty())
             .map(|element| DrawItem {
                 opacity: element.motion.opacity,
                 ..DrawItem::plain(
                     element.texture,
-                    element.shown().translate(-origin.0, -origin.1).scale(scale),
+                    Area::of(element.rect)
+                        .translate(-origin.0, -origin.1)
+                        .scale(scale),
                     element.source,
                 )
             })
@@ -445,19 +455,26 @@ impl State {
     }
 
     fn wallpaper_changed(&self, wallpaper: &[Element]) -> bool {
-        let before = &self.scene.elements[..self.scene.wallpaper];
-        before.len() != wallpaper.len()
-            || before.iter().zip(wallpaper).any(|(old, new)| {
-                old.surface != new.surface
-                    || old.texture != new.texture
-                    || old.rect != new.rect
-                    || old.source != new.source
-            })
-            || wallpaper.iter().any(|element| {
-                self.surfaces
-                    .get(&element.surface)
+        let mut before =
+            super::slide::wallpaper_layers(&self.scene.elements[..self.scene.wallpaper]);
+        for new in super::slide::wallpaper_layers(wallpaper) {
+            let Some(old) = before.next() else {
+                return true;
+            };
+            if old.surface != new.surface
+                || old.texture != new.texture
+                || old.rect != new.rect
+                || old.source != new.source
+                || old.motion.opacity != new.motion.opacity
+                || self
+                    .surfaces
+                    .get(&new.surface)
                     .is_some_and(|surface| !surface.damage.is_empty())
-            })
+            {
+                return true;
+            }
+        }
+        before.next().is_some()
     }
 
     fn upload(&mut self, id: &ObjectId) -> Result<(), Error> {

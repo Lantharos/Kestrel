@@ -68,3 +68,10 @@ impl State {
         self.workspaces.index_of(window.workspace)
     }
 }
+
+pub(super) fn wallpaper_layers(elements: &[Element]) -> impl Iterator<Item = &Element> {
+    let first = elements.iter().find_map(|element| element.lane);
+    elements
+        .iter()
+        .filter(move |element| element.lane.is_none() || element.lane == first)
+}

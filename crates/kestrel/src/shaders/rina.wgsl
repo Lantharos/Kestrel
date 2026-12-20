@@ -12,6 +12,7 @@ struct Rina {
     lenses: u32,
     softness: f32,
     axis: vec2<f32>,
+    wallpaper_shift: f32,
 }
 
 struct Lens {
@@ -131,7 +132,11 @@ fn control_rim(position: vec2<f32>) -> Rim {
 
 fn bounded(position: vec2<f32>) -> vec2<f32> {
     let inside = clamp(position, rina.slab.xy + 0.5, rina.slab.xy + rina.slab.zw - 0.5);
-    return inside / rina.output;
+    var uv = inside / rina.output;
+    if rina.wallpaper_shift != 0.0 {
+        uv.x = fract(uv.x - rina.wallpaper_shift);
+    }
+    return uv;
 }
 
 fn sharp(position: vec2<f32>) -> vec4<f32> {

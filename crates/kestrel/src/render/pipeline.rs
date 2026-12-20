@@ -52,6 +52,7 @@ pub(crate) struct BlurPass {
     pub(crate) scale: f32,
     pub(crate) axis: [f32; 2],
     pub(crate) bridge: [f32; 4],
+    pub(crate) wallpaper_shift: f32,
 }
 
 #[repr(C)]
@@ -70,6 +71,7 @@ pub(crate) struct RinaPass {
     pub(crate) lenses: u32,
     pub(crate) softness: f32,
     pub(crate) axis: [f32; 2],
+    pub(crate) wallpaper_shift: f32,
 }
 
 #[repr(C)]

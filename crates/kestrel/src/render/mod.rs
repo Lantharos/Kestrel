@@ -168,6 +168,7 @@ pub(crate) struct GlassDraw {
     pub(crate) fade: Option<kestrel_protocols::glass::server::kestrel_glass_v1::DropSide>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
+    pub(crate) wallpaper_shift: f32,
     pub(crate) pieces: Vec<GlassPiece>,
     pub(crate) lenses: Vec<GlassLens>,
     pub(crate) staged: Option<Lenses>,
