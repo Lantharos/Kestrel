@@ -11,11 +11,13 @@ use wayland_server::Resource;
 #[derive(Default)]
 pub(super) struct Ink {
     worker: Option<Worker>,
-    layers: [Layer; 3],
+    layers: [Layer; 4],
 }
 #[derive(Default)]
 struct Layer {
     pending: Option<Job>,
+    placed: bool,
+    above: bool,
     image: Option<(ObjectId, TextureId, Rect, std::time::Instant)>,
     generation: u64,
 }
@@ -44,7 +46,10 @@ struct Job {
 
 impl Job {
     fn render(&self) -> Option<Picture> {
-        if matches!(self.kind.as_str(), "label" | "say" | "caption") {
+        if matches!(
+            self.kind.as_str(),
+            "label" | "say" | "caption" | "inside" | "above"
+        ) {
             let label = strip::message(&self.font, &self.text);
             let x = self.points.first().copied().unwrap_or(0);
             let y = self.points.get(1).copied().unwrap_or(0);
@@ -135,7 +140,7 @@ impl Job {
 
 impl State {
     pub(super) fn clear_ink(&mut self) {
-        for index in 0..3 {
+        for index in 0..4 {
             self.clear_layer(index)
         }
     }
@@ -170,11 +175,15 @@ impl State {
         {
             return;
         }
-        let layer = usize::from(kind == "say");
+        let layer = match kind.as_str() {
+            "say" => 1,
+            "inside" | "above" => 3,
+            _ => 0,
+        };
         self.queue_ink(id, layer, kind, points, text);
     }
 
-    pub(crate) fn caption(&mut self, manager: ObjectId, text: String) {
+    pub(crate) fn caption(&mut self, manager: ObjectId, text: String, at: Option<(i32, i32)>) {
         if text.is_empty() {
             self.clear_layer(2);
             return;
@@ -184,7 +193,7 @@ impl State {
                 &manager,
                 2,
                 "caption".into(),
-                Vec::new(),
+                at.map_or_else(Vec::new, |(x, y)| vec![x, y]),
                 format!("Tandem · {text}"),
             );
         }
@@ -308,7 +317,10 @@ impl State {
                 self.annotation_texture(picture.size.0, picture.size.1, &picture.pixels)?;
             self.clear_layer(job.layer);
             let lifetime = if job.layer == 0 { 15 } else { 8 };
-            self.annotation.ink.layers[job.layer].image = Some((
+            let layer = &mut self.annotation.ink.layers[job.layer];
+            layer.placed = !job.points.is_empty();
+            layer.above = job.kind == "above";
+            layer.image = Some((
                 job.id,
                 texture,
                 picture.rect,
@@ -326,13 +338,13 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        for index in 0..2 {
+        for index in [0, 1, 3] {
             self.draw_layer(index, Some(&window.surface), frame, motion, elements);
         }
     }
     pub(super) fn expire_ink(&mut self) {
         let now = std::time::Instant::now();
-        for i in 0..3 {
+        for i in 0..4 {
             if self.annotation.ink.layers[i]
                 .image
                 .as_ref()
@@ -350,7 +362,8 @@ impl State {
         mut motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        let Some((id, texture, rect, until)) = &self.annotation.ink.layers[index].image else {
+        let layer = &self.annotation.ink.layers[index];
+        let Some((id, texture, rect, until)) = &layer.image else {
             return;
         };
         if owner.is_some_and(|w| w != id) || (index == 2 && !self.annotation.owner(id)) {
@@ -362,6 +375,7 @@ impl State {
             * 3.)
             .min(1.);
         let mut rect = *rect;
+        let mut frame = frame;
         if index == 1 {
             let point = self
                 .annotation
@@ -372,6 +386,39 @@ impl State {
                 (x as i32 + 16, y as i32 + 20)
             });
             rect = rect.translate(x, y);
+        } else if layer.above {
+            let (_, work) = self.output_rects_for(frame);
+            let space =
+                if self.seat.borrowed.as_ref() == Some(id) || self.protected_menu() == Some(id) {
+                    strip::HEIGHT as i32 / 2 + 12
+                } else {
+                    4
+                };
+            let top = frame.y0 - rect.height() - space;
+            let y = if top >= work.y0 {
+                top
+            } else {
+                frame.y0 + space + 8
+            };
+            rect = rect.translate(
+                frame.x0 - work.x0 + (frame.width() - rect.width()) / 2,
+                y - work.y0,
+            );
+            frame = work;
+        } else if index == 3 && !layer.placed {
+            rect = rect.translate(
+                (frame.width() - rect.width()) / 2,
+                frame.height() - rect.height() - 16,
+            );
+        } else if index == 2 && layer.placed {
+            if let Some(output) = self
+                .outputs
+                .iter()
+                .find(|o| o.rect().contains(rect.x0.into(), rect.y0.into()))
+            {
+                frame = output.rect();
+            }
+            rect = rect.translate(-frame.x0, -frame.y0);
         } else if index == 2 {
             rect = rect.translate(
                 (frame.width() - rect.width()) / 2,

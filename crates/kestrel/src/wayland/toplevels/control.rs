@@ -197,12 +197,19 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
                 }
                 return;
             }
-            kestrel_toplevel_control_manager_v1::Request::Caption { text } => {
+            kestrel_toplevel_control_manager_v1::Request::Caption { text, placed, x, y } => {
                 if state.annotation.owner(&manager.id())
                     && !state.lock.locked
                     && state.windows.exclusive_focus().is_none()
                 {
-                    state.caption(manager.id(), text);
+                    state.caption(
+                        manager.id(),
+                        text,
+                        (placed != 0).then_some((
+                            x.clamp(-1_000_000, 1_000_000),
+                            y.clamp(-1_000_000, 1_000_000),
+                        )),
+                    );
                 }
                 return;
             }

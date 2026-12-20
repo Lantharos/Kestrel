@@ -74,6 +74,9 @@
       <arg name="enabled" type="uint"/>
     </request>
     <request name="caption" since="14">
+      <arg name="placed" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
       <arg name="text" type="string"/>
     </request>
   </interface>
