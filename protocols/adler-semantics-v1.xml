@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="adler_semantics_v1">
+  <interface name="adler_semantics_v1" version="1">
+    <description summary="provide a semantic snapshot for a window">
+      Register a toplevel surface owned by this connection. For each
+      inspection, send one JSON array of nodes to the supplied datagram
+      socket and close it. Bounds are in window capture pixels.
+    </description>
+    <request name="register">
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <event name="inspect">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="reply" type="fd"/>
+    </event>
+  </interface>
+</protocol>

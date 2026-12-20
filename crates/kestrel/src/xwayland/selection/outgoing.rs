@@ -117,7 +117,9 @@ impl State {
             return wm.notify(&request, NONE);
         }
         let source = match self.seat.selection.clone() {
-            Some(source @ (Selection::Client(_) | Selection::Control(_))) => source,
+            Some(source @ (Selection::Client(_) | Selection::Control(_) | Selection::Saved(_))) => {
+                source
+            }
             _ => return wm.notify(&request, NONE),
         };
         let mime_types = source.mime_types();

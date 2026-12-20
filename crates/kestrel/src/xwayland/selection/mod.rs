@@ -55,7 +55,9 @@ impl State {
         let atom = wm.atoms.CLIPBOARD;
         let bridge = &mut wm.selections;
         let owner = match &self.seat.selection {
-            Some(Selection::Client(_) | Selection::Control(_)) => Some(wm.window),
+            Some(Selection::Client(_) | Selection::Control(_) | Selection::Saved(_)) => {
+                Some(wm.window)
+            }
             Some(Selection::X11(_, _)) => {
                 bridge.owned = false;
                 None

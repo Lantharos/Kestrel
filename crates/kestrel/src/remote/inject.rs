@@ -21,13 +21,6 @@ pub(crate) enum Injected {
 }
 
 impl Injected {
-    pub(super) fn releases_control(&self) -> bool {
-        match self {
-            Self::Key { pressed, .. } => !pressed,
-            Self::Event(event) => matches!(**event, Event::PointerButton { pressed: false, .. }),
-        }
-    }
-
     pub(super) fn event(event: Event) -> Self {
         Self::Event(Box::new(event))
     }

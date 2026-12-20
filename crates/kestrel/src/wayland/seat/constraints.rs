@@ -41,15 +41,16 @@ impl Dispatch<ZwpPointerConstraintsV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let (surface, region, lifetime, bound) = match request {
+        let (surface, pointer, region, lifetime, bound) = match request {
             zwp_pointer_constraints_v1::Request::LockPointer {
                 id,
                 surface,
                 region,
                 lifetime,
-                ..
+                pointer,
             } => (
                 surface,
+                pointer,
                 region,
                 lifetime,
                 Bound::Locked(data_init.init(id, ())),
@@ -59,15 +60,21 @@ impl Dispatch<ZwpPointerConstraintsV1, ()> for State {
                 surface,
                 region,
                 lifetime,
-                ..
+                pointer,
             } => (
                 surface,
+                pointer,
                 region,
                 lifetime,
                 Bound::Confined(data_init.init(id, ())),
             ),
             _ => return,
         };
+        if pointer.data::<super::tandem::Agent>().is_some()
+            || state.seat.borrowed_by_agent(&pointer.id())
+        {
+            return;
+        }
         if state
             .seat
             .constraints

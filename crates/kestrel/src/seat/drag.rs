@@ -156,7 +156,7 @@ impl State {
         let serial = self.next_serial();
         let mut offers = Vec::new();
         for device in &devices {
-            let offer = self.drag_offer(device, source_actions);
+            let offer = self.drag_offer(device, source_actions, false);
             device.enter(serial, &resource, x, y, offer.as_ref());
             offers.extend(offer);
         }
@@ -172,14 +172,25 @@ impl State {
         });
     }
 
-    fn drag_offer(&self, device: &WlDataDevice, actions: DndAction) -> Option<WlDataOffer> {
-        let source = self.seat.drag.as_ref()?.source.clone()?;
+    fn drag_offer(
+        &self,
+        device: &WlDataDevice,
+        actions: DndAction,
+        agent: bool,
+    ) -> Option<WlDataOffer> {
+        let drag = if agent {
+            &self.remote.agent.drag
+        } else {
+            &self.seat.drag
+        };
+        let source = drag.as_ref()?.source.clone()?;
         let offer = device
             .client()?
             .create_resource::<WlDataOffer, _, State>(
                 &self.display,
                 device.version(),
                 OfferData {
+                    agent,
                     source: Selection::Client(source.clone()),
                     drag: true,
                 },
@@ -220,8 +231,17 @@ impl State {
         }
     }
 
-    pub(crate) fn drag_accepted(&mut self, mime_type: Option<String>) {
-        let Some(drag) = self.seat.drag.as_mut() else {
+    fn offered_drag(&mut self, offer: &WlDataOffer) -> Option<&mut Drag> {
+        let agent = offer.data::<OfferData>()?.agent;
+        let drag = if agent {
+            self.remote.agent.drag.as_mut()?
+        } else {
+            self.seat.drag.as_mut()?
+        };
+        drag.target.as_ref()?.offers.contains(offer).then_some(drag)
+    }
+    pub(crate) fn drag_accepted(&mut self, offer: &WlDataOffer, mime_type: Option<String>) {
+        let Some(drag) = self.offered_drag(offer) else {
             return;
         };
         let Some(target) = drag.target.as_mut() else {
@@ -233,8 +253,13 @@ impl State {
         }
     }
 
-    pub(crate) fn drag_actions(&mut self, actions: DndAction, preferred: DndAction) {
-        let Some(drag) = self.seat.drag.as_mut() else {
+    pub(crate) fn drag_actions(
+        &mut self,
+        offer: &WlDataOffer,
+        actions: DndAction,
+        preferred: DndAction,
+    ) {
+        let Some(drag) = self.offered_drag(offer) else {
             return;
         };
         let offered = drag.source_actions();
@@ -273,7 +298,14 @@ impl State {
     }
 
     pub(crate) fn drop_drag(&mut self) {
-        let Some(drag) = self.seat.drag.as_mut() else {
+        self.complete_drop(false)
+    }
+    pub(crate) fn complete_drop(&mut self, agent: bool) {
+        let Some(drag) = (if agent {
+            self.remote.agent.drag.as_mut()
+        } else {
+            self.seat.drag.as_mut()
+        }) else {
             return;
         };
         let accepted = drag.target.as_ref().is_some_and(|target| {
@@ -285,6 +317,9 @@ impl State {
             drag.source.is_none() || (target.accepted.is_some() && negotiated)
         });
         if !accepted {
+            if agent {
+                return self.cancel_agent_drag();
+            }
             return self.cancel_drag();
         }
         let target = drag.target.as_ref().expect("accepted drops have a target");
@@ -308,7 +343,11 @@ impl State {
         if finishes {
             drag.dropped = true;
             self.damaged |= drag.icon.take().is_some();
-            self.refocus_pointer();
+            if !agent {
+                self.refocus_pointer();
+            }
+        } else if agent {
+            self.remote.agent.drag = None;
         } else {
             self.end_drag();
         }
@@ -331,32 +370,33 @@ impl State {
     }
 
     pub(crate) fn finish_drag(&mut self, offer: &WlDataOffer, performed: bool) {
-        let ours = self.seat.drag.as_ref().is_some_and(|drag| {
-            drag.dropped
-                && drag
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| target.offers.contains(offer))
-        });
-        if !ours {
+        let Some(drag) = self.offered_drag(offer).filter(|d| d.dropped) else {
             return;
-        }
-        if let Some(source) = self
-            .seat
-            .drag
-            .as_ref()
-            .and_then(|drag| drag.source.as_ref())
-        {
+        };
+        if let Some(source) = &drag.source {
             if performed {
                 source.dnd_finished();
             } else {
                 source.cancelled();
             }
         }
-        self.end_drag();
+        if offer.data::<OfferData>().is_some_and(|d| d.agent) {
+            self.remote.agent.drag = None;
+        } else {
+            self.end_drag();
+        }
     }
 
     pub(crate) fn drag_source_gone(&mut self, source: &WlDataSource) {
+        if self
+            .remote
+            .agent
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.source.as_ref() == Some(source))
+        {
+            self.cancel_agent_drag()
+        }
         if self
             .seat
             .drag
@@ -383,6 +423,72 @@ impl State {
         {
             drag.target = None;
         }
+    }
+
+    pub(crate) fn cancel_agent_drag(&mut self) {
+        let Some(drag) = self.remote.agent.drag.take() else {
+            return;
+        };
+        if let Some(target) = drag.target {
+            for device in target.devices {
+                device.leave()
+            }
+        }
+        if let Some(source) = drag.source {
+            source.cancelled()
+        }
+    }
+
+    pub(crate) fn agent_drag_motion(&mut self, surface: &ObjectId, time: u32, x: f64, y: f64) {
+        let Some(drag) = self.remote.agent.drag.as_mut().filter(|d| !d.dropped) else {
+            return;
+        };
+        if let Some(target) = &drag.target
+            && target.surface == *surface
+        {
+            for device in &target.devices {
+                device.motion(time, x, y)
+            }
+            return;
+        }
+        if let Some(old) = drag.target.take() {
+            for device in old.devices {
+                device.leave()
+            }
+        }
+        let actions = drag.source_actions();
+        let devices = if self.seat.borrowed.is_some() {
+            &self.seat.data_devices
+        } else {
+            &self.remote.agent.devices
+        };
+        let devices: Vec<_> = devices
+            .iter()
+            .filter(|d| d.id().same_client_as(surface))
+            .cloned()
+            .collect();
+        if devices.is_empty() {
+            return;
+        }
+        let serial = self.next_serial();
+        let Some(s) = self.surfaces.get(surface) else {
+            return;
+        };
+        let mut offers = Vec::new();
+        for device in &devices {
+            let offer = self.drag_offer(device, actions, true);
+            device.enter(serial, &s.resource, x, y, offer.as_ref());
+            offers.extend(offer);
+        }
+        self.remote.agent.drag.as_mut().expect("active drag").target = Some(Target {
+            surface: surface.clone(),
+            devices,
+            offers,
+            accepted: None,
+            actions: DndAction::empty(),
+            preferred: DndAction::empty(),
+            chosen: DndAction::empty(),
+        });
     }
 
     fn end_drag(&mut self) {

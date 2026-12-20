@@ -135,9 +135,9 @@ impl State {
         if paints_cursor && self.pointer_over(root) {
             self.push_cursor(&mut cursor);
         }
+        let mut scratch = Vec::new();
         let elements: Vec<&Element> = self
-            .scene
-            .elements
+            .target_elements(root, &mut scratch)
             .iter()
             .filter(|element| element.window.as_ref() == Some(root))
             .chain(&cursor)

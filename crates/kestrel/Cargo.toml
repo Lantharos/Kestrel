@@ -24,6 +24,7 @@ libseat.workspace = true
 luft-identity.workspace = true
 i18n = { package = "luft-i18n", git = "https://github.com/Lantharos/Luft" }
 cosmic-text = "0.19"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 reis.workspace = true
 rustix.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

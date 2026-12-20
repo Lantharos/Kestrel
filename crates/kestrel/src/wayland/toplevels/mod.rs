@@ -4,6 +4,7 @@ mod icon;
 mod output;
 mod overlap;
 mod preview;
+mod semantics;
 mod window_state;
 
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
@@ -34,7 +35,8 @@ use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, ExtForeignToplevelListV1, _>(1, permitted.clone());
-    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(12, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(13, ());
+    display.create_global::<State, semantics::AdlerSemanticsV1, ()>(1, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(3, ());
@@ -44,6 +46,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
 
 #[derive(Default)]
 pub(crate) struct Listing {
+    pub(crate) semantics: Option<semantics::AdlerSemanticsV1>,
     pub(crate) identifier: String,
     pub(crate) title: String,
     pub(crate) app_id: String,

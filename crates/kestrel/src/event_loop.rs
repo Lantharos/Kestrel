@@ -239,6 +239,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     backend.input_settings_changed(&mut state);
                 }
                 ACCESS => state.access_timer_fired(),
+                crate::poller::TANDEM_INK => state.ink_ready()?,
                 crate::poller::TANDEM_LABELS => state.strip_ready()?,
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),

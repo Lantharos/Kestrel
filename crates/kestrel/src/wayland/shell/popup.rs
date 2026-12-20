@@ -86,7 +86,15 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            xdg_popup::Request::Grab { .. } => {
+            xdg_popup::Request::Grab { seat, .. } => {
+                if seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
+                    || state.seat.borrowed_by_agent(surface)
+                {
+                    if state.remote.agent.target.as_ref() == Some(&state.windows.root_of(surface)) {
+                        state.remote.agent.popup = Some(surface.clone());
+                    }
+                    return;
+                }
                 if state.lock.locked {
                     return;
                 }

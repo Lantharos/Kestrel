@@ -6,7 +6,7 @@ mod relative;
 mod scrolling;
 mod selection;
 mod sources;
-mod tandem;
+pub(crate) mod tandem;
 mod virtual_pointer;
 mod warp;
 
@@ -141,7 +141,10 @@ impl Dispatch<wl_pointer::WlPointer, f64> for State {
             .pointer_focus
             .as_ref()
             .is_some_and(|focus| focus.same_client_as(&pointer.id()));
-        if focused && !state.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer) {
+        if focused
+            && !state.seat.borrowed_by_agent(&pointer.id())
+            && !state.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer)
+        {
             pointer.post_error(wl_pointer::Error::Role, "the surface already has a role");
         }
     }

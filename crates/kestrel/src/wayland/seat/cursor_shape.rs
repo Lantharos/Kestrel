@@ -68,12 +68,13 @@ impl Dispatch<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1, ObjectId> for St
                 );
                 return;
             };
-            if state
-                .remote
-                .agent
-                .pointers
-                .iter()
-                .any(|p| p.id() == *pointer)
+            if state.seat.borrowed_by_agent(pointer)
+                || state
+                    .remote
+                    .agent
+                    .pointers
+                    .iter()
+                    .any(|p| p.id() == *pointer)
             {
                 return;
             }

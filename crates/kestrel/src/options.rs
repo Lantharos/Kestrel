@@ -8,7 +8,7 @@ use crate::backend::Choice;
 
 const TANDEM_HOST: &str = "/usr/libexec/roof/tandem";
 const ROOF_BUILD: &str = "ROOF_BUILDDIR";
-const HANDED: [&str; 3] = ["TANDEM_INSPECT_FD", "TANDEM_OWNER_FD", "TANDEM_READY_FD"];
+const HANDED: [&str; 2] = ["TANDEM_OWNER_FD", "TANDEM_READY_FD"];
 
 /// The descriptors tandem run hands the program of a hidden display, kept
 /// from everything else Kestrel starts.

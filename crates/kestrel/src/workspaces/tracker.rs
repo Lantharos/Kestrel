@@ -19,6 +19,7 @@ impl State {
                     .iter()
                     .map(|&(workspace, _)| workspace),
             )
+            .chain(self.windows.stack.iter().filter_map(|w| w.tandem_home))
             .chain(self.launch_workspaces())
             .collect();
         let workspaces = &mut self.workspaces;

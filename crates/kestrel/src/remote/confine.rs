@@ -53,11 +53,10 @@ impl State {
         {
             return Some(Reason::Elsewhere);
         }
-        if !self
-            .windows
-            .window(window)
-            .is_some_and(|w| w.visible() && !w.tandem)
-        {
+        if !self.windows.window(window).is_some_and(|w| {
+            (w.visible() || (w.tandem_home.is_some() && w.mapped && !w.minimized && !w.parked))
+                && !w.tandem
+        }) {
             return Some(Reason::Elsewhere);
         }
         let separate = self.remote.independent(window);
@@ -78,7 +77,12 @@ impl State {
             return Some(Reason::Held);
         }
 
-        if self.remote.agent.target.as_ref() != Some(window)
+        if self
+            .remote
+            .agent
+            .connection
+            .is_some_and(|token| token != confined.token)
+            || self.remote.agent.target.as_ref() != Some(window)
             || separate == self.seat.borrowed.is_some()
         {
             self.clear_agent();
@@ -86,6 +90,7 @@ impl State {
                 self.borrow_client(window);
             }
             self.remote.agent.target = Some(window.clone());
+            self.configure_window(window);
             self.damaged = true;
         }
         self.remote.agent.connection = Some(confined.token);

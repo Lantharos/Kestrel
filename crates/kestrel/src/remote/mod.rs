@@ -269,9 +269,7 @@ impl State {
         let _ = self.poller.unwatch(connection.fd());
         let released = connection.close();
         if confined {
-            if self.remote.agent.connection == Some(token)
-                && released.iter().any(Injected::releases_control)
-            {
+            if self.remote.agent.connection == Some(token) {
                 self.clear_agent();
             }
             Vec::new()

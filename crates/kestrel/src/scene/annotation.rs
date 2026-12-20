@@ -1,4 +1,5 @@
 mod glow;
+mod ink;
 mod pointer;
 mod strip;
 use super::{Element, Motion};
@@ -9,7 +10,7 @@ use crate::{
         TextureId,
         texture::{ClientFormat, ShmUpload},
     },
-    shortcuts::{CONTROL, SHIFT},
+    shortcuts::{ALT, CONTROL, SHIFT},
     state::State,
     windows::Window,
 };
@@ -20,6 +21,8 @@ use wayland_server::{Resource, backend::ObjectId};
 pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
+    ink: ink::Ink,
+    stroke: Vec<i32>,
     pointer: pointer::Pointer,
     strip: strip::Strip,
     perimeter: Option<TextureId>,
@@ -49,8 +52,12 @@ impl State {
         state.observer = (mode != 0).then_some(manager);
         state.desktop = mode == 2;
         state.mark = None;
+        state.start = None;
+        state.stroke.clear();
+        self.clear_ink();
         if mode == 0 {
             self.clear_agent();
+            self.return_handoffs();
             let paused: Vec<_> = self
                 .windows
                 .stack
@@ -69,6 +76,7 @@ impl State {
             return;
         };
         let bounded = area.intersect(Rect::new(0, 0, frame.width(), frame.height()));
+        self.clear_ink();
         self.annotation.mark = (!bounded.is_empty()).then(|| (id.clone(), bounded));
         self.damaged = true;
     }
@@ -82,6 +90,10 @@ impl State {
         }
         if let Some(frame) = self.window_frame(id) {
             let (px, py) = self.seat.position;
+            if !self.annotation.stroke.is_empty() {
+                self.extend_stroke(&id.clone(), frame);
+                return true;
+            }
             self.mark(
                 &id.clone(),
                 selection(*x, *y, px as i32 - frame.x0, py as i32 - frame.y0),
@@ -96,6 +108,10 @@ impl State {
             let Some((id, ax, ay)) = self.annotation.start.take() else {
                 return false;
             };
+            if !self.annotation.stroke.is_empty() {
+                self.finish_stroke(&id);
+                return true;
+            }
             if self.annotation.observer.is_some()
                 && !self.lock.locked
                 && let Some(frame) = self.window_frame(&id)
@@ -121,11 +137,9 @@ impl State {
         if self.annotation.observer.is_none()
             || self.lock.locked
             || self.seat.buttons != 0
-            || !self
-                .shortcuts
-                .symbols
-                .as_ref()
-                .is_some_and(|s| s.modifiers(self.seat.modifiers) == (CONTROL | SHIFT))
+            || !self.shortcuts.symbols.as_ref().is_some_and(|s| {
+                [CONTROL | SHIFT, CONTROL | ALT].contains(&s.modifiers(self.seat.modifiers))
+            })
         {
             return false;
         }
@@ -145,12 +159,21 @@ impl State {
         if self.windows.window(&id).is_some_and(|w| w.tandem) {
             return false;
         }
+        if self
+            .shortcuts
+            .symbols
+            .as_ref()
+            .is_some_and(|s| s.modifiers(self.seat.modifiers) == (CONTROL | ALT))
+        {
+            self.annotation.stroke = vec![x as i32 - frame.x0, y as i32 - frame.y0];
+        }
         self.annotation.start = Some((id, x as i32 - frame.x0, y as i32 - frame.y0));
         true
     }
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
+        self.prepare_ink()?;
         if self.seat.borrowed.is_some() {
             self.load_strip()?;
         }
@@ -204,6 +227,7 @@ impl State {
     ) {
         if !self.lock.locked {
             self.draw_strip(window, frame, motion, elements);
+            self.draw_ink(window, frame, motion, elements);
         }
         if !self.lock.locked && self.remote.agent.target.as_ref() == Some(&window.surface) {
             self.draw_agent(elements, frame, motion);

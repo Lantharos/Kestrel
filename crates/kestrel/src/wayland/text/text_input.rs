@@ -21,6 +21,7 @@ pub(crate) struct Field {
 pub(crate) struct TextInput {
     pub(crate) resource: ZwpTextInputV3,
     pub(crate) focus: Option<ObjectId>,
+    agent: bool,
     pending: Field,
     enabling: bool,
     composing: bool,
@@ -57,10 +58,11 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let zwp_text_input_manager_v3::Request::GetTextInput { id, .. } = request {
+        if let zwp_text_input_manager_v3::Request::GetTextInput { id, seat } = request {
             let resource = data_init.init(id, ());
             let mut input = TextInput {
                 resource,
+                agent: seat.data::<crate::wayland::seat::tandem::Agent>().is_some(),
                 focus: None,
                 pending: Field::default(),
                 enabling: false,
@@ -68,7 +70,9 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
                 current: Field::default(),
                 commits: 0,
             };
-            if let Some(focus) = state.seat.keyboard_focus.clone()
+            if !input.agent
+                && let Some(focus) = state.seat.keyboard_focus.clone()
+                && !state.seat.borrowed_by_agent(&focus)
                 && focus.same_client_as(&input.resource.id())
                 && let Some(surface) = state.surfaces.get(&focus)
             {
@@ -262,6 +266,9 @@ impl State {
     pub(crate) fn text_focus_moved(&mut self, from: Option<&ObjectId>, to: Option<&ObjectId>) {
         let was_active = self.active_text_input().is_some();
         for input in &mut self.text.inputs {
+            if input.agent {
+                continue;
+            }
             if input.focus.is_some() && input.focus.as_ref() == from {
                 if let Some(surface) = from.and_then(|from| self.surfaces.get(from)) {
                     input.resource.leave(&surface.resource);
@@ -273,6 +280,7 @@ impl State {
                 input.composing = false;
             }
             if let Some(to) = to
+                && !self.seat.borrowed_by_agent(to)
                 && to.same_client_as(&input.resource.id())
                 && let Some(surface) = self.surfaces.get(to)
             {

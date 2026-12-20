@@ -346,6 +346,7 @@ impl State {
             }
             for element in &mut elements[popups..] {
                 element.board = board.is_some();
+                element.window = Some(window.surface.clone());
                 element.moved(motion);
                 element.lane = lane;
             }
@@ -363,6 +364,34 @@ impl State {
         for ghost in ghosts {
             elements.extend(ghost.element(now));
         }
+    }
+
+    pub(crate) fn target_elements<'a>(
+        &'a self,
+        id: &ObjectId,
+        scratch: &'a mut Vec<Element>,
+    ) -> &'a [Element] {
+        let Some(window) = self.windows.window(id) else {
+            return &[];
+        };
+        if !window.away {
+            return &self.scene.elements;
+        }
+        if !self.lock.locked
+            && let Some(frame) = self.window_frame(id)
+        {
+            self.push_window(window, frame, scratch, true);
+            let start = scratch.len();
+            for popup in self.windows.popups_of(id).filter(|p| !p.dismissed) {
+                if let Some(origin) = self.windows.surface_origin(&popup.surface) {
+                    self.push_tree(&popup.surface, origin, scratch, true);
+                }
+            }
+            for e in &mut scratch[start..] {
+                e.window = Some(id.clone())
+            }
+        }
+        scratch
     }
 
     pub(super) fn push_window(

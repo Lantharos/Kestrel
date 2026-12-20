@@ -71,7 +71,7 @@ impl State {
             }
             let hidden = !self.display_power.on
                 || (!window.visible() && !entered.contains_key(&window.surface));
-            let suspended=hidden && !self.captures.sessions.iter().any(|session|
+            let suspended=hidden && self.remote.agent.target.as_ref()!=Some(&window.surface) && !self.captures.sessions.iter().any(|session|
                 !session.stopped && matches!(&session.source,crate::capture::Source::Window(root) if root==&window.surface)
             );
             if window.suspended != suspended {

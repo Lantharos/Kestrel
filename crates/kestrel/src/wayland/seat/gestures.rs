@@ -5,7 +5,7 @@ use wayland_protocols::wp::pointer_gestures::zv1::server::{
     zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
 
@@ -38,14 +38,23 @@ impl Dispatch<ZwpPointerGesturesV1, ()> for State {
     ) {
         let gestures = &mut state.seat.gestures;
         match request {
-            zwp_pointer_gestures_v1::Request::GetSwipeGesture { id, .. } => {
-                gestures.swipes.push(data_init.init(id, ()));
+            zwp_pointer_gestures_v1::Request::GetSwipeGesture { id, pointer } => {
+                let gesture = data_init.init(id, ());
+                if pointer.data::<super::tandem::Agent>().is_none() {
+                    gestures.swipes.push(gesture)
+                }
             }
-            zwp_pointer_gestures_v1::Request::GetPinchGesture { id, .. } => {
-                gestures.pinches.push(data_init.init(id, ()));
+            zwp_pointer_gestures_v1::Request::GetPinchGesture { id, pointer } => {
+                let gesture = data_init.init(id, ());
+                if pointer.data::<super::tandem::Agent>().is_none() {
+                    gestures.pinches.push(gesture)
+                }
             }
-            zwp_pointer_gestures_v1::Request::GetHoldGesture { id, .. } => {
-                gestures.holds.push(data_init.init(id, ()));
+            zwp_pointer_gestures_v1::Request::GetHoldGesture { id, pointer } => {
+                let gesture = data_init.init(id, ());
+                if pointer.data::<super::tandem::Agent>().is_none() {
+                    gestures.holds.push(gesture)
+                }
             }
             _ => {}
         }

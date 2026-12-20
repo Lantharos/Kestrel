@@ -9,6 +9,14 @@ impl State {
     }
 
     pub(crate) fn borrow_client(&mut self, window: &ObjectId) {
+        if let Some(saved) = self
+            .seat
+            .selection
+            .as_ref()
+            .and_then(|s| s.save_for_switch(window))
+        {
+            self.set_selection(Some(saved))
+        }
         let serial = self.next_serial();
         if let Some(id) = &self.seat.pointer_focus
             && id.same_client_as(window)
@@ -37,6 +45,14 @@ impl State {
         {
             device.selection(None);
         }
+        if let Some(id) = self
+            .seat
+            .keyboard_focus
+            .clone()
+            .filter(|id| id.same_client_as(window))
+        {
+            self.text_focus_moved(Some(&id), None);
+        }
         self.seat.borrowed = Some(window.clone());
     }
 
@@ -64,6 +80,8 @@ impl State {
             for k in self.seat.keyboards_for(id) {
                 self.enter_keyboard(k, &s.resource, serial)
             }
+            let focus = id.clone();
+            self.text_focus_moved(None, Some(&focus));
             self.announce_selection();
         }
         self.damaged = true;

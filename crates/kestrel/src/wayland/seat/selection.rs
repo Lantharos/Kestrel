@@ -14,6 +14,7 @@ impl State {
             match previous {
                 Some(Selection::Client(source)) => source.cancelled(),
                 Some(Selection::Control(source)) => source.cancelled(),
+                Some(Selection::Saved(saved)) => saved.retire(),
                 _ => {}
             }
         }
@@ -54,12 +55,98 @@ impl State {
         }
     }
 
+    pub(crate) fn route_clipboard(&mut self, active: bool) {
+        if self.remote.agent.clipboard_active == active || self.seat.borrowed.is_some() {
+            return;
+        }
+        if let Some(window) = self.remote.agent.target.as_ref() {
+            let previous = if active {
+                &self.seat.selection
+            } else {
+                &self.remote.agent.selection
+            };
+            if let Some(saved) = previous.as_ref().and_then(|s| s.save_for_switch(window)) {
+                if active {
+                    self.set_selection(Some(saved))
+                } else {
+                    self.set_agent_selection(Some(saved))
+                }
+            }
+        }
+        self.remote.agent.clipboard_active = active;
+        if self.seat.keyboard_focus.as_ref().is_some_and(|focus| {
+            self.remote
+                .agent
+                .target
+                .as_ref()
+                .is_some_and(|t| focus.same_client_as(t))
+        }) {
+            self.announce_selection();
+        }
+    }
+
+    pub(crate) fn agent_clipboard(&self, id: &wayland_server::backend::ObjectId) -> bool {
+        self.seat.borrowed_by_agent(id)
+            || (self.remote.agent.clipboard_active
+                && self
+                    .remote
+                    .agent
+                    .target
+                    .as_ref()
+                    .is_some_and(|w| w.same_client_as(id)))
+    }
+
+    pub(crate) fn agent_device(&self, device: &WlDataDevice) -> bool {
+        !self.lock.locked
+            && self
+                .remote
+                .agent
+                .target
+                .as_ref()
+                .is_some_and(|w| w.same_client_as(&device.id()))
+            && (device.data::<super::tandem::Agent>().is_some()
+                || self.agent_clipboard(&device.id()))
+    }
+
+    pub(crate) fn set_agent_selection(&mut self, selection: Option<Selection>) {
+        if self.remote.agent.selection == selection {
+            return;
+        }
+        match std::mem::replace(&mut self.remote.agent.selection, selection) {
+            Some(Selection::Client(source)) => source.cancelled(),
+            Some(Selection::Control(source)) => source.cancelled(),
+            Some(Selection::Saved(saved)) => saved.retire(),
+            _ => {}
+        }
+        self.announce_agent_selection();
+    }
+
+    pub(crate) fn announce_agent_selection(&self) {
+        for device in self
+            .remote
+            .agent
+            .devices
+            .iter()
+            .chain(&self.seat.data_devices)
+        {
+            if self.agent_device(device) {
+                self.offer_clipboard(device)
+            }
+        }
+    }
+
     pub(crate) fn offer_clipboard(&self, device: &WlDataDevice) {
-        if self.seat.borrowed_by_agent(&device.id()) {
+        if self.lock.locked {
             device.selection(None);
             return;
         }
-        let Some(selection) = self.seat.selection.clone() else {
+        let agent = self.agent_device(device);
+        let selection = if agent {
+            &self.remote.agent.selection
+        } else {
+            &self.seat.selection
+        };
+        let Some(selection) = selection.clone() else {
             device.selection(None);
             return;
         };
@@ -73,6 +160,7 @@ impl State {
             OfferData {
                 source: selection,
                 drag: false,
+                agent,
             },
         ) else {
             return;

@@ -1,3 +1,4 @@
+mod clipboard;
 mod constraint;
 mod corners;
 mod drag;
@@ -60,6 +61,7 @@ pub(crate) enum Cursor {
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Selection {
+    Saved(clipboard::Saved),
     Client(WlDataSource),
     Control(ExtDataControlSourceV1),
     X11(u64, Vec<String>),
@@ -68,6 +70,7 @@ pub(crate) enum Selection {
 impl Selection {
     pub(crate) fn mime_types(&self) -> Vec<String> {
         match self {
+            Self::Saved(data) => data.formats(),
             Self::Client(source) => source
                 .data::<std::sync::Mutex<crate::wayland::seat::SourceData>>()
                 .map_or_else(Vec::new, |data| {
@@ -94,6 +97,7 @@ impl Selection {
 
     pub(crate) fn send(&self, mime_type: String, fd: BorrowedFd<'_>) {
         match self {
+            Self::Saved(data) => data.send(mime_type, fd),
             Self::Client(source) if source.is_alive() => source.send(mime_type, fd),
             Self::Control(source) if source.is_alive() => source.send(mime_type, fd),
             _ => {}

@@ -30,9 +30,21 @@ impl Dispatch<WpPointerWarpV1, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let wp_pointer_warp_v1::Request::WarpPointer { surface, x, y, .. } = request else {
+        let wp_pointer_warp_v1::Request::WarpPointer {
+            pointer,
+            surface,
+            x,
+            y,
+            ..
+        } = request
+        else {
             return;
         };
+        if pointer.data::<super::tandem::Agent>().is_some()
+            || state.seat.borrowed_by_agent(&pointer.id())
+        {
+            return;
+        }
         if !x.is_finite() || !y.is_finite() {
             return;
         }

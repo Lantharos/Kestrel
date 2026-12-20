@@ -58,6 +58,14 @@ impl State {
         let mut flags = kestrel_toplevel_control_v1::State::empty();
         if let Some(window) = self.windows.window(surface) {
             flags.set(
+                kestrel_toplevel_control_v1::State::Semantics,
+                window.listing.semantics.is_some(),
+            );
+            flags.set(
+                kestrel_toplevel_control_v1::State::TandemWorkspace,
+                window.tandem_home.is_some(),
+            );
+            flags.set(
                 kestrel_toplevel_control_v1::State::TandemSeat,
                 self.remote.independent(surface),
             );
@@ -175,6 +183,16 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     ) {
         let (id, handle) = match request {
             kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } => (id, handle),
+            kestrel_toplevel_control_manager_v1::Request::AgentScope { unit, enabled } => {
+                if state.annotation.owner(&manager.id()) {
+                    if enabled == 0 {
+                        state.workspaces.agent_scopes.remove(&unit);
+                    } else {
+                        state.workspaces.agent_scopes.insert(unit);
+                    }
+                }
+                return;
+            }
             kestrel_toplevel_control_manager_v1::Request::Observe { mode } => {
                 if client
                     .get_data::<crate::wayland::ClientState>()
@@ -287,13 +305,54 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                 width,
                 height,
             } => state.arrange_toplevel(surface, mode, [x, y, width, height]),
+            kestrel_toplevel_control_v1::Request::Draw { kind, points, text } => {
+                if state.annotation.owner(&control.id())
+                    && !state.lock.locked
+                    && !state.tandem_paused(surface)
+                    && state.windows.exclusive_focus().is_none()
+                {
+                    let points = points
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|v| i32::from_ne_bytes(*v))
+                        .collect();
+                    state.draw_for_agent(surface, kind, points, text);
+                }
+            }
+            kestrel_toplevel_control_v1::Request::Handoff { away } => {
+                if state.annotation.owner(&control.id())
+                    && !state.lock.locked
+                    && state.windows.exclusive_focus().is_none()
+                    && (!state.tandem_paused(surface) || away == 0)
+                {
+                    state.handoff(surface, away != 0)
+                }
+            }
+            kestrel_toplevel_control_v1::Request::Inspect { reply } => {
+                use std::os::fd::AsFd;
+                if state.annotation.owner(&control.id())
+                    && !state.lock.locked
+                    && state.windows.exclusive_focus().is_none()
+                    && let Some(window) = state.windows.window(surface)
+                    && !window.tandem
+                    && let Some(provider) = &window.listing.semantics
+                    && let Some(s) = state.surfaces.get(surface)
+                {
+                    provider.inspect(&s.resource, reply.as_fd());
+                }
+            }
             kestrel_toplevel_control_v1::Request::Mark {
                 x,
                 y,
                 width,
                 height,
             } => {
-                if state.annotation.owner(&control.id()) {
+                if state.annotation.owner(&control.id())
+                    && !state.lock.locked
+                    && state.windows.exclusive_focus().is_none()
+                    && (!state.tandem_paused(surface) || width == 0 || height == 0)
+                {
                     state.mark(surface, Rect::new(x, y, width, height));
                 }
             }
@@ -351,6 +410,12 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
 }
 
 fn send_state(control: &KestrelToplevelControlV1, mut state: kestrel_toplevel_control_v1::State) {
+    if control.version() < 13 {
+        state.remove(
+            kestrel_toplevel_control_v1::State::TandemWorkspace
+                | kestrel_toplevel_control_v1::State::Semantics,
+        );
+    }
     if control.version() < 12 {
         state.remove(
             kestrel_toplevel_control_v1::State::TandemSeat

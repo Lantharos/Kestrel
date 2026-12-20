@@ -3,6 +3,7 @@ mod keys;
 mod scroll;
 mod slide;
 mod swipe;
+mod tandem;
 mod tracker;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -28,6 +29,7 @@ use crate::windows::Window;
 const POINTED_HOLD: Duration = Duration::from_millis(683);
 
 pub(crate) struct Workspaces {
+    pub(crate) agent_scopes: std::collections::HashSet<String>,
     pub(crate) ids: Vec<u64>,
     pub(crate) active: u64,
     next: u64,
@@ -48,6 +50,7 @@ pub(crate) struct Workspaces {
 impl Workspaces {
     pub(crate) fn new() -> Result<Self, Error> {
         Ok(Self {
+            agent_scopes: Default::default(),
             ids: vec![1],
             active: 1,
             next: 2,
@@ -151,7 +154,8 @@ impl State {
     }
 
     pub(crate) fn everywhere(&self, window: &Window) -> bool {
-        window.sticky || (!window.tandem && !self.on_main_output(window))
+        window.sticky
+            || (!window.tandem && window.tandem_home.is_none() && !self.on_main_output(window))
     }
 
     fn on_main_output(&self, window: &Window) -> bool {
@@ -204,7 +208,24 @@ impl State {
                         .is_ok_and(|us| peer.dev() == us.dev() && peer.ino() == us.ino())
                 })
             });
-        let workspace = if tandem {
+        let agent = !tandem
+            && !self.workspaces.agent_scopes.is_empty()
+            && window.pid.is_some_and(|pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|groups| {
+                    groups
+                        .lines()
+                        .filter_map(|s| s.strip_prefix("0::"))
+                        .any(|group| {
+                            self.workspaces
+                                .agent_scopes
+                                .iter()
+                                .any(|scope| std::path::Path::new(group).starts_with(scope))
+                        })
+                })
+            });
+        let workspace = if agent {
+            self.agent_workspace()
+        } else if tandem {
             let workspace = self.workspaces.create();
             self.workspaces.ids.push(workspace);
             workspace
@@ -219,6 +240,7 @@ impl State {
                 .unwrap_or(active)
         };
         let window = self.windows.window_mut(id).expect("checked above");
+        window.tandem_home = agent.then_some(active);
         window.tandem = tandem;
         window.workspace = workspace;
         window.away = !window.sticky && workspace != active;
@@ -304,6 +326,9 @@ impl State {
         }
         let window = self.windows.window_mut(id).expect("checked above");
         window.workspace = target;
+        if window.tandem_home.take().is_some() {
+            self.window_state_changed(id);
+        }
         self.sync_workspaces();
         self.damaged = true;
     }

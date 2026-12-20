@@ -47,8 +47,12 @@ impl Dispatch<ExtDataControlManagerV1, ()> for State {
             ext_data_control_manager_v1::Request::CreateDataSource { id } => {
                 data_init.init(id, Mutex::new(Vec::<String>::new()));
             }
-            ext_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
+            ext_data_control_manager_v1::Request::GetDataDevice { id, seat } => {
                 let device = data_init.init(id, ());
+                if seat.data::<crate::wayland::seat::tandem::Agent>().is_some() {
+                    device.finished();
+                    return;
+                }
                 state.offer_to_control(&device);
                 state.seat.control_devices.push(device);
             }
@@ -82,6 +86,9 @@ impl Dispatch<ExtDataControlSourceV1, Mutex<Vec<String>>> for State {
         _: &Mutex<Vec<String>>,
     ) {
         let owned = Some(Selection::Control(source.clone()));
+        if state.remote.agent.selection == owned {
+            state.set_agent_selection(None);
+        }
         if state.seat.selection == owned {
             state.set_selection(None);
         }
@@ -91,7 +98,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
     fn request(
         state: &mut Self,
         client: &Client,
-        _: &ExtDataControlDeviceV1,
+        device: &ExtDataControlDeviceV1,
         request: ext_data_control_device_v1::Request,
         _: &(),
         _: &DisplayHandle,
@@ -102,6 +109,9 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
                 .get_data::<ClientState>()
                 .is_some_and(|data| data.trust.may_share_clipboard(&state.permitted))
         {
+            return;
+        }
+        if !state.seat.control_devices.contains(device) || state.agent_clipboard(&device.id()) {
             return;
         }
         if let ext_data_control_device_v1::Request::SetSelection { source } = request {
@@ -117,7 +127,7 @@ impl Dispatch<ExtDataControlOfferV1, Selection> for State {
     fn request(
         state: &mut Self,
         client: &Client,
-        _: &ExtDataControlOfferV1,
+        offer: &ExtDataControlOfferV1,
         request: ext_data_control_offer_v1::Request,
         selection: &Selection,
         _: &DisplayHandle,
@@ -128,6 +138,9 @@ impl Dispatch<ExtDataControlOfferV1, Selection> for State {
                 .get_data::<ClientState>()
                 .is_some_and(|data| data.trust.may_share_clipboard(&state.permitted))
         {
+            return;
+        }
+        if state.agent_clipboard(&offer.id()) {
             return;
         }
         if let ext_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
@@ -148,6 +161,7 @@ impl State {
 
     fn offer_to_control(&self, device: &ExtDataControlDeviceV1) {
         if self.lock.locked
+            || self.agent_clipboard(&device.id())
             || !device.client().is_some_and(|client| {
                 client
                     .get_data::<ClientState>()

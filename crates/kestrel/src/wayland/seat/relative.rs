@@ -3,7 +3,7 @@ use wayland_protocols::wp::relative_pointer::zv1::server::{
     zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
 
@@ -34,8 +34,13 @@ impl Dispatch<ZwpRelativePointerManagerV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let zwp_relative_pointer_manager_v1::Request::GetRelativePointer { id, .. } = request {
-            state.seat.relative_pointers.push(data_init.init(id, ()));
+        if let zwp_relative_pointer_manager_v1::Request::GetRelativePointer { id, pointer } =
+            request
+        {
+            let relative = data_init.init(id, ());
+            if pointer.data::<super::tandem::Agent>().is_none() {
+                state.seat.relative_pointers.push(relative)
+            }
         }
     }
 }

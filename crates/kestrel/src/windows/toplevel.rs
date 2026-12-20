@@ -247,7 +247,10 @@ impl State {
             (window.maximized, ToplevelState::Maximized),
             (window.fullscreen, ToplevelState::Fullscreen),
             (window.resizing, ToplevelState::Resizing),
-            (window.activated, ToplevelState::Activated),
+            (
+                window.activated || self.remote.agent.target.as_ref() == Some(id),
+                ToplevelState::Activated,
+            ),
             (window.suspended, ToplevelState::Suspended),
             (
                 tiled_states && tiled & EDGE_LEFT != 0,

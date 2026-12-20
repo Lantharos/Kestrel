@@ -20,7 +20,13 @@ pub(crate) struct Agent {
     pub(crate) pointers: Vec<WlPointer>,
     pub(crate) keyboards: Vec<WlKeyboard>,
     pub(crate) keys: Option<xkb::State>,
-    pointer: Option<ObjectId>,
+    pub(crate) devices: Vec<wayland_server::protocol::wl_data_device::WlDataDevice>,
+    pub(crate) clipboard_active: bool,
+    pub(crate) selection: Option<crate::seat::Selection>,
+    pub(crate) popup: Option<ObjectId>,
+    pub(crate) drag: Option<crate::seat::Drag>,
+    pub(crate) press: Option<u32>,
+    pub(crate) pointer: Option<ObjectId>,
     keyboard: Option<ObjectId>,
 }
 
@@ -57,8 +63,18 @@ impl State {
     }
 
     pub(crate) fn leave_agent_seat(&mut self) {
-        if self.remote.agent.target.take().is_none() {
+        self.remote.agent.press = None;
+        self.cancel_agent_drag();
+        self.set_agent_selection(None);
+        self.route_clipboard(false);
+        if let Some(id) = self.remote.agent.popup.take() {
+            self.dismiss_popup(&id);
+        }
+        let Some(target) = self.remote.agent.target.take() else {
             return;
+        };
+        if self.windows.window(&target).is_some() {
+            self.configure_window(&target);
         }
         let serial = self.next_serial();
         let agent = &mut self.remote.agent;
@@ -91,11 +107,27 @@ impl State {
     }
 
     pub(crate) fn agent_input(&mut self, window: &ObjectId, input: &Injected) -> bool {
+        if matches!(input, Injected::Key { pressed: true, .. })
+            || matches!(input,Injected::Event(e) if matches!(**e,Event::PointerButton{pressed:true,..}))
+        {
+            self.route_clipboard(true);
+        }
         let serial = self.next_serial();
         match input {
             Injected::Key { time, key, pressed } => {
-                if self.remote.agent.keyboard.as_ref() != Some(window) {
-                    let Some(surface) = self.surfaces.get(window) else {
+                let focus = self
+                    .remote
+                    .agent
+                    .popup
+                    .as_ref()
+                    .filter(|id| {
+                        self.windows
+                            .popup(id)
+                            .is_some_and(|p| p.mapped && !p.dismissed)
+                    })
+                    .unwrap_or(window);
+                if self.remote.agent.keyboard.as_ref() != Some(focus) {
+                    let Some(surface) = self.surfaces.get(focus) else {
                         return false;
                     };
                     let keyboards = if self.seat.borrowed.is_some() {
@@ -104,10 +136,20 @@ impl State {
                         &self.remote.agent.keyboards
                     };
                     for k in keyboards.iter().filter(|k| k.id().same_client_as(window)) {
+                        if let Some(old) = self
+                            .remote
+                            .agent
+                            .keyboard
+                            .as_ref()
+                            .and_then(|id| self.surfaces.get(id))
+                        {
+                            k.leave(serial, &old.resource)
+                        }
                         k.enter(serial, &surface.resource, Vec::new());
                         k.modifiers(serial, 0, 0, 0, 0);
                     }
-                    self.remote.agent.keyboard = Some(window.clone());
+                    self.remote.agent.keyboard = Some(focus.clone());
+                    self.announce_agent_selection();
                 }
                 let Some(symbols) = &self.shortcuts.symbols else {
                     return false;
@@ -151,16 +193,16 @@ impl State {
             }
             Injected::Event(event) => {
                 if let Event::PointerAt { time, x, y } = **event {
-                    let Some(hit) = self
-                        .scene
-                        .elements
+                    let mut scratch = Vec::new();
+                    let Some((hit, (ox, oy))) = self
+                        .target_elements(window, &mut scratch)
                         .iter()
                         .rev()
                         .find(|e| {
                             e.window.as_ref() == Some(window)
                                 && e.accepts_input(&self.surfaces, (x, y))
                         })
-                        .map(|e| e.surface.clone())
+                        .map(|e| (e.surface.clone(), e.origin()))
                     else {
                         return false;
                     };
@@ -169,14 +211,17 @@ impl State {
                     {
                         return false;
                     }
-                    let Some((cx, cy)) = self.client_position(&hit, (x, y)) else {
-                        return false;
-                    };
+                    let scale = f64::from(self.surface_x11_scale(&hit));
+                    let (cx, cy) = ((x - f64::from(ox)) * scale, (y - f64::from(oy)) * scale);
                     let enter = self.remote.agent.pointer.as_ref() != Some(&hit);
                     let Some(frame) = self.window_frame(window) else {
                         return false;
                     };
                     self.place_agent((x - f64::from(frame.x0), y - f64::from(frame.y0)));
+                    if self.remote.agent.drag.as_ref().is_some_and(|d| !d.dropped) {
+                        self.agent_drag_motion(&hit, time, cx, cy);
+                        return true;
+                    }
                     let pointers = if self.seat.borrowed.is_some() {
                         &self.seat.pointers
                     } else {
@@ -214,6 +259,13 @@ impl State {
                 } else {
                     &self.remote.agent.pointers
                 };
+                if let Event::PointerButton { pressed, .. } = **event {
+                    self.remote.agent.press = pressed.then_some(serial);
+                    if !pressed && self.remote.agent.drag.as_ref().is_some_and(|d| !d.dropped) {
+                        self.complete_drop(true);
+                        return true;
+                    }
+                }
                 let Some(hit) = &self.remote.agent.pointer else {
                     return false;
                 };

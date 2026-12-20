@@ -5,6 +5,7 @@ use wayland_protocols_misc::zwp_input_method_v2::server::{
     zwp_input_method_manager_v2::{self, ZwpInputMethodManagerV2},
     zwp_input_method_v2::{self, ZwpInputMethodV2},
 };
+use wayland_server::Resource;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
@@ -50,9 +51,12 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, .. } = request {
+        if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, seat } = request
+        {
             let resource = data_init.init(input_method, ());
-            if !state.text.methods.is_empty() {
+            if seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
+                || !state.text.methods.is_empty()
+            {
                 resource.unavailable();
                 return;
             }

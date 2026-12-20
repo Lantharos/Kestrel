@@ -321,6 +321,9 @@ impl State {
         }
         if let Some(focus) = self.seat.pointer_focus.clone() {
             let serial = self.next_serial();
+            if pressed && self.agent_clipboard(&focus) {
+                self.route_clipboard(false)
+            }
             let state = if pressed {
                 ButtonState::Pressed
             } else {

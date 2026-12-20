@@ -4,12 +4,12 @@ use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
 
 static TEXT: i18n::Localizer =
     i18n::Localizer::new(&[("en", include_str!("../../../locales/en/tandem.ftl"))]);
-const HEIGHT: u32 = 68;
+pub(super) const HEIGHT: u32 = 68;
 const PAD: u32 = 30;
 
-struct Label {
-    pixels: Vec<u8>,
-    width: u32,
+pub(super) struct Label {
+    pub(super) pixels: Vec<u8>,
+    pub(super) width: u32,
 }
 struct Loading {
     signal: UnixStream,
@@ -22,7 +22,13 @@ pub(super) struct Strip {
     images: Option<[(TextureId, i32); 2]>,
 }
 
-fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: bool) -> Label {
+fn render(
+    fonts: &mut FontSystem,
+    cache: &mut SwashCache,
+    family: &str,
+    paused: bool,
+    message: Option<&str>,
+) -> Label {
     let (status, hint) = if paused {
         ("tandem-paused", "tandem-resume")
     } else {
@@ -30,6 +36,8 @@ fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: 
     };
     let title = TEXT.t(status);
     let key = TEXT.t(hint);
+    let (title, gap, key) =
+        message.map_or((title.as_str(), "     ", key.as_str()), |m| (m, "", ""));
     let mut text = Buffer::new(fonts, Metrics::new(26., HEIGHT as f32));
     let attrs = Attrs::new()
         .family(Family::Name(family))
@@ -39,11 +47,7 @@ fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: 
         .weight(Weight::MEDIUM)
         .color(Color::rgb(220, 230, 255));
     text.set_rich_text(
-        [
-            (title.as_str(), attrs.clone()),
-            ("     ", attrs.clone()),
-            (key.as_str(), light),
-        ],
+        [(title, attrs.clone()), (gap, attrs.clone()), (key, light)],
         &attrs,
         Shaping::Advanced,
         None,
@@ -66,6 +70,12 @@ fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: 
             let alpha = (20.5 - (19.5 - x as f32).hypot(19.5 - y as f32)).clamp(0., 1.);
             for col in [x, width - 1 - x] {
                 let i = ((y * width + col) * 4) as usize;
+                if message.is_some() {
+                    let bottom = (((HEIGHT - 1 - y) * width + col) * 4) as usize;
+                    for v in &mut pixels[bottom..bottom + 4] {
+                        *v = (*v as f32 * alpha).round() as u8;
+                    }
+                }
                 for v in &mut pixels[i..i + 4] {
                     *v = (*v as f32 * alpha).round() as u8;
                 }
@@ -97,6 +107,11 @@ fn render(fonts: &mut FontSystem, cache: &mut SwashCache, family: &str, paused: 
     Label { pixels, width }
 }
 
+pub(super) fn message(font: &str, text: &str) -> Label {
+    let family = font.rsplit_once(' ').map_or(font, |(name, _)| name);
+    thread_local! {static FONTS:std::cell::RefCell<(FontSystem,SwashCache)>=std::cell::RefCell::new((FontSystem::new(),SwashCache::new()));}
+    FONTS.with_borrow_mut(|(fonts, cache)| render(fonts, cache, family, false, Some(text)))
+}
 impl State {
     pub(super) fn load_strip(&mut self) -> Result<(), Error> {
         let strip = &mut self.annotation.strip;
@@ -115,8 +130,8 @@ impl State {
                     .map_or(font.as_str(), |(name, _)| name);
                 let mut fonts = FontSystem::new();
                 let mut cache = SwashCache::new();
-                let images =
-                    [false, true].map(|paused| render(&mut fonts, &mut cache, family, paused));
+                let images = [false, true]
+                    .map(|paused| render(&mut fonts, &mut cache, family, paused, None));
                 if send.send(images).is_ok() {
                     let _ = wake.write_all(&[1]);
                 }

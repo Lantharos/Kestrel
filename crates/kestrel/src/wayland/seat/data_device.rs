@@ -19,6 +19,7 @@ pub(crate) struct SourceData {
 pub(crate) struct OfferData {
     pub(crate) source: Selection,
     pub(crate) drag: bool,
+    pub(crate) agent: bool,
 }
 
 impl GlobalDispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
@@ -63,7 +64,11 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
             }
             wl_data_device_manager::Request::GetDataDevice { id, seat } => {
                 if seat.data::<super::tandem::Agent>().is_some() {
-                    data_init.init(id, super::tandem::Agent);
+                    let device = data_init.init(id, super::tandem::Agent);
+                    if state.agent_device(&device) {
+                        state.offer_clipboard(&device);
+                    }
+                    state.remote.agent.devices.push(device);
                     return;
                 }
                 let device = data_init.init(id, ());
@@ -107,6 +112,9 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
         _: &Mutex<SourceData>,
     ) {
         state.drag_source_gone(source);
+        if state.remote.agent.selection == Some(Selection::Client(source.clone())) {
+            state.set_agent_selection(None);
+        }
         if state.seat.selection == Some(Selection::Client(source.clone())) {
             state.set_selection(None);
         }
@@ -123,6 +131,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if state.seat.borrowed_by_agent(&device.id())
+            || (state.agent_clipboard(&device.id())
+                && matches!(request, wl_data_device::Request::SetSelection { .. }))
+        {
+            state.agent_data_request(device, request);
+            return;
+        }
         match request {
             wl_data_device::Request::StartDrag {
                 source,
@@ -182,25 +197,46 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     ) {
         match request {
             wl_data_offer::Request::Receive { mime_type, fd } => {
-                let allowed = data.drag
-                    || (!state.lock.locked
-                        && !state.seat.borrowed_by_agent(&offer.id())
+                let allowed = if data.agent {
+                    !state.lock.locked
+                        && (if data.drag {
+                            state
+                                .remote
+                                .agent
+                                .drag
+                                .as_ref()
+                                .and_then(|d| d.target.as_ref())
+                                .is_some_and(|t| t.offers.contains(offer))
+                        } else {
+                            state.remote.agent.selection.as_ref() == Some(&data.source)
+                        })
                         && state
-                            .seat
-                            .keyboard_focus
+                            .remote
+                            .agent
+                            .target
                             .as_ref()
-                            .is_some_and(|focus| focus.same_client_as(&offer.id())));
+                            .is_some_and(|w| w.same_client_as(&offer.id()))
+                } else {
+                    data.drag
+                        || (!state.lock.locked
+                            && !state.agent_clipboard(&offer.id())
+                            && state
+                                .seat
+                                .keyboard_focus
+                                .as_ref()
+                                .is_some_and(|focus| focus.same_client_as(&offer.id())))
+                };
                 if allowed {
                     state.receive_selection(&data.source, mime_type, fd);
                 }
             }
             wl_data_offer::Request::Accept { mime_type, .. } if data.drag => {
-                state.drag_accepted(mime_type);
+                state.drag_accepted(offer, mime_type);
             }
             wl_data_offer::Request::SetActions {
                 dnd_actions: WEnum::Value(actions),
                 preferred_action: WEnum::Value(preferred),
-            } if data.drag => state.drag_actions(actions, preferred),
+            } if data.drag => state.drag_actions(offer, actions, preferred),
             wl_data_offer::Request::Finish if data.drag => state.finish_drag(offer, true),
             _ => {}
         }
@@ -218,22 +254,65 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
     }
 }
 
+impl State {
+    fn agent_data_request(
+        &mut self,
+        device: &wl_data_device::WlDataDevice,
+        request: wl_data_device::Request,
+    ) {
+        match request {
+            wl_data_device::Request::StartDrag {
+                source,
+                origin,
+                serial,
+                ..
+            } if self.agent_device(device)
+                && self.remote.agent.press == Some(serial)
+                && self.remote.agent.pointer.as_ref() == Some(&origin.id()) =>
+            {
+                self.cancel_agent_drag();
+                self.remote.agent.drag = Some(crate::seat::Drag {
+                    source,
+                    origin: origin.id(),
+                    icon: None,
+                    target: None,
+                    dropped: false,
+                });
+            }
+            wl_data_device::Request::SetSelection { source, .. } if self.agent_device(device) => {
+                self.set_agent_selection(source.map(Selection::Client))
+            }
+            wl_data_device::Request::SetSelection {
+                source: Some(source),
+                ..
+            }
+            | wl_data_device::Request::StartDrag {
+                source: Some(source),
+                ..
+            } => source.cancelled(),
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<wl_data_device::WlDataDevice, super::tandem::Agent> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &wl_data_device::WlDataDevice,
+        device: &wl_data_device::WlDataDevice,
         request: wl_data_device::Request,
         _: &super::tandem::Agent,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let wl_data_device::Request::SetSelection {
-            source: Some(source),
-            ..
-        } = request
-        {
-            source.cancelled();
-        }
+        state.agent_data_request(device, request);
+    }
+    fn destroyed(
+        state: &mut Self,
+        _: wayland_server::backend::ClientId,
+        device: &wl_data_device::WlDataDevice,
+        _: &super::tandem::Agent,
+    ) {
+        state.remote.agent.devices.retain(|d| d != device);
     }
 }
