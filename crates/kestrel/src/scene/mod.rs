@@ -207,8 +207,9 @@ impl State {
                 self.push_sliding_root(&root, &lanes, elements);
             }
         }
-        self.push_board_grid(elements, lanes.as_ref().map(|l| l.shifts.as_slice()));
-        self.push_board_notes(elements);
+        let shifts = lanes.as_ref().map(|l| l.shifts.as_slice());
+        self.push_board_grid(elements, shifts);
+        self.push_board_notes(elements, shifts);
         if self.fullscreen_in_front() {
             for root in layers(LAYER_TOP) {
                 self.push_root(&root, elements);

@@ -1,5 +1,6 @@
 use super::{KestrelWorkspaceManagerV1 as Manager, Motion, ObjectId, Rect, State};
 use crate::{scene::Element, windows::LAYER_BOTTOM};
+use std::collections::HashMap;
 
 struct Point {
     id: u32,
@@ -13,7 +14,7 @@ pub(crate) struct Notes {
     editor: Option<Manager>,
     next: u32,
     pending: Option<Point>,
-    placed: Vec<(ObjectId, Point)>,
+    placed: HashMap<ObjectId, Point>,
 }
 
 impl Notes {
@@ -29,19 +30,15 @@ impl Notes {
     }
 
     pub(crate) fn occupied(&self, workspace: u64) -> bool {
-        self.placed.iter().any(|(_, p)| p.workspace == workspace)
+        self.placed.values().any(|p| p.workspace == workspace)
     }
 
     pub(crate) fn contains(&self, surface: &ObjectId) -> bool {
-        self.placed.iter().any(|(id, _)| id == surface)
+        self.placed.contains_key(surface)
     }
 
     pub(crate) fn remove(&mut self, surface: &ObjectId) -> bool {
-        let Some(index) = self.placed.iter().position(|(id, _)| id == surface) else {
-            return false;
-        };
-        self.placed.remove(index);
-        true
+        self.placed.remove(surface).is_some()
     }
 
     pub(super) fn translate(&mut self, id: u32, dx: f32, dy: f32) {
@@ -69,15 +66,20 @@ impl State {
             .pending
             .take_if(|p| p.id == id && self.workspaces.ids.contains(&p.workspace))
         {
-            notes.placed.push((surface, point));
+            notes.placed.insert(surface, point);
             self.workspaces.dirty = true;
             self.damaged = true;
         }
     }
 
-    fn visible_notes(&self) -> impl DoubleEndedIterator<Item = (&ObjectId, &Point, Rect)> {
-        self.boards.notes.placed.iter().filter_map(|(surface, p)| {
-            if p.workspace != self.workspaces.active {
+    fn notes_on(
+        &self,
+        workspace: u64,
+    ) -> impl DoubleEndedIterator<Item = (&ObjectId, &Point, Rect)> {
+        self.windows.layers.iter().filter_map(move |layer| {
+            let surface = &layer.surface;
+            let p = self.boards.notes.placed.get(surface)?;
+            if !layer.mapped || p.workspace != workspace {
                 return None;
             }
             let (w, h) = self.surfaces.get(surface)?.size()?;
@@ -90,12 +92,13 @@ impl State {
     }
 
     pub(super) fn note_bounds(&self) -> impl Iterator<Item = Rect> {
-        self.visible_notes().map(|(_, _, rect)| rect)
+        self.notes_on(self.workspaces.active)
+            .map(|(_, _, rect)| rect)
     }
 
     pub(super) fn note_at(&self, (x, y): (f64, f64)) -> Option<u32> {
         let view = self.boards.spaces[&self.workspaces.active].shown_view;
-        self.visible_notes()
+        self.notes_on(self.workspaces.active)
             .rev()
             .find(|(_, _, rect)| view.project(*rect).contains(x, y))
             .map(|(_, p, _)| p.id)
@@ -130,12 +133,43 @@ impl State {
         }
     }
 
-    pub(crate) fn push_board_notes(&self, elements: &mut Vec<Element>) {
-        if !self.boards.active {
+    pub(crate) fn push_board_notes(
+        &self,
+        elements: &mut Vec<Element>,
+        shifts: Option<&[(usize, f32)]>,
+    ) {
+        if self.boards.notes.placed.is_empty() {
             return;
         }
-        let view = self.boards.spaces[&self.workspaces.active].shown_view;
-        for (surface, _, rect) in self.visible_notes() {
+        if let Some(shifts) = shifts {
+            for &(index, offset) in shifts {
+                let key = self.workspaces.ids[index];
+                if self
+                    .boards
+                    .spaces
+                    .get(&key)
+                    .is_some_and(|canvas| canvas.shown)
+                {
+                    self.draw_notes(elements, key, offset, 1.);
+                }
+            }
+        } else if self.boards.active {
+            self.draw_notes(elements, self.workspaces.active, 0., self.boards.progress);
+        }
+    }
+
+    fn draw_notes(&self, elements: &mut Vec<Element>, key: u64, offset: f32, opacity: f32) {
+        let mut view = self.boards.spaces[&key].shown_view;
+        view.x += offset;
+        for (surface, _, rect) in self.notes_on(key) {
+            let shown = view.project(rect);
+            if !self
+                .outputs
+                .iter()
+                .any(|output| !output.rect().intersect(shown).is_empty())
+            {
+                continue;
+            }
             let start = elements.len();
             self.push_tree(surface, (rect.x0, rect.y0), elements, false);
             for element in &mut elements[start..] {
@@ -144,7 +178,7 @@ impl State {
                     origin: (0., 0.),
                     offset: (view.x, view.y),
                     scale: (view.scale, view.scale),
-                    opacity: self.boards.progress,
+                    opacity,
                 });
             }
         }
