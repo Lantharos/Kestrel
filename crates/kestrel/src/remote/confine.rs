@@ -61,8 +61,10 @@ impl State {
                 | Event::Axis { .. }
                 | Event::AxisSource(_)
                 | Event::AxisStop { .. }
-                | Event::AxisValue120 { .. }
-                | Event::PointerFrame => self.within(self.seat.pointer_focus.as_ref(), confined),
+                | Event::AxisValue120 { .. } => {
+                    self.agent_pointing() && self.within(self.seat.pointer_focus.as_ref(), confined)
+                }
+                Event::PointerFrame => self.within(self.seat.pointer_focus.as_ref(), confined),
                 _ => false,
             },
         }

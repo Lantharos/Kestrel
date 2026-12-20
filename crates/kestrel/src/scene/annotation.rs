@@ -1,4 +1,5 @@
 mod glow;
+mod pointer;
 use super::{Element, Motion};
 use crate::{
     Error,
@@ -18,7 +19,7 @@ use wayland_server::{Resource, backend::ObjectId};
 pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
-    pub(crate) pointing: bool,
+    pointer: pointer::Pointer,
     perimeter: Option<TextureId>,
     highlight: Option<TextureId>,
     mark: Option<(ObjectId, Rect)>,
@@ -32,15 +33,6 @@ impl Annotation {
 }
 
 impl State {
-    pub(crate) fn tandem_pointer(&mut self, agent: bool) {
-        let active = agent && self.annotation.observer.is_some() && !self.lock.locked;
-        if self.annotation.pointing != active {
-            self.annotation.pointing = active;
-            self.cursor_requests.push(self.seat_cursor_request());
-            self.damaged = true;
-        }
-    }
-
     pub(crate) fn observe(&mut self, manager: ObjectId, mode: u32) {
         let state = &mut self.annotation;
         if mode == 0 && state.observer.as_ref() != Some(&manager) {
@@ -53,7 +45,7 @@ impl State {
         state.desktop = mode == 2;
         state.mark = None;
         if mode == 0 {
-            self.tandem_pointer(false)
+            self.clear_agent()
         }
         self.damaged = true;
     }
@@ -144,6 +136,7 @@ impl State {
     }
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
+        self.prepare_agent()?;
         if self.annotation.desktop && self.annotation.perimeter.is_none() {
             self.annotation.perimeter = Some(self.glow_texture(Glow::Desktop)?);
         }
@@ -154,14 +147,17 @@ impl State {
     }
 
     fn glow_texture(&mut self, glow: Glow) -> Result<TextureId, Error> {
-        let side = glow::SIZE;
+        self.annotation_texture(glow::SIZE, &glow.pixels())
+    }
+
+    fn annotation_texture(&mut self, side: u32, pixels: &[u8]) -> Result<TextureId, Error> {
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
         let texture = self.renderer.create_shm_texture((side, side), format)?;
         self.renderer.begin()?;
         self.renderer.upload(
             texture,
             &ShmUpload {
-                pixels: &glow.pixels(),
+                pixels,
                 stride: side * 4,
                 damage: &[Rect::new(0, 0, side as i32, side as i32)],
             },
@@ -170,6 +166,9 @@ impl State {
     }
 
     pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
+        if !self.lock.locked {
+            self.draw_agent(elements);
+        }
         if self.annotation.desktop && !self.lock.locked {
             for output in &self.outputs {
                 self.outline(Glow::Desktop, output.rect(), Motion::default(), elements)

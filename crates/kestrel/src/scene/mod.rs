@@ -253,8 +253,8 @@ impl State {
             && let Some(surface) = self.surfaces.get(icon)
         {
             let origin = (
-                self.seat.position.0.floor() as i32 + surface.offset.0,
-                self.seat.position.1.floor() as i32 + surface.offset.1,
+                self.pointer_target().0.floor() as i32 + surface.offset.0,
+                self.pointer_target().1.floor() as i32 + surface.offset.1,
             );
             self.push_tree(icon, origin, elements, false);
         }
@@ -267,7 +267,6 @@ impl State {
             hotspot,
             base_offset,
         } = &self.seat.cursor
-            && !self.annotation.pointing
             && !self.cursor_on_plane
             && let Some(cursor) = self.surfaces.get(surface)
         {

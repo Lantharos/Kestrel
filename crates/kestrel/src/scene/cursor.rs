@@ -89,7 +89,7 @@ impl State {
 
     pub(super) fn software_cursor_element(&self) -> Option<Element> {
         let cursor = self.software_cursor.as_ref()?;
-        if !self.annotation.pointing && !matches!(self.seat.cursor, Cursor::Shape(_)) {
+        if !matches!(self.seat.cursor, Cursor::Shape(_)) {
             return None;
         }
         let image = &cursor.image;

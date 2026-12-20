@@ -213,6 +213,9 @@ impl State {
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: Cursor) {
+        if self.agent_pointing() {
+            return;
+        }
         match &mut self.seat.pointer_cursor {
             Some(wanted) => {
                 let hidden = cursor == Cursor::Hidden;

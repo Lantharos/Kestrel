@@ -97,7 +97,7 @@ impl State {
         {
             self.damaged = true;
         }
-        let hit = self.scene.hit(&self.surfaces, self.seat.position);
+        let hit = self.scene.hit(&self.surfaces, self.pointer_target());
         let current = self
             .seat
             .drag
@@ -118,7 +118,7 @@ impl State {
         else {
             return;
         };
-        let Some((x, y)) = self.client_position(&target.surface, self.seat.position) else {
+        let Some((x, y)) = self.client_position(&target.surface, self.pointer_target()) else {
             return;
         };
         for device in &target.devices {
@@ -145,7 +145,7 @@ impl State {
             self.surfaces
                 .get(&surface)
                 .map(|known| known.resource.clone()),
-            self.client_position(&surface, self.seat.position),
+            self.client_position(&surface, self.pointer_target()),
         ) else {
             return;
         };

@@ -333,17 +333,21 @@ fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<()
     for event in events {
         let wakes = wakes_displays(&event);
         let moved = pointer_motion(&event);
-        if moved
-            || matches!(
-                event,
-                Event::PointerEnter { .. }
-                    | Event::PointerButton { .. }
-                    | Event::Axis { .. }
-                    | Event::Tablet(_)
-                    | Event::Touch(_)
-            )
+        if !agent
+            && !(moved && state.seat.buttons != 0)
+            && (moved
+                || matches!(
+                    event,
+                    Event::PointerEnter { .. }
+                        | Event::PointerButton { .. }
+                        | Event::Axis { .. }
+                        | Event::AxisSource(_)
+                        | Event::AxisValue120 { .. }
+                        | Event::Tablet(_)
+                        | Event::Touch(_)
+                ))
         {
-            state.tandem_pointer(agent);
+            state.human_pointer();
         }
         if is_input(&event) {
             state.idle.input();
@@ -404,6 +408,7 @@ fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<()
             }
             Event::PointerRelative { time, motion } => state.pointer_relative(time, motion),
             Event::PointerAbsolute { time, x, y } => state.pointer_absolute(time, (x, y)),
+            Event::PointerAt { time, x, y } if agent => state.move_agent(time, (x, y)),
             Event::PointerAt { time, x, y } => state.pointer_at(time, (x, y)),
             Event::PointerButton {
                 time,
@@ -449,7 +454,7 @@ fn handle_input(state: &mut State, events: Vec<Event>, agent: bool) -> Result<()
             Event::Bell => state.access_bell(),
             Event::KeysToggled { feature, enabled } => state.keys_toggled(feature, enabled),
         }
-        if moved {
+        if moved && !agent {
             state.check_corner();
             state.hover_click();
         }

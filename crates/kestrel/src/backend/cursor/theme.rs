@@ -91,7 +91,7 @@ impl Theme {
     }
 
     pub(crate) fn nominal(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<u32> {
-        if matches!(shape, PEN_SHAPE | super::TANDEM_SHAPE) {
+        if shape == PEN_SHAPE {
             let side = (32.0 * (f64::from(self.size) / 24.0 * scale)).round() as u32;
             return (side <= fits.0 && side <= fits.1).then_some(self.size);
         }
@@ -99,9 +99,6 @@ impl Theme {
     }
 
     pub(crate) fn picture(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<Picture> {
-        if shape == super::TANDEM_SHAPE {
-            return super::tandem::picture(self.size, scale, fits);
-        }
         if shape == PEN_SHAPE {
             return dot(self.size, scale, fits);
         }
