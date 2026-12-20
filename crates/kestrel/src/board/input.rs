@@ -9,13 +9,21 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Input {
     pub(super) drag: Option<Drag>,
-    last: Option<(u32, (f64, f64))>,
+    last: Option<Click>,
     hold: Option<u32>,
     tapped: Option<u32>,
     pinch: Option<(View, Option<ObjectId>, Option<View>)>,
     gesture: Option<(Gesture, f64, f64)>,
 }
+struct Click {
+    time: u32,
+    point: (f64, f64),
+    note: Option<u32>,
+    workspace: u64,
+}
+
 pub(super) struct Drag {
+    note: Option<u32>,
     button: u32,
     window: Option<ObjectId>,
     origin: (f64, f64),
@@ -146,13 +154,21 @@ impl State {
                     .boards
                     .input
                     .last
-                    .replace((time, p))
-                    .is_some_and(|(t, q)| {
-                        time.wrapping_sub(t) < 400 && (q.0 - p.0).hypot(q.1 - p.1) < 8.
+                    .replace(Click {
+                        time,
+                        point: p,
+                        note: drag.note,
+                        workspace: self.workspaces.active,
+                    })
+                    .is_some_and(|last| {
+                        last.note == drag.note
+                            && last.workspace == self.workspaces.active
+                            && time.wrapping_sub(last.time) < 400
+                            && (last.point.0 - p.0).hypot(last.point.1 - p.1) < 8.
                     })
                 {
                     self.boards.input.last = None;
-                    self.board_fit();
+                    self.edit_board_note(drag.note, p);
                 }
             }
             return true;
@@ -171,7 +187,13 @@ impl State {
         {
             return false;
         }
+        let note = if button == 272 && target.is_none() {
+            self.note_at(p)
+        } else {
+            None
+        };
         self.boards.input.drag = Some(Drag {
+            note,
             button,
             window: if button == 274 { None } else { target },
             origin: p,
@@ -192,6 +214,16 @@ impl State {
             return true;
         }
         d.moved = true;
+        self.boards.input.last = None;
+        if let Some(id) = d.note {
+            d.origin = p;
+            let scale = self.boards.spaces[&self.workspaces.active].shown_view.scale;
+            self.boards
+                .notes
+                .translate(id, dx as f32 / scale, dy as f32 / scale);
+            self.damaged = true;
+            return true;
+        }
         let Some(id) = &d.window else {
             d.origin = p;
             self.board_pan(dx, dy);
@@ -282,6 +314,7 @@ impl State {
                     && let Some(Some(id)) = self.board_target(p)
                 {
                     self.boards.input.drag = Some(Drag {
+                        note: None,
                         window: Some(id),
                         origin: p,
                         button: 0,

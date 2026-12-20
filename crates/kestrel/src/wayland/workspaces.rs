@@ -8,7 +8,7 @@ use crate::state::State;
 use crate::wayland::unconfined;
 
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(4, ());
+    display.create_global::<State, KestrelWorkspaceManagerV1, ()>(5, ());
 }
 
 impl GlobalDispatch<KestrelWorkspaceManagerV1, ()> for State {
@@ -48,7 +48,13 @@ impl Dispatch<KestrelWorkspaceManagerV1, ()> for State {
         if state.lock.locked {
             return;
         }
+        use kestrel_workspace_manager_v1::Request;
         match request {
+            Request::ManageNotes => state.boards.notes.manage(manager),
+            Request::PlaceNote { surface, id } => {
+                use wayland_server::Resource;
+                state.place_note(manager, surface.id(), id);
+            }
             kestrel_workspace_manager_v1::Request::TrackBoard { progress } => {
                 state.track_board(progress, Some(manager.clone()))
             }
@@ -73,6 +79,7 @@ impl Dispatch<KestrelWorkspaceManagerV1, ()> for State {
     }
 
     fn destroyed(state: &mut Self, _: ClientId, manager: &KestrelWorkspaceManagerV1, _: &()) {
+        state.boards.notes.disconnect(manager);
         state.stop_tracking_board(manager);
         state.workspaces.managers.retain(|known| known != manager);
     }

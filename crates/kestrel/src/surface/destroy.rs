@@ -4,6 +4,7 @@ use crate::state::State;
 
 impl State {
     pub(crate) fn destroy_surface(&mut self, id: &ObjectId) {
+        self.workspaces.dirty |= self.boards.notes.remove(id);
         self.forget_blockers(id);
         self.unlink_subsurface(id);
         self.windows_forget(id);

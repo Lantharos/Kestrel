@@ -2,6 +2,7 @@ mod camera;
 mod grid;
 mod input;
 mod layout;
+mod notes;
 mod touch;
 mod travel;
 use crate::{rect::Rect, scene::Motion, state::State, windows::Window};
@@ -13,6 +14,7 @@ use wayland_server::{Resource, backend::ObjectId};
 
 #[derive(Default)]
 pub(crate) struct Boards {
+    pub(crate) notes: notes::Notes,
     travel: Option<travel::Travel>,
     preview: Option<(u64, Canvas)>,
     pub(crate) progress: f32,
@@ -96,7 +98,7 @@ impl State {
         self.damaged = true;
         self.boards.input = Default::default();
         if shown {
-            canvas.fit = canvas.boxes.is_empty();
+            canvas.fit = canvas.boxes.is_empty() && !self.boards.notes.occupied(key);
             let ids: Vec<_> = self
                 .windows
                 .stack

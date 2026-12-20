@@ -26,7 +26,7 @@ impl State {
         let mut empty: Vec<bool> = workspaces
             .ids
             .iter()
-            .map(|id| !occupied.contains(id))
+            .map(|id| !occupied.contains(id) && !self.boards.notes.occupied(*id))
             .collect();
         if empty.last() == Some(&false) && workspaces.ids.len() < MAX_WORKSPACES {
             let id = workspaces.create();

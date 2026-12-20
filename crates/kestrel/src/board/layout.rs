@@ -137,14 +137,20 @@ impl Canvas {
             self.fit = true
         }
         if first || resized || self.fit {
-            self.view = self.boxes.values().copied().reduce(Rect::union).map_or(
-                View {
-                    x: 0.,
-                    y: 0.,
-                    scale: 1.,
-                },
-                |bounds| View::fit(screen, bounds, 1.),
-            );
+            self.view = self
+                .boxes
+                .values()
+                .copied()
+                .chain(state.note_bounds())
+                .reduce(Rect::union)
+                .map_or(
+                    View {
+                        x: 0.,
+                        y: 0.,
+                        scale: 1.,
+                    },
+                    |bounds| View::fit(screen, bounds, 1.),
+                );
             self.fit = false;
         }
     }

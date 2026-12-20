@@ -22,7 +22,7 @@
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
-  <interface name="kestrel_workspace_manager_v1" version="4">
+  <interface name="kestrel_workspace_manager_v1" version="5">
     <description summary="the workspaces of the main display">
       Workspaces are sets of windows on the main display that the person
       switches between. Windows on other displays and windows kept on every
@@ -105,6 +105,19 @@
     <request name="track_board" since="4">
       <description summary="preview a board gesture">Follow the gesture without changing window state. Finish with set_board, including on cancellation.</description>
       <arg name="progress" type="fixed" summary="zero at the desktop and one at the board"/>
+    </request>
+    <request name="manage_notes" since="5">
+      <description summary="handle inline text editing on the board">The shell owns the editor and text. The compositor keeps the board coordinates.</description>
+    </request>
+    <event name="edit_note" since="5">
+      <arg name="id" type="uint" summary="note identifier, new if not already placed"/>
+      <arg name="x" type="int" summary="global logical x"/>
+      <arg name="y" type="int" summary="global logical y"/>
+    </event>
+    <request name="place_note" since="5">
+      <description summary="attach a bottom layer to a board point">The layer follows the board until its surface is destroyed.</description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="id" type="uint"/>
     </request>
   </interface>
 </protocol>
