@@ -70,6 +70,8 @@ impl State {
             configured: false,
             mapped: false,
             grabbed: false,
+            agent_grab: false,
+            shared_grab: false,
             dismissed: false,
         });
     }
@@ -89,7 +91,8 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
             xdg_popup::Request::Grab { seat, serial } => {
                 let root = state.windows.root_of(surface);
                 let agent_target = state.remote.agent.target.as_ref() == Some(&root);
-                if seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
+                let native = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
+                if native
                     || state.seat.borrowed_by_agent(surface)
                     || (agent_target
                         && state
@@ -98,8 +101,9 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
                             .last_input
                             .is_some_and(|last| serial == 0 || last.wrapping_sub(serial) < 1 << 31))
                 {
-                    if agent_target {
-                        state.remote.agent.popup = Some(surface.clone());
+                    if agent_target && let Some(popup) = state.windows.popup_mut(surface) {
+                        popup.agent_grab = true;
+                        popup.shared_grab = !native;
                     }
                     return;
                 }

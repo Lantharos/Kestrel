@@ -19,6 +19,8 @@ struct Pending {
 }
 
 pub(crate) struct Method {
+    pub(super) agent: bool,
+    serial: u32,
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
     pending: Pending,
@@ -54,19 +56,20 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
         if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, seat } = request
         {
             let resource = data_init.init(input_method, ());
-            if seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
-                || !state.text.methods.is_empty()
-            {
+            let agent = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
+            if state.text.methods.iter().any(|m| m.agent == agent) {
                 resource.unavailable();
                 return;
             }
             state.text.methods.push(Method {
+                agent,
+                serial: 0,
                 resource,
                 grab: None,
                 pending: Pending::default(),
             });
-            if state.active_text_input().is_some() {
-                state.activate_methods();
+            if state.field_for(agent).is_some() {
+                state.activate_methods(agent);
             }
         }
     }
@@ -107,9 +110,13 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                 before_length,
                 after_length,
             } => method.pending.delete = Some((before_length, after_length)),
-            zwp_input_method_v2::Request::Commit { .. } => {
+            zwp_input_method_v2::Request::Commit { serial } => {
                 let pending = std::mem::take(&mut method.pending);
-                state.send_to_field(pending.preedit, pending.delete, pending.commit);
+                if method.serial != serial {
+                    return;
+                }
+                let agent = method.agent;
+                state.send_to_field(agent, pending.preedit, pending.delete, pending.commit);
             }
             zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
                 let grab = data_init.init(keyboard, ());
@@ -131,15 +138,15 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
 }
 
 impl State {
-    pub(crate) fn activate_methods(&mut self) {
-        for method in &self.text.methods {
+    pub(crate) fn activate_methods(&mut self, agent: bool) {
+        for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.resource.activate();
         }
-        self.update_methods();
+        self.update_methods(agent);
     }
 
-    pub(crate) fn update_methods(&mut self) {
-        let Some(field) = self.active_text_input().map(|input| input.current.clone()) else {
+    pub(crate) fn update_methods(&mut self, agent: bool) {
+        let Some(field) = self.field_for(agent).map(|input| input.current.clone()) else {
             return;
         };
         let (hint, purpose) = field
@@ -147,7 +154,7 @@ impl State {
             .unwrap_or((ContentHint::None, ContentPurpose::Normal));
         let sensitive =
             self.lock.locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
-        for method in &self.text.methods {
+        for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
                 method
                     .resource
@@ -157,13 +164,16 @@ impl State {
                 .resource
                 .text_change_cause(field.cause.unwrap_or(ChangeCause::InputMethod));
             method.resource.content_type(hint, purpose);
+            method.serial = method.serial.wrapping_add(1);
             method.resource.done();
         }
     }
 
-    pub(crate) fn deactivate_methods(&mut self) {
-        for method in &self.text.methods {
+    pub(crate) fn deactivate_methods(&mut self, agent: bool) {
+        for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
+            method.pending = Pending::default();
             method.resource.deactivate();
+            method.serial = method.serial.wrapping_add(1);
             method.resource.done();
         }
     }

@@ -164,7 +164,10 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        if !window.tandem_paused && self.seat.borrowed.as_ref() != Some(&window.surface) {
+        if !window.tandem_paused
+            && self.seat.borrowed.as_ref() != Some(&window.surface)
+            && self.protected_menu() != Some(&window.surface)
+        {
             return;
         }
         let Some(images) = self.annotation.strip.images else {

@@ -44,24 +44,32 @@ impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, .. } = request
+        if let zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, seat } =
+            request
         {
-            data_init.init(id, ());
+            data_init.init(
+                id,
+                seat.data::<crate::wayland::seat::tandem::Agent>().is_some(),
+            );
         }
     }
 }
 
-impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
+impl Dispatch<ZwpVirtualKeyboardV1, bool> for State {
     fn request(
         state: &mut Self,
         _: &Client,
         resource: &ZwpVirtualKeyboardV1,
         request: zwp_virtual_keyboard_v1::Request,
-        _: &(),
+        agent: &bool,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
         let id = resource.id();
+        if *agent {
+            state.agent_virtual_key(request, id);
+            return;
+        }
         match request {
             zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
                 state.forget_virtual_keyboard(&id);
@@ -103,17 +111,99 @@ impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
         state: &mut Self,
         _: wayland_server::backend::ClientId,
         resource: &ZwpVirtualKeyboardV1,
-        _: &(),
+        _: &bool,
     ) {
         state.forget_virtual_keyboard(&resource.id());
     }
 }
 
 impl State {
+    fn agent_virtual_key(&mut self, request: zwp_virtual_keyboard_v1::Request, id: ObjectId) {
+        match request {
+            zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
+                self.forget_virtual_keyboard(&id);
+                self.text.virtual_keyboards.push(VirtualKeyboard {
+                    id,
+                    keymap: Keymap { format, fd, size },
+                });
+            }
+            zwp_virtual_keyboard_v1::Request::Destroy => self.forget_virtual_keyboard(&id),
+            _ => {
+                let serial = self.next_serial();
+                let Some(focus) = self.remote.agent.keyboard.as_ref() else {
+                    return;
+                };
+                if self.lock.locked || self.field_for(true).is_none() {
+                    return;
+                }
+                let Some(map) = self.text.virtual_keyboards.iter().find(|k| k.id == id) else {
+                    return;
+                };
+                let keyboards = if self.seat.borrowed.is_some() {
+                    &self.seat.keyboards
+                } else {
+                    &self.remote.agent.keyboards
+                };
+                for keyboard in keyboards.iter().filter(|k| k.id().same_client_as(focus)) {
+                    if self.text.agent_keymap.as_ref() != Some(&id) {
+                        send_keymap(keyboard, &map.keymap);
+                    }
+                    match request {
+                        zwp_virtual_keyboard_v1::Request::Key { time, key, state } => keyboard.key(
+                            serial,
+                            time,
+                            key,
+                            if state == 1 {
+                                KeyState::Pressed
+                            } else {
+                                KeyState::Released
+                            },
+                        ),
+                        zwp_virtual_keyboard_v1::Request::Modifiers {
+                            mods_depressed,
+                            mods_latched,
+                            mods_locked,
+                            group,
+                        } => keyboard.modifiers(
+                            serial,
+                            mods_depressed,
+                            mods_latched,
+                            mods_locked,
+                            group,
+                        ),
+                        _ => {}
+                    }
+                }
+                self.text.agent_keymap = Some(id);
+            }
+        }
+    }
+
+    pub(crate) fn restore_agent_keymap(&mut self) {
+        if self.text.agent_keymap.take().is_none() {
+            return;
+        }
+        if let Some(focus) = &self.remote.agent.keyboard
+            && let Some(original) = &self.seat.keymap
+        {
+            let keyboards = if self.seat.borrowed.is_some() {
+                &self.seat.keyboards
+            } else {
+                &self.remote.agent.keyboards
+            };
+            for keyboard in keyboards.iter().filter(|k| k.id().same_client_as(focus)) {
+                send_keymap(keyboard, original);
+            }
+        }
+    }
+
     fn forget_virtual_keyboard(&mut self, id: &ObjectId) {
         self.text
             .virtual_keyboards
             .retain(|keyboard| &keyboard.id != id);
+        if self.text.agent_keymap.as_ref() == Some(id) {
+            self.restore_agent_keymap();
+        }
         if self.text.borrowed_keymap.as_ref() == Some(id) {
             self.return_keymap();
         }

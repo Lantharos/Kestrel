@@ -28,6 +28,7 @@ pub(crate) struct Text {
     pub(crate) methods: Vec<Method>,
     pub(crate) popups: Vec<InputPopup>,
     pub(crate) virtual_keyboards: Vec<VirtualKeyboard>,
+    pub(crate) agent_keymap: Option<wayland_server::backend::ObjectId>,
     pub(crate) borrowed_keymap: Option<wayland_server::backend::ObjectId>,
     pub(crate) input_modes: Vec<KestrelInputModeV1>,
     pub(crate) pointing: Pointing,

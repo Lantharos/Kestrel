@@ -23,11 +23,11 @@ pub(crate) struct Agent {
     pub(crate) devices: Vec<wayland_server::protocol::wl_data_device::WlDataDevice>,
     pub(crate) last_input: Option<u32>,
     pub(crate) selection: Option<crate::seat::Selection>,
-    pub(crate) popup: Option<ObjectId>,
+    swallowed: Option<u32>,
     pub(crate) drag: Option<crate::seat::Drag>,
     pub(crate) press: Option<u32>,
     pub(crate) pointer: Option<ObjectId>,
-    keyboard: Option<ObjectId>,
+    pub(crate) keyboard: Option<ObjectId>,
 }
 
 impl Remote {
@@ -62,7 +62,30 @@ impl State {
         }
     }
 
+    pub(crate) fn protected_menu(&self) -> Option<&ObjectId> {
+        self.remote.agent.target.as_ref().filter(|_| {
+            self.windows
+                .popups
+                .iter()
+                .any(|p| p.shared_grab && p.mapped)
+        })
+    }
+
+    fn dismiss_agent_menus(&mut self) {
+        while let Some(id) = self
+            .windows
+            .popups
+            .iter()
+            .find(|p| p.agent_grab && p.mapped && !p.dismissed)
+            .map(|p| p.surface.clone())
+        {
+            self.dismiss_popup(&id);
+        }
+    }
+
     pub(crate) fn leave_agent_seat(&mut self) {
+        self.restore_agent_keymap();
+        self.agent_text_focus(None);
         self.remote.agent.press = None;
         self.cancel_agent_drag();
         self.route_input(None);
@@ -82,9 +105,8 @@ impl State {
         } else {
             self.set_agent_selection(None);
         }
-        if let Some(id) = self.remote.agent.popup.take() {
-            self.dismiss_popup(&id);
-        }
+        self.remote.agent.swallowed = None;
+        self.dismiss_agent_menus();
         let Some(target) = self.remote.agent.target.take() else {
             return;
         };
@@ -121,6 +143,46 @@ impl State {
         self.damaged = true;
     }
 
+    fn focus_agent_keyboard(&mut self, window: &ObjectId, serial: u32) -> bool {
+        self.restore_agent_keymap();
+        let focus = self
+            .windows
+            .popups
+            .iter()
+            .rev()
+            .find(|p| p.agent_grab && p.mapped)
+            .map(|p| &p.surface)
+            .unwrap_or(window);
+        if self.remote.agent.keyboard.as_ref() != Some(focus) {
+            let Some(surface) = self.surfaces.get(focus) else {
+                return false;
+            };
+            let keyboards = if self.seat.borrowed.is_some() {
+                &self.seat.keyboards
+            } else {
+                &self.remote.agent.keyboards
+            };
+            for k in keyboards.iter().filter(|k| k.id().same_client_as(window)) {
+                if let Some(old) = self
+                    .remote
+                    .agent
+                    .keyboard
+                    .as_ref()
+                    .and_then(|id| self.surfaces.get(id))
+                {
+                    k.leave(serial, &old.resource)
+                }
+                k.enter(serial, &surface.resource, Vec::new());
+                k.modifiers(serial, 0, 0, 0, 0);
+            }
+            let focus = focus.clone();
+            self.agent_text_focus(Some(&focus));
+            self.remote.agent.keyboard = Some(focus);
+            self.announce_agent_selection();
+        }
+        true
+    }
+
     pub(crate) fn agent_input(&mut self, window: &ObjectId, input: &Injected) -> bool {
         let serial = self.next_serial();
         if matches!(input, Injected::Key { pressed: true, .. })
@@ -130,45 +192,13 @@ impl State {
         }
         match input {
             Injected::Key { time, key, pressed } => {
-                let focus = self
-                    .remote
-                    .agent
-                    .popup
-                    .as_ref()
-                    .filter(|id| {
-                        self.windows
-                            .popup(id)
-                            .is_some_and(|p| p.mapped && !p.dismissed)
-                    })
-                    .unwrap_or(window);
-                if self.remote.agent.keyboard.as_ref() != Some(focus) {
-                    let Some(surface) = self.surfaces.get(focus) else {
-                        return false;
-                    };
-                    let keyboards = if self.seat.borrowed.is_some() {
-                        &self.seat.keyboards
-                    } else {
-                        &self.remote.agent.keyboards
-                    };
-                    for k in keyboards.iter().filter(|k| k.id().same_client_as(window)) {
-                        if let Some(old) = self
-                            .remote
-                            .agent
-                            .keyboard
-                            .as_ref()
-                            .and_then(|id| self.surfaces.get(id))
-                        {
-                            k.leave(serial, &old.resource)
-                        }
-                        k.enter(serial, &surface.resource, Vec::new());
-                        k.modifiers(serial, 0, 0, 0, 0);
-                    }
-                    self.remote.agent.keyboard = Some(focus.clone());
-                    self.announce_agent_selection();
+                if !self.focus_agent_keyboard(window, serial) {
+                    return false;
                 }
                 let Some(symbols) = &self.shortcuts.symbols else {
                     return false;
                 };
+                let grab = self.keyboard_grab(true).cloned();
                 let agent = &mut self.remote.agent;
                 let keys = agent.keys.get_or_insert_with(|| symbols.independent_keys());
                 let changed = keys.update_key(
@@ -184,25 +214,30 @@ impl State {
                 } else {
                     &agent.keyboards
                 };
-                for k in keyboards.iter().filter(|k| k.id().same_client_as(window)) {
-                    k.key(
-                        serial,
-                        *time,
-                        *key,
-                        if *pressed {
-                            KeyState::Pressed
-                        } else {
-                            KeyState::Released
-                        },
-                    );
-                    if changed != 0 {
-                        k.modifiers(
-                            serial,
-                            keys.serialize_mods(xkb::STATE_MODS_DEPRESSED),
-                            keys.serialize_mods(xkb::STATE_MODS_LATCHED),
-                            keys.serialize_mods(xkb::STATE_MODS_LOCKED),
-                            keys.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
-                        );
+                let state = if *pressed {
+                    KeyState::Pressed
+                } else {
+                    KeyState::Released
+                };
+                let modifiers = (changed != 0).then(|| {
+                    (
+                        keys.serialize_mods(xkb::STATE_MODS_DEPRESSED),
+                        keys.serialize_mods(xkb::STATE_MODS_LATCHED),
+                        keys.serialize_mods(xkb::STATE_MODS_LOCKED),
+                        keys.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
+                    )
+                });
+                if let Some(grab) = grab {
+                    grab.key(serial, *time, *key, state);
+                    if let Some((d, l, k, g)) = modifiers {
+                        grab.modifiers(serial, d, l, k, g);
+                    }
+                    return true;
+                }
+                for keyboard in keyboards.iter().filter(|k| k.id().same_client_as(window)) {
+                    keyboard.key(serial, *time, *key, state);
+                    if let Some((d, l, k, g)) = modifiers {
+                        keyboard.modifiers(serial, d, l, k, g);
                     }
                 }
             }
@@ -269,12 +304,30 @@ impl State {
                     self.remote.agent.pointer = Some(hit);
                     return true;
                 }
-                let pointers = if self.seat.borrowed.is_some() {
-                    &self.seat.pointers
-                } else {
-                    &self.remote.agent.pointers
-                };
-                if let Event::PointerButton { pressed, .. } = **event {
+                if let Event::PointerButton {
+                    pressed, button, ..
+                } = **event
+                {
+                    if !pressed && self.remote.agent.swallowed == Some(button) {
+                        self.remote.agent.swallowed = None;
+                        return true;
+                    }
+                    if pressed
+                        && self.windows.popups.iter().any(|p| p.agent_grab && p.mapped)
+                        && self
+                            .remote
+                            .agent
+                            .pointer
+                            .as_ref()
+                            .is_some_and(|id| self.windows.popup(&self.root_surface(id)).is_none())
+                    {
+                        self.dismiss_agent_menus();
+                        self.remote.agent.swallowed = Some(button);
+                        return true;
+                    }
+                    if pressed && !self.focus_agent_keyboard(window, serial) {
+                        return false;
+                    }
                     self.remote.agent.press = pressed.then_some(serial);
                     if !pressed && self.remote.agent.drag.as_ref().is_some_and(|d| !d.dropped) {
                         self.complete_drop(true);
@@ -287,6 +340,11 @@ impl State {
                 if self.windows.root_of(&self.root_surface(hit)) != *window {
                     return false;
                 }
+                let pointers = if self.seat.borrowed.is_some() {
+                    &self.seat.pointers
+                } else {
+                    &self.remote.agent.pointers
+                };
                 for p in pointers.iter().filter(|p| p.id().same_client_as(window)) {
                     match **event {
                         Event::PointerButton {

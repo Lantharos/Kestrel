@@ -235,6 +235,8 @@ impl State {
         {
             popup.dismissed = true;
             popup.grabbed = false;
+            popup.agent_grab = false;
+            popup.shared_grab = false;
             popup.popup.popup_done();
         }
         self.refocus();
@@ -246,6 +248,8 @@ impl State {
         if let Some(popup) = self.windows.popup_mut(id) {
             popup.mapped = false;
             popup.grabbed = false;
+            popup.agent_grab = false;
+            popup.shared_grab = false;
         }
         self.refocus();
         self.damaged = true;

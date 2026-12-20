@@ -49,7 +49,12 @@ impl State {
         if self.lock.locked
             || !self.annotation.observing()
             || self.tandem_paused(window)
-            || self.windows.exclusive_focus().is_some()
+            || self.windows.exclusive_layer().is_some()
+            || self
+                .windows
+                .popups
+                .iter()
+                .any(|p| p.grabbed && p.mapped && p.surface.same_client_as(window))
         {
             return Some(Reason::Elsewhere);
         }

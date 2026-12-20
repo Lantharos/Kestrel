@@ -12,6 +12,7 @@ use crate::state::State;
 use crate::surface::Role;
 
 pub(crate) struct InputPopup {
+    agent: bool,
     resource: ZwpInputPopupSurfaceV2,
     pub(crate) surface: ObjectId,
     told: Option<Rect>,
@@ -55,6 +56,11 @@ impl State {
         }
         popup.role = Role::InputPopup;
         self.text.popups.push(InputPopup {
+            agent: self
+                .text
+                .methods
+                .iter()
+                .any(|m| m.agent && &m.resource == method),
             resource,
             surface: surface.id(),
             told: None,
@@ -66,8 +72,8 @@ impl State {
         self.damaged = true;
     }
 
-    fn text_cursor(&self, elements: &[Element]) -> Option<Rect> {
-        let input = self.active_text_input()?;
+    fn text_cursor(&self, elements: &[Element], agent: bool) -> Option<Rect> {
+        let input = self.field_for(agent)?;
         let (x, y, width, height) = input.current.cursor?;
         let focus = input.focus.as_ref()?;
         let field = elements
@@ -86,7 +92,7 @@ impl State {
         popup: &InputPopup,
         elements: &[Element],
     ) -> Option<(i32, i32)> {
-        let cursor = self.text_cursor(elements)?;
+        let cursor = self.text_cursor(elements, popup.agent)?;
         let (width, height) = self.surfaces.get(&popup.surface)?.size()?;
         let output = self
             .output_at((f64::from(cursor.x0), f64::from(cursor.y0)))?
@@ -102,10 +108,11 @@ impl State {
     }
 
     pub(crate) fn tell_input_popups(&mut self) {
-        let Some(cursor) = self.text_cursor(&self.scene.elements) else {
-            return;
-        };
+        let cursors = [false, true].map(|agent| self.text_cursor(&self.scene.elements, agent));
         for popup in &mut self.text.popups {
+            let Some(cursor) = cursors[usize::from(popup.agent)] else {
+                continue;
+            };
             let Some(shown) = self
                 .scene
                 .elements

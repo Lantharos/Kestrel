@@ -22,6 +22,7 @@ pub(crate) struct TextInput {
     pub(crate) resource: ZwpTextInputV3,
     pub(crate) focus: Option<ObjectId>,
     agent: bool,
+    agent_seat: bool,
     pending: Field,
     enabling: bool,
     composing: bool,
@@ -60,9 +61,11 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
     ) {
         if let zwp_text_input_manager_v3::Request::GetTextInput { id, seat } = request {
             let resource = data_init.init(id, ());
+            let agent_seat = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
             let mut input = TextInput {
-                resource,
-                agent: seat.data::<crate::wayland::seat::tandem::Agent>().is_some(),
+                resource: resource.clone(),
+                agent: agent_seat || state.seat.borrowed_by_agent(&resource.id()),
+                agent_seat,
                 focus: None,
                 pending: Field::default(),
                 enabling: false,
@@ -70,9 +73,16 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
                 current: Field::default(),
                 commits: 0,
             };
-            if !input.agent
-                && let Some(focus) = state.seat.keyboard_focus.clone()
-                && !state.seat.borrowed_by_agent(&focus)
+            let target = if input.agent {
+                state.remote.agent.keyboard.as_ref()
+            } else {
+                state
+                    .seat
+                    .keyboard_focus
+                    .as_ref()
+                    .filter(|id| !state.seat.borrowed_by_agent(id))
+            };
+            if let Some(focus) = target.cloned()
                 && focus.same_client_as(&input.resource.id())
                 && let Some(surface) = state.surfaces.get(&focus)
             {
@@ -147,7 +157,11 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 let enabled = input.current.enabled;
                 state.damaged |= !state.text.popups.is_empty();
                 if input.focus.is_some() {
-                    state.field_committed(resource.id(), was_enabled, enabled);
+                    let agent = input.agent;
+                    state.field_committed(resource.id(), was_enabled, enabled, agent);
+                    if agent {
+                        return;
+                    }
                     state.lift_for_text();
                     if caret_moved && enabled {
                         state.follow_caret(resource);
@@ -207,20 +221,29 @@ fn known<T>(value: WEnum<T>) -> Option<T> {
 
 impl State {
     pub(crate) fn active_text_input(&self) -> Option<&TextInput> {
-        self.text.inputs.iter().find(|input| input.active())
+        self.field_for(false)
     }
 
-    fn field_committed(&mut self, input: ObjectId, was_enabled: bool, enabled: bool) {
+    pub(super) fn field_for(&self, agent: bool) -> Option<&TextInput> {
+        self.text
+            .inputs
+            .iter()
+            .find(|input| input.agent == agent && input.active())
+    }
+
+    fn field_committed(&mut self, input: ObjectId, was_enabled: bool, enabled: bool, agent: bool) {
         let active = self
-            .active_text_input()
+            .field_for(agent)
             .is_some_and(|active| active.resource.id() == input);
         match (was_enabled, enabled) {
-            (false, true) if active => self.activate_methods(),
-            (true, false) => self.deactivate_methods(),
-            (true, true) if active => self.update_methods(),
+            (false, true) if active => self.activate_methods(agent),
+            (true, false) => self.deactivate_methods(agent),
+            (true, true) if active => self.update_methods(agent),
             _ => {}
         }
-        self.secret_field_changed();
+        if !agent {
+            self.secret_field_changed();
+        }
     }
 
     fn follow_caret(&mut self, resource: &ZwpTextInputV3) {
@@ -252,21 +275,33 @@ impl State {
     }
 
     fn forget_text_input(&mut self, resource: &ZwpTextInputV3) {
-        let active = self
-            .active_text_input()
-            .is_some_and(|active| &active.resource == resource);
+        let Some(input) = self.text.inputs.iter().find(|i| &i.resource == resource) else {
+            return;
+        };
+        let agent = input.agent;
+        let active = input.active();
         self.text.inputs.retain(|input| &input.resource != resource);
         if active {
-            self.deactivate_methods();
+            self.deactivate_methods(agent);
         }
-        self.secret_field_changed();
-        self.lift_for_text();
+        if !agent {
+            self.secret_field_changed();
+            self.lift_for_text();
+        }
     }
 
     pub(crate) fn text_focus_moved(&mut self, from: Option<&ObjectId>, to: Option<&ObjectId>) {
-        let was_active = self.active_text_input().is_some();
+        self.move_field(false, from, to)
+    }
+    pub(crate) fn agent_text_focus(&mut self, to: Option<&ObjectId>) {
+        let from = self.remote.agent.keyboard.clone();
+        self.move_field(true, from.as_ref(), to)
+    }
+    fn move_field(&mut self, agent: bool, from: Option<&ObjectId>, to: Option<&ObjectId>) {
+        let was_active = self.field_for(agent).is_some();
         for input in &mut self.text.inputs {
-            if input.agent {
+            let borrowed = self.seat.borrowed_by_agent(&input.resource.id());
+            if input.agent_seat != (agent && !borrowed) || (!agent && borrowed) {
                 continue;
             }
             if input.focus.is_some() && input.focus.as_ref() == from {
@@ -280,28 +315,37 @@ impl State {
                 input.composing = false;
             }
             if let Some(to) = to
-                && !self.seat.borrowed_by_agent(to)
+                && (agent || !self.seat.borrowed_by_agent(to))
                 && to.same_client_as(&input.resource.id())
                 && let Some(surface) = self.surfaces.get(to)
             {
+                input.agent = agent;
                 input.resource.enter(&surface.resource);
                 input.focus = Some(to.clone());
             }
         }
         if was_active {
-            self.deactivate_methods();
+            self.deactivate_methods(agent);
         }
-        self.secret_field_changed();
-        self.lift_for_text();
+        if !agent {
+            self.secret_field_changed();
+            self.lift_for_text();
+        }
     }
 
     pub(crate) fn send_to_field(
         &mut self,
+        agent: bool,
         preedit: Option<(String, i32, i32)>,
         delete: Option<(u32, u32)>,
         commit: Option<String>,
     ) {
-        let Some(input) = self.text.inputs.iter_mut().find(|input| input.active()) else {
+        let Some(input) = self
+            .text
+            .inputs
+            .iter_mut()
+            .find(|input| input.agent == agent && input.active())
+        else {
             return;
         };
         let resource = &input.resource;

@@ -174,7 +174,7 @@ impl State {
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
         self.prepare_ink()?;
-        if self.seat.borrowed.is_some() {
+        if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
             self.load_strip()?;
         }
         if self.annotation.desktop && self.annotation.perimeter.is_none() {

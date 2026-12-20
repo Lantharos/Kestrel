@@ -118,19 +118,26 @@ impl State {
             ..
         } = event
         {
-            let candidate = self.seat.borrowed.clone().or_else(|| {
-                self.windows
-                    .stack
-                    .iter()
-                    .rev()
-                    .find(|w| w.visible() && w.tandem_paused)
-                    .map(|w| w.surface.clone())
-            });
+            let candidate = self
+                .protected_menu()
+                .cloned()
+                .or_else(|| self.seat.borrowed.clone())
+                .or_else(|| {
+                    self.windows
+                        .stack
+                        .iter()
+                        .rev()
+                        .find(|w| w.visible() && w.tandem_paused)
+                        .map(|w| w.surface.clone())
+                });
             if let Some(window) = candidate {
                 self.remote.takeover_held = true;
                 self.toggle_agent(window);
                 return true;
             }
+        }
+        if self.protected_menu().is_some() && matches!(event, Event::PointerButton { .. }) {
+            return false;
         }
         let Some(window) = self.seat.borrowed.clone() else {
             return false;

@@ -12,18 +12,19 @@ impl Windows {
             .rev()
             .find(|popup| popup.grabbed && popup.mapped)
             .map(|popup| &popup.surface);
-        let layer = || {
-            self.layers
-                .iter()
-                .rev()
-                .find(|layer| {
-                    layer.mapped
-                        && layer.current.layer >= LAYER_TOP
-                        && layer.current.keyboard == KEYBOARD_EXCLUSIVE
-                })
-                .map(|layer| &layer.surface)
-        };
-        popup.or_else(layer)
+        popup.or_else(|| self.exclusive_layer())
+    }
+
+    pub(crate) fn exclusive_layer(&self) -> Option<&ObjectId> {
+        self.layers
+            .iter()
+            .rev()
+            .find(|layer| {
+                layer.mapped
+                    && layer.current.layer >= LAYER_TOP
+                    && layer.current.keyboard == KEYBOARD_EXCLUSIVE
+            })
+            .map(|layer| &layer.surface)
     }
 
     pub(crate) fn restack(&mut self) {

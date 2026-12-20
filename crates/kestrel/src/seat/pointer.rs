@@ -301,7 +301,13 @@ impl State {
                 self.start_resize(&edge.window, edge.edges);
                 return;
             }
-            if self.activate_under(self.seat.pointer_focus.clone()) {
+            if self.protected_menu().is_some_and(|target| {
+                self.seat
+                    .pointer_focus
+                    .as_ref()
+                    .is_some_and(|focus| self.windows.root_of(&self.root_surface(focus)) == *target)
+            }) || self.activate_under(self.seat.pointer_focus.clone())
+            {
                 self.seat.swallowed.push(button);
                 return;
             }

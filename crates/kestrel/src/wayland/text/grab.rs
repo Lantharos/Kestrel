@@ -43,7 +43,12 @@ impl State {
             grab.keymap(format, keymap.fd.as_fd(), keymap.size);
         }
         grab.repeat_info(self.seat.repeat.0, self.seat.repeat.1);
-        let [depressed, latched, locked, group] = self.seat.modifiers;
+        let agent = self
+            .text
+            .methods
+            .iter()
+            .any(|m| &m.resource == method && m.agent);
+        let [depressed, latched, locked, group] = if agent { [0; 4] } else { self.seat.modifiers };
         grab.modifiers(self.next_serial(), depressed, latched, locked, group);
         if let Some(method) = self
             .text
@@ -63,17 +68,18 @@ impl State {
         }
     }
 
-    fn keyboard_grab(&self) -> Option<&Grab> {
-        self.active_text_input()?;
+    pub(crate) fn keyboard_grab(&self, agent: bool) -> Option<&Grab> {
+        self.field_for(agent)?;
         self.text
             .methods
             .iter()
+            .filter(|m| m.agent == agent)
             .find_map(|method| method.grab.as_ref())
     }
 
     pub(crate) fn grab_key(&mut self, time: u32, key: u32, pressed: bool) -> bool {
         let serial = self.next_serial();
-        let Some(grab) = self.keyboard_grab() else {
+        let Some(grab) = self.keyboard_grab(false) else {
             return false;
         };
         let state = if pressed {
@@ -87,7 +93,7 @@ impl State {
 
     pub(crate) fn grab_modifiers(&mut self, modifiers: [u32; 4]) {
         let serial = self.next_serial();
-        if let Some(grab) = self.keyboard_grab() {
+        if let Some(grab) = self.keyboard_grab(false) {
             let [depressed, latched, locked, group] = modifiers;
             grab.modifiers(serial, depressed, latched, locked, group);
         }

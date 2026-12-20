@@ -53,7 +53,7 @@ impl State {
             let mut remaining = request.text.as_str();
             while !remaining.is_empty() {
                 let (chunk, rest) = remaining.split_at(remaining.floor_char_boundary(4000));
-                self.send_to_field(None, None, Some(chunk.to_owned()));
+                self.send_to_field(false, None, None, Some(chunk.to_owned()));
                 remaining = rest;
             }
         } else if let Err(error) = self.insert_keys(&focus, &request.text) {
