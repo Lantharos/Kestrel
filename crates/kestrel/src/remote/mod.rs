@@ -36,6 +36,7 @@ struct Session {
     resource: KestrelRemoteInputSessionV1,
     aims: Vec<Aim>,
     confined: bool,
+    parked: Option<Parked>,
     clipboard: Option<crate::seat::Selection>,
 }
 
@@ -51,6 +52,7 @@ impl State {
             resource,
             aims: Vec::new(),
             confined: false,
+            parked: None,
             clipboard: None,
         });
     }
@@ -97,6 +99,7 @@ impl State {
         else {
             return;
         };
+        session.parked = None;
         session.aims.clear();
         if let Some(window) = self
             .windows
@@ -253,6 +256,11 @@ impl State {
     }
 
     pub(crate) fn remote_keymap_changed(&mut self) {
+        for session in &mut self.remote.sessions {
+            if let Some(saved) = &mut session.parked {
+                saved.keys = None;
+            }
+        }
         let Some(keymap) = self.seat.keymap.as_ref() else {
             return;
         };
@@ -322,5 +330,24 @@ impl State {
         } else {
             released
         }
+    }
+}
+
+struct Parked {
+    window: wayland_server::backend::ObjectId,
+    position: Option<(f64, f64)>,
+    keys: Option<xkbcommon::xkb::State>,
+}
+
+impl Remote {
+    pub(crate) fn parked_pointer(
+        &self,
+        window: &wayland_server::backend::ObjectId,
+    ) -> Option<(f64, f64)> {
+        self.sessions
+            .iter()
+            .filter_map(|s| s.parked.as_ref())
+            .find(|saved| saved.window == *window)?
+            .position
     }
 }

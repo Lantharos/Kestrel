@@ -22,6 +22,8 @@ pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
     ink: ink::Ink,
+    since: Option<std::time::Instant>,
+    mark_until: Option<std::time::Instant>,
     stroke: Vec<i32>,
     pointer: pointer::Pointer,
     strip: strip::Strip,
@@ -51,6 +53,7 @@ impl State {
         }
         state.observer = (mode != 0).then_some(manager);
         state.desktop = mode == 2;
+        state.since = (mode != 0).then(std::time::Instant::now);
         state.mark = None;
         state.start = None;
         state.stroke.clear();
@@ -76,7 +79,13 @@ impl State {
             return;
         };
         let bounded = area.intersect(Rect::new(0, 0, frame.width(), frame.height()));
-        self.clear_ink();
+        if bounded.is_empty() {
+            self.clear_ink()
+        } else {
+            self.clear_layer(0)
+        }
+        self.annotation.mark_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(15));
         self.annotation.mark = (!bounded.is_empty()).then(|| (id.clone(), bounded));
         self.damaged = true;
     }
@@ -173,14 +182,23 @@ impl State {
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
+        self.expire_ink();
+        if self
+            .annotation
+            .mark_until
+            .is_some_and(|t| t <= std::time::Instant::now())
+        {
+            self.annotation.mark = None;
+            self.annotation.mark_until = None;
+        }
         self.prepare_ink()?;
         if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
             self.load_strip()?;
         }
-        if self.annotation.desktop && self.annotation.perimeter.is_none() {
+        if self.annotation.observing() && self.annotation.perimeter.is_none() {
             self.annotation.perimeter = Some(self.glow_texture(Glow::Desktop)?);
         }
-        if self.annotation.mark.is_some() && self.annotation.highlight.is_none() {
+        if self.annotation.observing() && self.annotation.highlight.is_none() {
             self.annotation.highlight = Some(self.glow_texture(Glow::Mark)?);
         }
         Ok(())
@@ -211,7 +229,12 @@ impl State {
     }
 
     pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
-        if self.annotation.desktop && !self.lock.locked {
+        if self.annotation.observing() && !self.lock.locked {
+            if self.windows.exclusive_focus().is_none()
+                && let Some(output) = self.main_output()
+            {
+                self.draw_layer(2, None, output.rect(), Motion::default(), elements);
+            }
             for output in &self.outputs {
                 self.outline(Glow::Desktop, output.rect(), Motion::default(), elements)
             }
@@ -228,11 +251,20 @@ impl State {
         if self.lock.locked || !self.annotation.observing() {
             return;
         }
+        if self.remote.agent.target.as_ref() == Some(&window.surface) {
+            let mut edge = motion;
+            edge.opacity *= 0.55;
+            self.outline(Glow::Mark, frame, edge, elements);
+        }
         self.draw_strip(window, frame, motion, elements);
         let frame = self.with_popups(&window.surface, frame);
         self.draw_ink(window, frame, motion, elements);
         if self.remote.agent.target.as_ref() == Some(&window.surface) {
-            self.draw_agent(elements, frame, motion);
+            self.draw_agent(self.agent_position(), elements, frame, motion);
+        } else if !window.tandem_paused
+            && let Some(point) = self.remote.parked_pointer(&window.surface)
+        {
+            self.draw_agent(Some(point), elements, frame, motion);
         }
         if let Some((id, area)) = &self.annotation.mark
             && *id == window.surface
@@ -252,7 +284,18 @@ impl State {
         };
         let Some(texture) = texture else { return };
         glow.patches(area, |rect, source| {
+            let mut motion = motion;
+            if let Glow::Desktop = glow
+                && let Some(start) = self.annotation.since
+            {
+                let phase = start.elapsed().as_secs_f32() * 1.9
+                    + (rect.x0 - area.x0) as f32 * 0.002
+                    + (rect.y0 - area.y0) as f32 * 0.003;
+                motion.opacity *=
+                    (0.81 + 0.18 * phase.sin()) * if self.annotation.desktop { 1. } else { 0.42 };
+            }
             elements.push(Element {
+                board: false,
                 surface: ObjectId::null(),
                 window: None,
                 rect,

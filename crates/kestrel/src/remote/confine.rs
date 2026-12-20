@@ -1,8 +1,7 @@
 use kestrel_protocols::remote_input::server::kestrel_remote_input_session_v1::{
     KestrelRemoteInputSessionV1, Reason,
 };
-use wayland_server::Resource;
-use wayland_server::backend::ObjectId;
+use wayland_server::{Resource, backend::ObjectId};
 
 use crate::remote::Injected;
 use crate::state::State;
@@ -82,24 +81,83 @@ impl State {
             return Some(Reason::Held);
         }
 
-        if self
+        let switching = self
             .remote
             .agent
             .connection
-            .is_some_and(|token| token != confined.token)
+            .is_some_and(|token| token != confined.token);
+        if switching
+            && (self.remote.agent.press.is_some()
+                || self.remote.agent.drag.is_some()
+                || self
+                    .windows
+                    .popups
+                    .iter()
+                    .any(|p| p.agent_grab && p.mapped && !p.dismissed)
+                || self
+                    .remote
+                    .agent
+                    .target
+                    .as_ref()
+                    .is_some_and(|id| id.same_client_as(window)))
+        {
+            return Some(Reason::Held);
+        }
+        if self.remote.sessions.iter().any(|s| {
+            s.resource != confined.session
+                && s.parked
+                    .as_ref()
+                    .is_some_and(|p| p.window.same_client_as(window))
+        }) {
+            return Some(Reason::Held);
+        }
+        if switching
             || self.remote.agent.target.as_ref() != Some(window)
             || separate == self.seat.borrowed.is_some()
         {
+            if switching && let Some(old) = self.remote.agent.target.clone() {
+                let position = self.agent_position();
+                if let Some(connection) = self
+                    .remote
+                    .connections
+                    .iter()
+                    .find(|c| Some(c.token) == self.remote.agent.connection)
+                    && let Some(session) = self
+                        .remote
+                        .sessions
+                        .iter_mut()
+                        .find(|s| s.resource.id() == connection.session)
+                {
+                    session.parked = Some(super::Parked {
+                        window: old,
+                        position,
+                        keys: self.remote.agent.keys.take(),
+                    });
+                }
+            }
             self.clear_agent();
             if !separate {
                 self.borrow_client(window);
             }
-            self.remote.agent.selection = self
+            let Some(session) = self
                 .remote
                 .sessions
                 .iter_mut()
                 .find(|s| s.resource == confined.session)
-                .and_then(|s| s.clipboard.take());
+            else {
+                return Some(Reason::Elsewhere);
+            };
+            self.remote.agent.selection = session.clipboard.take();
+            if let Some(saved) = session
+                .parked
+                .take()
+                .filter(|saved| saved.window == *window)
+            {
+                self.remote.agent.keys = saved.keys;
+                if let Some(position) = saved.position {
+                    self.place_agent(position);
+                }
+            }
             self.remote.agent.target = Some(window.clone());
             self.configure_window(window);
             self.damaged = true;

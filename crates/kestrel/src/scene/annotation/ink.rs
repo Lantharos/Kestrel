@@ -11,8 +11,12 @@ use wayland_server::Resource;
 #[derive(Default)]
 pub(super) struct Ink {
     worker: Option<Worker>,
+    layers: [Layer; 3],
+}
+#[derive(Default)]
+struct Layer {
     pending: Option<Job>,
-    image: Option<(ObjectId, TextureId, Rect, bool)>,
+    image: Option<(ObjectId, TextureId, Rect, std::time::Instant)>,
     generation: u64,
 }
 
@@ -29,6 +33,7 @@ struct Picture {
     size: (u32, u32),
 }
 struct Job {
+    layer: usize,
     generation: u64,
     id: ObjectId,
     kind: String,
@@ -39,7 +44,7 @@ struct Job {
 
 impl Job {
     fn render(&self) -> Option<Picture> {
-        if matches!(self.kind.as_str(), "label" | "say") {
+        if matches!(self.kind.as_str(), "label" | "say" | "caption") {
             let label = strip::message(&self.font, &self.text);
             let x = self.points.first().copied().unwrap_or(0);
             let y = self.points.get(1).copied().unwrap_or(0);
@@ -106,7 +111,7 @@ impl Job {
             -(rect.x0 as f32) * scale,
             -(rect.y0 as f32) * scale,
         );
-        for (width, color) in [(6., [255, 255, 255, 220]), (3.5, [255, 101, 76, 255])] {
+        for (width, color) in [(6., [255, 255, 255, 220]), (3.5, [76, 101, 255, 255])] {
             let mut paint = Paint::default();
             paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
             let stroke = Stroke {
@@ -116,6 +121,9 @@ impl Job {
                 ..Default::default()
             };
             image.stroke_path(&path, &paint, &stroke, transform, None);
+        }
+        for pixel in image.data_mut().as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
         }
         Some(Picture {
             rect,
@@ -127,7 +135,13 @@ impl Job {
 
 impl State {
     pub(super) fn clear_ink(&mut self) {
-        let ink = &mut self.annotation.ink;
+        for index in 0..3 {
+            self.clear_layer(index)
+        }
+    }
+
+    pub(super) fn clear_layer(&mut self, index: usize) {
+        let ink = &mut self.annotation.ink.layers[index];
         ink.generation = ink.generation.wrapping_add(1);
         ink.pending = None;
         if let Some((_, texture, ..)) = ink.image.take() {
@@ -156,10 +170,41 @@ impl State {
         {
             return;
         }
-        self.annotation.mark = None;
-        let ink = &mut self.annotation.ink;
+        let layer = usize::from(kind == "say");
+        self.queue_ink(id, layer, kind, points, text);
+    }
+
+    pub(crate) fn caption(&mut self, manager: ObjectId, text: String) {
+        if text.is_empty() {
+            self.clear_layer(2);
+            return;
+        }
+        if text.len() <= 240 && !text.chars().any(char::is_control) {
+            self.queue_ink(
+                &manager,
+                2,
+                "caption".into(),
+                Vec::new(),
+                format!("Tandem · {text}"),
+            );
+        }
+    }
+
+    fn queue_ink(
+        &mut self,
+        id: &ObjectId,
+        layer: usize,
+        kind: String,
+        points: Vec<i32>,
+        text: String,
+    ) {
+        if layer == 0 {
+            self.annotation.mark = None;
+        }
+        let ink = &mut self.annotation.ink.layers[layer];
         ink.generation = ink.generation.wrapping_add(1);
         ink.pending = Some(Job {
+            layer,
             generation: ink.generation,
             id: id.clone(),
             kind,
@@ -211,7 +256,7 @@ impl State {
 
     pub(super) fn prepare_ink(&mut self) -> Result<(), Error> {
         let ink = &mut self.annotation.ink;
-        if ink.pending.is_none() {
+        if ink.layers.iter().all(|l| l.pending.is_none()) {
             return Ok(());
         }
         if ink.worker.is_none() {
@@ -238,7 +283,7 @@ impl State {
         }
         if let Some(worker) = &mut ink.worker
             && !worker.busy
-            && let Some(job) = ink.pending.take()
+            && let Some(job) = ink.layers.iter_mut().rev().find_map(|l| l.pending.take())
         {
             worker
                 .send
@@ -256,13 +301,19 @@ impl State {
         worker.signal.read_exact(&mut [0])?;
         worker.busy = false;
         let (job, picture) = worker.done.recv()?;
-        if job.generation == self.annotation.ink.generation
+        if job.generation == self.annotation.ink.layers[job.layer].generation
             && let Some(picture) = picture
         {
             let texture =
                 self.annotation_texture(picture.size.0, picture.size.1, &picture.pixels)?;
-            self.clear_ink();
-            self.annotation.ink.image = Some((job.id, texture, picture.rect, job.kind == "say"));
+            self.clear_layer(job.layer);
+            let lifetime = if job.layer == 0 { 15 } else { 8 };
+            self.annotation.ink.layers[job.layer].image = Some((
+                job.id,
+                texture,
+                picture.rect,
+                std::time::Instant::now() + std::time::Duration::from_secs(lifetime),
+            ));
             self.damaged = true;
         }
         self.prepare_ink()
@@ -275,21 +326,57 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        let Some((id, texture, rect, follow)) = &self.annotation.ink.image else {
+        for index in 0..2 {
+            self.draw_layer(index, Some(&window.surface), frame, motion, elements);
+        }
+    }
+    pub(super) fn expire_ink(&mut self) {
+        let now = std::time::Instant::now();
+        for i in 0..3 {
+            if self.annotation.ink.layers[i]
+                .image
+                .as_ref()
+                .is_some_and(|image| image.3 <= now)
+            {
+                self.clear_layer(i);
+            }
+        }
+    }
+    pub(super) fn draw_layer(
+        &self,
+        index: usize,
+        owner: Option<&ObjectId>,
+        frame: Rect,
+        mut motion: Motion,
+        elements: &mut Vec<Element>,
+    ) {
+        let Some((id, texture, rect, until)) = &self.annotation.ink.layers[index].image else {
             return;
         };
-        if id != &window.surface {
+        if owner.is_some_and(|w| w != id) || (index == 2 && !self.annotation.owner(id)) {
             return;
         }
+        motion.opacity *= (until
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs_f32()
+            * 3.)
+            .min(1.);
         let mut rect = *rect;
-        if *follow {
-            if self.remote.agent.target.as_ref() != Some(id) {
-                return;
-            }
-            let Some((x, y)) = self.annotation.pointer.position else {
-                return;
-            };
-            rect = rect.translate(x as i32 + 16, y as i32 + 20);
+        if index == 1 {
+            let point = self
+                .annotation
+                .pointer
+                .position
+                .filter(|_| self.remote.agent.target.as_ref() == Some(id));
+            let (x, y) = point.map_or((16, frame.height() - rect.height() - 16), |(x, y)| {
+                (x as i32 + 16, y as i32 + 20)
+            });
+            rect = rect.translate(x, y);
+        } else if index == 2 {
+            rect = rect.translate(
+                (frame.width() - rect.width()) / 2,
+                frame.height() - rect.height() - 88,
+            );
         }
         let width = rect.width().min(frame.width());
         let height = rect.height().min(frame.height());
@@ -300,6 +387,7 @@ impl State {
             height,
         );
         elements.push(Element {
+            board: false,
             surface: ObjectId::null(),
             window: None,
             rect,

@@ -44,8 +44,10 @@ impl Glow {
                             * (1. - (rise / 12.).powi(2)).max(0.)
                     }
                 };
-                pixels
-                    .extend([255., 149., 65., 165.].map(|channel| (channel * alpha).round() as u8));
+                let opacity = alpha * (165. / 255.);
+                pixels.extend(
+                    [255., 149., 65., 255.].map(|channel| (channel * opacity).round() as u8),
+                );
             }
         }
         pixels

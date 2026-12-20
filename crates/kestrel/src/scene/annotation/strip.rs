@@ -184,6 +184,7 @@ impl State {
             frame.y0.max(bounds.y0)
         };
         elements.push(Element {
+            board: false,
             surface: ObjectId::null(),
             window: None,
             rect: Rect::new(x, y, width, height),

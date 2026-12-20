@@ -71,7 +71,7 @@ impl State {
             }
             let hidden = !self.display_power.on
                 || (!window.visible() && !entered.contains_key(&window.surface));
-            let suspended=hidden && self.remote.agent.target.as_ref()!=Some(&window.surface) && !self.captures.sessions.iter().any(|session|
+            let suspended=hidden && !window.tandem && window.tandem_home.is_none() && self.remote.agent.target.as_ref()!=Some(&window.surface) && !self.captures.sessions.iter().any(|session|
                 !session.stopped && matches!(&session.source,crate::capture::Source::Window(root) if root==&window.surface)
             );
             if window.suspended != suspended {
@@ -151,20 +151,33 @@ impl State {
     }
 
     fn tandem_frames(&self, output: u32) -> impl Iterator<Item = &ObjectId> {
-        let primary = self.main_output().is_some_and(|o| o.key() == output);
-        self.windows
-            .stack
+        let active =
+            self.annotation.observing() && self.main_output().is_some_and(|o| o.key() == output);
+        self.surfaces
             .iter()
-            .filter(move |w| {
-                primary
-                    && (w.tandem || self.remote.agent.target.as_ref() == Some(&w.surface))
-                    && w.mapped
-                    && self
-                        .surfaces
-                        .get(&w.surface)
-                        .is_some_and(|s| !s.callbacks.is_empty())
+            .take_while(move |_| active)
+            .filter_map(|(id, surface)| {
+                if surface.callbacks.is_empty() {
+                    return None;
+                }
+                let root = self.root_surface(id);
+                if self
+                    .windows
+                    .popup(&root)
+                    .is_some_and(|p| p.dismissed || !p.mapped)
+                {
+                    return None;
+                }
+                let owner = self.windows.root_of(&root);
+                let window = self.windows.window(&owner)?;
+                (window.mapped
+                    && !window.minimized
+                    && !window.parked
+                    && (window.tandem
+                        || window.tandem_home.is_some()
+                        || self.remote.agent.target.as_ref() == Some(&owner)))
+                .then_some(id)
             })
-            .map(|w| &w.surface)
     }
 
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {

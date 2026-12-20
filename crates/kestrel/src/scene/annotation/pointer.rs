@@ -44,6 +44,9 @@ impl State {
         self.damaged |= self.annotation.pointer.position.replace(position) != Some(position);
     }
 
+    pub(crate) fn agent_position(&self) -> Option<(f64, f64)> {
+        self.annotation.pointer.position
+    }
     pub(crate) fn clear_agent(&mut self) {
         self.damaged |= self.annotation.pointer.position.take().is_some();
         self.leave_agent_seat();
@@ -63,9 +66,15 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn draw_agent(&self, elements: &mut Vec<Element>, frame: Rect, motion: Motion) {
+    pub(super) fn draw_agent(
+        &self,
+        position: Option<(f64, f64)>,
+        elements: &mut Vec<Element>,
+        frame: Rect,
+        motion: Motion,
+    ) {
         let pointer = &self.annotation.pointer;
-        let (Some((x, y)), Some((size, texture))) = (pointer.position, pointer.image) else {
+        let (Some((x, y)), Some((size, texture))) = (position, pointer.image) else {
             return;
         };
         if !frame.contains(x + f64::from(frame.x0), y + f64::from(frame.y0)) {
@@ -75,6 +84,7 @@ impl State {
         let hot = (4. * unit).round() as i32;
         let side = (32. * unit).round() as i32;
         elements.push(Element {
+            board: false,
             surface: ObjectId::null(),
             window: None,
             rect: Rect::new(

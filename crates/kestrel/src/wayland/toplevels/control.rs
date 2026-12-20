@@ -197,6 +197,15 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
                 }
                 return;
             }
+            kestrel_toplevel_control_manager_v1::Request::Caption { text } => {
+                if state.annotation.owner(&manager.id())
+                    && !state.lock.locked
+                    && state.windows.exclusive_focus().is_none()
+                {
+                    state.caption(manager.id(), text);
+                }
+                return;
+            }
             kestrel_toplevel_control_manager_v1::Request::Observe { mode } => {
                 if client
                     .get_data::<crate::wayland::ClientState>()
