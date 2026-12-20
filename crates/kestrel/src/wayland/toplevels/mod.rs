@@ -34,7 +34,7 @@ use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, ExtForeignToplevelListV1, _>(1, permitted.clone());
-    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(10, ());
+    display.create_global::<State, KestrelToplevelControlManagerV1, ()>(11, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
     display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(3, ());

@@ -1,3 +1,5 @@
+mod annotation;
+pub(crate) use annotation::Annotation;
 mod cursor;
 mod damage;
 mod flash;
@@ -241,6 +243,7 @@ impl State {
             }
         }
         elements.extend(self.screen_flash());
+        self.observation_outline(elements);
         for popup in &self.text.popups {
             if let Some(origin) = self.input_popup_origin(popup, elements) {
                 self.push_tree(&popup.surface, origin, elements, false);
@@ -326,6 +329,7 @@ impl State {
             {
                 window_preview::crop_elements(elements, start, motion, output.rect());
             }
+            self.window_annotation(window, frame, motion, elements);
             if let Some(mut flash) = self.window_flash(window, frame) {
                 flash.motion = Motion {
                     opacity: flash.motion.opacity * motion.opacity,

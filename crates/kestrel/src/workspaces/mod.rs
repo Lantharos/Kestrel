@@ -151,7 +151,7 @@ impl State {
     }
 
     pub(crate) fn everywhere(&self, window: &Window) -> bool {
-        window.sticky || !self.on_main_output(window)
+        window.sticky || (!window.tandem && !self.on_main_output(window))
     }
 
     fn on_main_output(&self, window: &Window) -> bool {
@@ -196,15 +196,30 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let workspace = window
-            .parent
-            .as_ref()
-            .and_then(|parent| self.windows.window(parent))
-            .map(|parent| parent.workspace)
-            .or_else(|| self.launch_workspace(&window.listing.app_id))
-            .filter(|workspace| self.workspaces.index_of(*workspace).is_some())
-            .unwrap_or(active);
+        let tandem = window.listing.app_id == "com.lantharos.Tandem"
+            && window.pid.is_some_and(|pid| {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata(format!("/proc/{pid}/exe")).is_ok_and(|peer| {
+                    std::fs::metadata("/proc/self/exe")
+                        .is_ok_and(|us| peer.dev() == us.dev() && peer.ino() == us.ino())
+                })
+            });
+        let workspace = if tandem {
+            let workspace = self.workspaces.create();
+            self.workspaces.ids.push(workspace);
+            workspace
+        } else {
+            window
+                .parent
+                .as_ref()
+                .and_then(|parent| self.windows.window(parent))
+                .map(|parent| parent.workspace)
+                .or_else(|| self.launch_workspace(&window.listing.app_id))
+                .filter(|workspace| self.workspaces.index_of(*workspace).is_some())
+                .unwrap_or(active)
+        };
         let window = self.windows.window_mut(id).expect("checked above");
+        window.tandem = tandem;
         window.workspace = workspace;
         window.away = !window.sticky && workspace != active;
         self.workspaces.dirty = true;

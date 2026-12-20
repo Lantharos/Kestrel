@@ -2,6 +2,7 @@ mod palm;
 mod pointing;
 mod posture;
 mod tablet;
+mod tandem;
 mod touch;
 
 use std::cell::RefCell;
@@ -54,6 +55,7 @@ pub(crate) struct Input {
     devices: Vec<Hardware>,
     posture: Posture,
     tablets: Tablets,
+    emergency: tandem::Emergency,
 }
 
 impl Input {
@@ -74,6 +76,7 @@ impl Input {
             devices: Vec::new(),
             posture: Posture::default(),
             tablets: Tablets::new()?,
+            emergency: tandem::Emergency::default(),
         })
     }
 
@@ -105,6 +108,7 @@ impl Input {
 
     pub(crate) fn suspend(&mut self) {
         self.libinput.suspend();
+        self.emergency.clear();
     }
 
     pub(crate) fn resume(&mut self) {
@@ -131,9 +135,18 @@ impl Input {
                     let device = removed.device();
                     self.devices.retain(|known| known.device != device);
                     self.posture.removed(&device);
+                    self.emergency.removed(&device);
                     self.tablets.removed(&device, events);
                 }
                 input::Event::Keyboard(KeyboardEvent::Key(key)) => {
+                    if self.emergency.key(
+                        key.device(),
+                        key.key(),
+                        key.key_state() == KeyState::Pressed,
+                        events,
+                    ) {
+                        continue;
+                    }
                     if let Some(taken) = self.keyboard.key(
                         key.time(),
                         key.key(),

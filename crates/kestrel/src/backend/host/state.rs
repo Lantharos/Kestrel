@@ -44,7 +44,10 @@ impl Sizing {
     }
 }
 
+type Workspace = ((u32, u32), (i32, i32));
+
 pub(crate) struct HostState {
+    pub(crate) workspace: Option<Workspace>,
     pub(crate) sizings: Vec<Sizing>,
     pub(crate) pointer_output: u32,
     pub(crate) events: Vec<HostEvent>,
@@ -60,6 +63,7 @@ pub(crate) struct HostState {
 impl HostState {
     pub(crate) fn new(cursor_shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1) -> Self {
         Self {
+            workspace: None,
             sizings: Vec::new(),
             pointer_output: 0,
             events: Vec::new(),
@@ -74,6 +78,13 @@ impl HostState {
     }
 
     pub(crate) fn physical(&self, output: u32, (x, y): (f64, f64)) -> (f64, f64) {
+        if let Some(((w, h), _)) = self.workspace {
+            let (width, height) = self.sizings[output as usize].size;
+            return (
+                x * f64::from(w) / f64::from(width),
+                y * f64::from(h) / f64::from(height),
+            );
+        }
         let scale = f64::from(self.sizings[output as usize].scale) / f64::from(SCALE_DENOMINATOR);
         (x * scale, y * scale)
     }

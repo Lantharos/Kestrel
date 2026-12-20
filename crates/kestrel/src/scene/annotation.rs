@@ -1,0 +1,223 @@
+use super::{Element, Motion};
+use crate::{
+    Error,
+    rect::Rect,
+    render::{
+        TextureId,
+        texture::{ClientFormat, ShmUpload},
+    },
+    shortcuts::{CONTROL, SHIFT},
+    state::State,
+    windows::Window,
+};
+use wayland_server::{Resource, backend::ObjectId};
+
+#[derive(Default)]
+pub(crate) struct Annotation {
+    observer: Option<ObjectId>,
+    desktop: bool,
+    texture: Option<TextureId>,
+    mark: Option<(ObjectId, Rect)>,
+    start: Option<(ObjectId, i32, i32)>,
+}
+
+impl Annotation {
+    pub(crate) fn owner(&self, id: &ObjectId) -> bool {
+        self.observer.as_ref().is_some_and(|o| o.same_client_as(id))
+    }
+}
+
+impl State {
+    pub(crate) fn observe(&mut self, manager: ObjectId, mode: u32) {
+        let state = &mut self.annotation;
+        if mode == 0 && state.observer.as_ref() != Some(&manager) {
+            return;
+        }
+        if state.observer.as_ref() == Some(&manager) && mode != 0 && state.desktop == (mode == 2) {
+            return;
+        }
+        state.observer = (mode != 0).then_some(manager);
+        state.desktop = mode == 2;
+        state.mark = None;
+        self.damaged = true;
+    }
+
+    pub(crate) fn mark(&mut self, id: &ObjectId, area: Rect) {
+        let Some(frame) = self.window_frame(id) else {
+            return;
+        };
+        let bounded = area.intersect(Rect::new(0, 0, frame.width(), frame.height()));
+        self.annotation.mark = (!bounded.is_empty()).then(|| (id.clone(), bounded));
+        self.damaged = true;
+    }
+
+    pub(crate) fn update_selection(&mut self) -> bool {
+        let Some((id, x, y)) = &self.annotation.start else {
+            return false;
+        };
+        if self.lock.locked || self.annotation.observer.is_none() {
+            return true;
+        }
+        if let Some(frame) = self.window_frame(id) {
+            let (px, py) = self.seat.position;
+            self.mark(
+                &id.clone(),
+                selection(*x, *y, px as i32 - frame.x0, py as i32 - frame.y0),
+            );
+        }
+        true
+    }
+
+    pub(crate) fn point_for_tandem(&mut self, pressed: bool) -> bool {
+        let (x, y) = self.seat.position;
+        if !pressed {
+            let Some((id, ax, ay)) = self.annotation.start.take() else {
+                return false;
+            };
+            if self.annotation.observer.is_some()
+                && !self.lock.locked
+                && let Some(frame) = self.window_frame(&id)
+                && let Some(window) = self.windows.window(&id)
+            {
+                let bx = x as i32 - frame.x0;
+                let by = y as i32 - frame.y0;
+                let area = selection(ax, ay, bx, by).intersect(Rect::new(
+                    0,
+                    0,
+                    frame.width(),
+                    frame.height(),
+                ));
+                for control in window.listing.controls.all() {
+                    if control.version() >= 11 && self.annotation.owner(&control.id()) {
+                        control.pointed(area.x0, area.y0, area.width(), area.height());
+                    }
+                }
+                self.mark(&id, area);
+            }
+            return true;
+        }
+        if self.annotation.observer.is_none()
+            || self.lock.locked
+            || self.seat.buttons != 0
+            || !self
+                .shortcuts
+                .symbols
+                .as_ref()
+                .is_some_and(|s| s.modifiers(self.seat.modifiers) == (CONTROL | SHIFT))
+        {
+            return false;
+        }
+        let Some(id) = self
+            .scene
+            .elements
+            .iter()
+            .rev()
+            .find(|e| e.accepts_input(&self.surfaces, (x, y)))
+            .and_then(|e| e.window.clone())
+        else {
+            return false;
+        };
+        let Some(frame) = self.window_frame(&id) else {
+            return false;
+        };
+        if self.windows.window(&id).is_some_and(|w| w.tandem) {
+            return false;
+        }
+        self.annotation.start = Some((id, x as i32 - frame.x0, y as i32 - frame.y0));
+        true
+    }
+
+    pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
+        if self.annotation.observer.is_none() || self.annotation.texture.is_some() {
+            return Ok(());
+        }
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
+        let texture = self.renderer.create_shm_texture((1, 1), format)?;
+        self.renderer.begin()?;
+        self.renderer.upload(
+            texture,
+            &ShmUpload {
+                pixels: &[255, 154, 68, 255],
+                stride: 4,
+                damage: &[Rect::new(0, 0, 1, 1)],
+            },
+        )?;
+        self.annotation.texture = Some(texture);
+        Ok(())
+    }
+
+    pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
+        if self.annotation.desktop && !self.lock.locked {
+            for output in &self.outputs {
+                self.outline(output.rect(), Motion::default(), elements)
+            }
+        }
+    }
+
+    pub(super) fn window_annotation(
+        &self,
+        window: &Window,
+        frame: Rect,
+        motion: Motion,
+        elements: &mut Vec<Element>,
+    ) {
+        if let Some((id, area)) = &self.annotation.mark
+            && *id == window.surface
+            && !self.lock.locked
+        {
+            let mut rect = area.translate(frame.x0, frame.y0);
+            if rect.width() < 6 && rect.height() < 6 {
+                rect = Rect::new(rect.x0 - 12, rect.y0 - 12, 24, 24)
+            }
+            self.outline(rect.intersect(frame), motion, elements);
+        }
+    }
+
+    fn outline(&self, area: Rect, motion: Motion, elements: &mut Vec<Element>) {
+        let Some(texture) = self.annotation.texture else {
+            return;
+        };
+        if area.is_empty() {
+            return;
+        }
+        let w = area.width();
+        let h = area.height();
+        let x = area.x0;
+        let y = area.y0;
+        let d = 3.min(w).min(h);
+        for rect in [
+            Rect::new(x, y, w, d),
+            Rect::new(x, area.y1 - d, w, d),
+            Rect::new(x, y, d, h),
+            Rect::new(area.x1 - d, y, d, h),
+        ] {
+            elements.push(Element {
+                surface: ObjectId::null(),
+                window: None,
+                rect,
+                texture,
+                source: [0., 0., 1., 1.],
+                input: false,
+                crop_offset: (0, 0),
+                glass: None,
+                look: None,
+                shadow: false,
+                lane: None,
+                motion,
+                copy: None,
+                piece: 0,
+                shaped: None,
+                dim: 0.,
+            });
+        }
+    }
+}
+
+fn selection(ax: i32, ay: i32, bx: i32, by: i32) -> Rect {
+    Rect::new(
+        ax.min(bx),
+        ay.min(by),
+        (ax - bx).abs().max(1),
+        (ay - by).abs().max(1),
+    )
+}

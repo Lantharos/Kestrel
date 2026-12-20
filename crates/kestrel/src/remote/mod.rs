@@ -2,6 +2,7 @@ mod confine;
 mod connection;
 mod devices;
 mod inject;
+mod tandem;
 
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -83,6 +84,14 @@ impl State {
         socket: OwnedFd,
         devices: Devices,
     ) {
+        if !self
+            .remote
+            .sessions
+            .iter()
+            .any(|known| known.resource == *resource)
+        {
+            return;
+        }
         let token = self.poller.reserve();
         let allowed = connection::allowed(devices);
         let socket = UnixStream::from(socket);

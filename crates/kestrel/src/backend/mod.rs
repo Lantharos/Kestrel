@@ -30,6 +30,7 @@ const INITIAL_SIZE: (u32, u32) = (1280, 800);
 pub(crate) enum Choice {
     Automatic,
     Nested,
+    Tandem((u32, u32), (i32, i32)),
     Native,
     Headless {
         size: (u32, u32),
@@ -58,6 +59,15 @@ impl Backend {
         settings: &Settings,
     ) -> Result<Self, Error> {
         let nested = match choice {
+            Choice::Tandem(size, physical_mm) => {
+                return Ok(Self::Host(Box::new(Host::open(
+                    size,
+                    1,
+                    xkb,
+                    group,
+                    Some(physical_mm),
+                )?)));
+            }
             Choice::Headless { size, physical_mm } => {
                 return Ok(Self::Headless(Box::new(Headless::open(
                     size,
@@ -76,6 +86,7 @@ impl Backend {
                 nested_outputs(),
                 xkb,
                 group,
+                None,
             )?))
         } else {
             Self::Native(Box::new(Native::open(xkb, group, settings.pointing())?))

@@ -16,6 +16,7 @@ pub(crate) struct Trust {
     pub(crate) confined: bool,
     pub(crate) capture: bool,
     pub(crate) shell: bool,
+    pub(crate) tandem: bool,
 }
 
 impl Trust {
@@ -25,6 +26,7 @@ impl Trust {
             confined: false,
             capture: false,
             shell: false,
+            tandem: false,
         }
     }
 
@@ -32,13 +34,11 @@ impl Trust {
         let Some(pidfd) = program::peer_pidfd(stream) else {
             return Self::of_sandbox(Sandbox::unknown(), permitted);
         };
-        let trust = Self::of_sandbox(Sandbox::of_process(pidfd.as_fd()), permitted);
-        let outside = trust.sandbox == Sandbox::Outside;
-        Self {
-            capture: outside && program::may_capture(pidfd.as_fd()),
-            shell: outside && program::is_shell(pidfd.as_fd()),
-            ..trust
+        let mut trust = Self::of_sandbox(Sandbox::of_process(pidfd.as_fd()), permitted);
+        if trust.sandbox == Sandbox::Outside {
+            program::identify(pidfd.as_fd(), &mut trust);
         }
+        trust
     }
 
     pub(crate) fn of_context(sandboxed: Sandboxed, permitted: &Permitted) -> Self {
@@ -54,6 +54,7 @@ impl Trust {
             sandbox,
             capture: false,
             shell: false,
+            tandem: false,
         }
     }
 

@@ -158,7 +158,7 @@ impl GlobalDispatch<KestrelToplevelControlManagerV1, ()> for State {
 impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         manager: &KestrelToplevelControlManagerV1,
         request: kestrel_toplevel_control_manager_v1::Request,
         _: &(),
@@ -167,6 +167,15 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     ) {
         let (id, handle) = match request {
             kestrel_toplevel_control_manager_v1::Request::GetControl { id, handle } => (id, handle),
+            kestrel_toplevel_control_manager_v1::Request::Observe { mode } => {
+                if client
+                    .get_data::<crate::wayland::ClientState>()
+                    .is_some_and(|data| data.trust.tandem)
+                {
+                    state.observe(manager.id(), mode);
+                }
+                return;
+            }
             kestrel_toplevel_control_manager_v1::Request::Peek { mode } => {
                 let mode = match mode {
                     WEnum::Value(kestrel_toplevel_control_manager_v1::Peek::Fade) => Peeking::Fade,
@@ -230,6 +239,7 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
     }
 
     fn destroyed(state: &mut Self, _: ClientId, manager: &KestrelToplevelControlManagerV1, _: &()) {
+        state.observe(manager.id(), 0);
         state.peek(manager.id(), Peeking::Off);
     }
 }
@@ -269,6 +279,16 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                 width,
                 height,
             } => state.arrange_toplevel(surface, mode, [x, y, width, height]),
+            kestrel_toplevel_control_v1::Request::Mark {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if state.annotation.owner(&control.id()) {
+                    state.mark(surface, Rect::new(x, y, width, height));
+                }
+            }
             kestrel_toplevel_control_v1::Request::Activate => state.activate_window(surface),
             kestrel_toplevel_control_v1::Request::Minimize => state.minimize_window(surface),
             kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {

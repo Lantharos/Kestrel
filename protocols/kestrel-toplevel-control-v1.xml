@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="10">
+  <interface name="kestrel_toplevel_control_manager_v1" version="11">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -66,9 +66,12 @@
       </description>
       <arg name="mode" type="uint" enum="peek"/>
     </request>
+    <request name="observe" since="11">
+      <arg name="mode" type="uint" summary="0 off, 1 private workspace, 2 desktop"/>
+    </request>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="10">
+  <interface name="kestrel_toplevel_control_v1" version="11">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -317,6 +320,18 @@
       <arg name="height" type="int"/>
       <arg name="columns" type="int"/>
       <arg name="rows" type="int"/>
+    </event>
+    <request name="mark" since="11">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <event name="pointed" since="11">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </event>
   </interface>
 </protocol>

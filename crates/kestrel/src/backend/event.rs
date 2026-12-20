@@ -49,6 +49,7 @@ pub(crate) enum KeysFeature {
 }
 
 pub(crate) enum Event {
+    StopTandem,
     OutputAdded(OutputInfo),
     OutputChanged(OutputInfo),
     OutputRemoved(u32),

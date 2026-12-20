@@ -6,11 +6,11 @@ use std::process::Command;
 use crate::Error;
 use crate::backend::Choice;
 
-const PEEK_HOST: &str = "/usr/libexec/roof/peek";
+const TANDEM_HOST: &str = "/usr/libexec/roof/tandem";
 const ROOF_BUILD: &str = "ROOF_BUILDDIR";
-const HANDED: [&str; 2] = ["PEEK_OWNER_FD", "PEEK_READY_FD"];
+const HANDED: [&str; 3] = ["TANDEM_INSPECT_FD", "TANDEM_OWNER_FD", "TANDEM_READY_FD"];
 
-/// The descriptors peek run hands the program of a hidden display, kept
+/// The descriptors tandem run hands the program of a hidden display, kept
 /// from everything else Kestrel starts.
 #[derive(Default)]
 pub(crate) struct Handed(Vec<OwnedFd>);
@@ -60,14 +60,14 @@ impl Options {
             handed: Handed::default(),
         };
         let mut headless = false;
-        let mut peek = false;
+        let mut tandem = false;
         let mut size = None;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
                 "--native" => options.choice = Choice::Native,
                 "--nested" => options.choice = Choice::Nested,
                 "--headless" => headless = true,
-                "--peek" => peek = true,
+                "--tandem" => tandem = true,
                 "--virtual-monitor" => {
                     size = Some(parse_size(
                         &arguments.next().ok_or("--virtual-monitor needs a size")?,
@@ -85,22 +85,27 @@ impl Options {
                 }
             }
         }
-        if headless {
+        if tandem {
+            let Some(Choice::Headless { size, physical_mm }) = size else {
+                return Err("--tandem needs --virtual-monitor".into());
+            };
+            options.choice = Choice::Tandem(size, physical_mm);
+        } else if headless {
             options.choice = size.ok_or("--headless needs --virtual-monitor")?;
         }
-        if peek {
+        if tandem {
             if !options.command.is_empty() {
-                return Err("--peek starts its own program".into());
+                return Err("--tandem starts its own program".into());
             }
-            options.command.push(peek_host());
+            options.command.push(tandem_host());
             options.handed = Handed::take()?;
         }
         Ok(options)
     }
 }
 
-fn peek_host() -> String {
-    std::env::var(ROOF_BUILD).map_or_else(|_| PEEK_HOST.into(), |build| format!("{build}/peek"))
+fn tandem_host() -> String {
+    std::env::var(ROOF_BUILD).map_or_else(|_| TANDEM_HOST.into(), |build| format!("{build}/tandem"))
 }
 
 fn parse_size(text: &str) -> Result<Choice, Error> {

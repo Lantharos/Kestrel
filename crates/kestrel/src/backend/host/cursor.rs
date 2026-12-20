@@ -19,7 +19,7 @@ impl Host {
                 CursorRequest::HideCursor | CursorRequest::Surface => None,
             };
         }
-        if state.paint_cursor() || state.pointer_scaled() {
+        if self.state.workspace.is_some() || state.paint_cursor() || state.pointer_scaled() {
             if !self.painter.painting() {
                 self.hide_cursor();
             }

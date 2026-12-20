@@ -109,6 +109,9 @@ impl State {
         if matches!(self.seat.cursor, Cursor::Surface { .. }) {
             self.damaged = true;
         }
+        if self.update_selection() {
+            return;
+        }
         if self.dragging() {
             return self.drag_motion(time);
         }
@@ -245,6 +248,9 @@ impl State {
     }
 
     pub(crate) fn pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
+        if button == 0x111 && self.point_for_tandem(pressed) {
+            return;
+        }
         if pressed {
             self.corners.cancel();
             self.activation.pressed();

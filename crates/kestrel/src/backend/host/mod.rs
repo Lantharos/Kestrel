@@ -64,7 +64,7 @@ struct HostGlobals {
 }
 
 impl HostWindow {
-    fn open(globals: &HostGlobals, output: u32, qh: &QueueHandle<HostState>) -> Self {
+    fn open(globals: &HostGlobals, output: u32, qh: &QueueHandle<HostState>, tandem: bool) -> Self {
         let surface = globals.compositor.create_surface(qh, ());
         let viewport = globals.viewporter.get_viewport(&surface, qh, ());
         let fractional_scale = globals.scales.get_fractional_scale(&surface, qh, output);
@@ -72,12 +72,17 @@ impl HostWindow {
         let surface_sync = globals.syncobj.get_surface(&surface, qh, ());
         let xdg_surface = globals.wm_base.get_xdg_surface(&surface, qh, output);
         let toplevel = xdg_surface.get_toplevel(qh, output);
-        toplevel.set_title(if output == 0 {
-            "Kestrel".into()
+        if tandem {
+            toplevel.set_title("Tandem".into());
+            toplevel.set_app_id("com.lantharos.Tandem".into());
         } else {
-            format!("Kestrel {}", output + 1)
-        });
-        toplevel.set_app_id("com.lantharos.Kestrel".into());
+            toplevel.set_title(if output == 0 {
+                "Kestrel".into()
+            } else {
+                format!("Kestrel {}", output + 1)
+            });
+            toplevel.set_app_id("com.lantharos.Kestrel".into());
+        }
         surface.commit();
         Self {
             surface,
@@ -101,6 +106,7 @@ impl Host {
         outputs: u32,
         xkb: &Xkb,
         group: u32,
+        physical_mm: Option<(i32, i32)>,
     ) -> Result<Self, Error> {
         let connection = Connection::connect_to_env()?;
         let (globals, mut queue) = registry_queue_init::<HostState>(&connection)?;
@@ -118,10 +124,12 @@ impl Host {
             syncobj: globals.bind(&qh, 1..=1, ())?,
         };
 
+        let tandem = physical_mm.is_some();
         let mut state = HostState::new(cursor_shapes);
+        state.workspace = physical_mm.map(|mm| (size, mm));
         let windows: Vec<HostWindow> = (0..outputs.max(1))
             .map(|output| {
-                let window = HostWindow::open(&shared, output, &qh);
+                let window = HostWindow::open(&shared, output, &qh, tandem);
                 state.sizings.push(Sizing::new(window.surface.id(), size));
                 window
             })
@@ -172,10 +180,15 @@ impl Host {
             serial: String::new(),
             modes: vec![self.display_mode(output)],
             preferred: self.display_mode(output),
-            physical_mm: (0, 0),
+            physical_mm: self.state.workspace.map_or((0, 0), |(_, mm)| mm),
             mode: self.physical_size(output),
             refresh: REFRESH_MILLIHERTZ,
-            scale_120: self.state.sizings[output as usize].scale,
+            scale_120: self
+                .state
+                .workspace
+                .map_or(self.state.sizings[output as usize].scale, |(size, mm)| {
+                    crate::output::default_scale(size, mm)
+                }),
             fourcc: DRM_FORMAT_ARGB8888,
             formats: self.preferred_formats.clone(),
             scanout_formats: Vec::new(),
@@ -195,6 +208,9 @@ impl Host {
     }
 
     fn physical_size(&self, output: u32) -> (u32, u32) {
+        if let Some((size, _)) = self.state.workspace {
+            return size;
+        }
         let sizing = &self.state.sizings[output as usize];
         let scaled = |length: u32| {
             ((length * sizing.scale + SCALE_DENOMINATOR / 2) / SCALE_DENOMINATOR).max(1)

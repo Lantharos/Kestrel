@@ -2,19 +2,12 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 use luft_identity::program;
 
-const CAPTURE_PROGRAMS: [&str; 1] = ["/usr/libexec/kestrel-screencast"];
-const SHELL: &str = "/usr/libexec/roof/shell";
-
-pub(super) fn may_capture(pidfd: BorrowedFd<'_>) -> bool {
-    program::of_process(pidfd).is_some_and(|program| {
-        CAPTURE_PROGRAMS
-            .iter()
-            .any(|installed| program.is(installed))
-    })
-}
-
-pub(super) fn is_shell(pidfd: BorrowedFd<'_>) -> bool {
-    program::of_process(pidfd).is_some_and(|program| program.is(SHELL))
+pub(super) fn identify(pidfd: BorrowedFd<'_>, trust: &mut super::Trust) {
+    if let Some(program) = program::of_process(pidfd) {
+        trust.capture = program.is("/usr/libexec/kestrel-screencast");
+        trust.shell = program.is("/usr/libexec/roof/shell");
+        trust.tandem = program.is("/usr/libexec/roof/tandem");
+    }
 }
 
 pub(super) fn peer_pidfd(stream: impl AsFd) -> Option<OwnedFd> {

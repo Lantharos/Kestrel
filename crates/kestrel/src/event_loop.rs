@@ -340,6 +340,7 @@ fn handle_events(state: &mut State, events: Vec<Event>) -> Result<(), Error> {
             state.set_pointing(pointing);
         }
         match event {
+            Event::StopTandem => state.stop_tandem(),
             Event::OutputAdded(info) => state.add_output(info)?,
             Event::OutputChanged(info) => state.change_output(info)?,
             Event::OutputRemoved(key) => state.remove_output(key)?,

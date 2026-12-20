@@ -150,6 +150,23 @@ impl State {
             .then(|| surface.clone())
     }
 
+    fn tandem_frames(&self, output: u32) -> impl Iterator<Item = &ObjectId> {
+        let primary = self.main_output().is_some_and(|o| o.key() == output);
+        self.windows
+            .stack
+            .iter()
+            .filter(move |w| {
+                primary
+                    && w.tandem
+                    && w.mapped
+                    && self
+                        .surfaces
+                        .get(&w.surface)
+                        .is_some_and(|s| !s.callbacks.is_empty())
+            })
+            .map(|w| &w.surface)
+    }
+
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
         if self.visual_frame_due(output) {
             self.visuals.tick(time, self.idle.effects_resting());
@@ -157,6 +174,7 @@ impl State {
         let time = time.as_millis() as u32;
         let seen: Vec<ObjectId> = self
             .awaiting_frame(output)
+            .chain(self.tandem_frames(output))
             .cloned()
             .chain(self.cursor_surface_on(output))
             .collect();
@@ -181,6 +199,7 @@ impl State {
                 .and_then(|id| self.surfaces.get(&id))
                 .is_some_and(|surface| !surface.callbacks.is_empty())
             || self.awaiting_frame(output).next().is_some()
+            || self.tandem_frames(output).next().is_some()
             || self.surfaces.iter().any(|(id, surface)| {
                 (surface.timing.barrier
                     || surface
