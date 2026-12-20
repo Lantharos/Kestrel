@@ -34,6 +34,7 @@ use crate::windows::{LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY, LAYER_TOP, W
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct ElementGlass {
+    pub(crate) fade: Option<kestrel_protocols::glass::server::kestrel_glass_v1::DropSide>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
     pub(crate) scheme: Option<Scheme>,
@@ -444,6 +445,7 @@ impl State {
                 }
                 None => {
                     first.glass = Some(ElementGlass {
+                        fade: None,
                         material: self.glass_choice.material,
                         wallpaper,
                         scheme: None,
@@ -511,6 +513,7 @@ impl State {
         (!rects.is_empty()).then(|| ElementGlass {
             material,
             wallpaper: self.wallpaper_glass(),
+            fade: surface.glass.as_ref().and_then(|glass| glass.fade),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
             drop: surface.drop.filter(|_| rects.len() == 1),
             pieces: rects,

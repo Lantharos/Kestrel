@@ -181,6 +181,7 @@ impl State {
             input: false,
             crop_offset: (0, 0),
             glass: Some(ElementGlass {
+                fade: None,
                 material: self.glass_choice.material,
                 wallpaper: self.wallpaper_glass(),
                 scheme: None,

@@ -384,6 +384,7 @@ impl State {
                             .join(&mut pieces)
                         });
                         GlassDraw {
+                            fade: glass.fade,
                             material: glass.material,
                             wallpaper: glass.wallpaper,
                             lenses: glass

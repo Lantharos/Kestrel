@@ -84,6 +84,10 @@
       <entry name="luca" value="1" summary="Luca"/>
       <entry name="maris" value="2" summary="Maris"/>
       <entry name="rina" value="3" summary="Rina"/>
+      <entry name="fade_top" value="4" summary="untinted Luca blur increasing toward the top edge"/>
+      <entry name="fade_right" value="5" summary="untinted Luca blur increasing toward the right edge"/>
+      <entry name="fade_bottom" value="6" summary="untinted Luca blur increasing toward the bottom edge"/>
+      <entry name="fade_left" value="7" summary="untinted Luca blur increasing toward the left edge"/>
     </enum>
 
     <enum name="material">

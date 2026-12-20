@@ -165,6 +165,7 @@ pub(crate) struct GlassDrop {
 
 pub(crate) struct GlassDraw {
     pub(crate) drop: Option<GlassDrop>,
+    pub(crate) fade: Option<kestrel_protocols::glass::server::kestrel_glass_v1::DropSide>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
     pub(crate) pieces: Vec<GlassPiece>,

@@ -68,7 +68,12 @@ fn glass_coverage(position: vec2<f32>) -> f32 {
 
 @fragment
 fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
-    let color = shaded(upsample(in.uv), pass_.color.x, pass_.color.y, pass_.color.z);
+    let blurred = upsample(in.uv);
+    if any(pass_.blend != vec2<f32>(0.0)) {
+        let t = dot(in.position.xy - pass_.color.xy, pass_.blend) + pass_.color.z;
+        return blurred * (smoothstep(0.0, 1.0, t) * pass_.color.w * glass_coverage(in.position.xy));
+    }
+    let color = shaded(blurred, pass_.color.x, pass_.color.y, pass_.color.z);
     let rgb = grain(color.rgb / max(color.a, 0.001), in.position.xy);
     return vec4<f32>(rgb * color.a, color.a) * pass_.color.w * glass_coverage(in.position.xy);
 }

@@ -240,6 +240,18 @@ impl Draw<'_> {
             Material::Maris => (self.renderer.pipelines.maris, glass.tint, glass.blend),
             _ => (self.renderer.pipelines.glass, glass.shade, [0.0; 2]),
         };
+        let (color, blend) = if let Some(edge) = glass.fade {
+            let area = Area::of(glass.slab());
+            let (axis, start) = match edge {
+                DropSide::Top => ([0., -1. / area.height], 1.),
+                DropSide::Right => ([1. / area.width, 0.], 0.),
+                DropSide::Bottom => ([0., 1. / area.height], 0.),
+                _ => ([-1. / area.width, 0.], 1.),
+            };
+            ([area.x, area.y, start], axis)
+        } else {
+            (color, blend)
+        };
         let color = [color[0], color[1], color[2], glass.opacity];
         let texel = texel(level_size, 0.5);
         let grain = self.renderer.grain.expect("blurred glass has a grain tile");
