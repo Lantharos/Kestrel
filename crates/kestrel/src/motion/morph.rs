@@ -1,4 +1,5 @@
-use crate::settings::Animations;
+mod reveal;
+
 use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
@@ -11,12 +12,15 @@ use crate::motion::transform::{PIXEL_EPSILON, Pose, Transform, scale_epsilon};
 use crate::rect::{Area, Rect};
 use crate::render::Renderer;
 use crate::scene::{Element, Motion};
+use crate::settings::Animations;
 use crate::state::State;
+use reveal::Reveal;
 
 const CLIENT_DEADLINE: Duration = Duration::from_millis(400);
 const EDGE: f32 = 48.0;
 
 enum Phase {
+    Resize(Box<Reveal>),
     Waiting {
         deadline: Instant,
         drawn: bool,
@@ -59,6 +63,7 @@ impl Morph {
 
     pub(crate) fn live_motion(&self, frame: Rect, now: Instant) -> Motion {
         match &self.phase {
+            Phase::Resize(reveal) => reveal.live(frame, now),
             Phase::Waiting { .. } => Motion {
                 opacity: 0.0,
                 ..Motion::default()
@@ -71,12 +76,15 @@ impl Morph {
 
     fn opacity(&self, now: Instant) -> f32 {
         match &self.phase {
-            Phase::Waiting { .. } => 1.0,
+            Phase::Waiting { .. } | Phase::Resize(_) => 1.0,
             Phase::Live { fade, .. } => fade.value(now),
         }
     }
 
     fn finished(&self, now: Instant) -> bool {
+        if let Phase::Resize(reveal) = &self.phase {
+            return reveal.finished(now);
+        }
         matches!(&self.phase, Phase::Live { transform, fade } if transform.as_ref().is_none_or(|t| t.done(now)) && fade.done(now))
     }
 
@@ -124,9 +132,22 @@ impl Morph {
         };
     }
 
-    fn pieces(&self, root: &ObjectId, now: Instant) -> Vec<Element> {
+    pub(crate) fn push_foreground(
+        &self,
+        root: &ObjectId,
+        now: Instant,
+        motion: Motion,
+        elements: &mut Vec<Element>,
+    ) {
+        if let Phase::Resize(reveal) = &self.phase {
+            if !reveal.expanding {
+                elements.extend(reveal.player_mask(&self.picture, root, motion));
+            }
+            elements.extend(reveal.foreground(&self.picture, root, now));
+            return;
+        }
         let Some(texture) = self.picture.texture else {
-            return Vec::new();
+            return;
         };
         let look = self.picture.look;
         let from = look.frame;
@@ -144,7 +165,7 @@ impl Morph {
             target(to.x, to.width, edge_x.min(to.width / 2.0)),
             target(to.y, to.height, edge_y.min(to.height / 2.0)),
         );
-        let mut pieces = Vec::with_capacity(9);
+        elements.reserve(9);
         for row in 0..3 {
             for column in 0..3 {
                 let piece = Area {
@@ -163,7 +184,7 @@ impl Morph {
                     height: to_rows[row + 1] - to_rows[row],
                 };
                 let rect = piece.bounds();
-                pieces.push(Element {
+                elements.push(Element {
                     surface: root.clone(),
                     window: None,
                     rect,
@@ -194,7 +215,6 @@ impl Morph {
                 });
             }
         }
-        pieces
     }
 }
 
@@ -213,8 +233,13 @@ impl State {
             drawn: false,
         };
         if let Some(mut running) = self.motions.morphs.remove(id) {
-            let shown = sampled_rect(&running.rect, now);
-            if let Phase::Waiting { .. } = running.phase {
+            let shown = match &running.phase {
+                Phase::Resize(reveal) => reveal.sample(now),
+                _ => sampled_rect(&running.rect, now),
+            };
+            if matches!(running.phase, Phase::Waiting { .. })
+                || matches!(&running.phase, Phase::Resize(r) if !r.ready)
+            {
                 running.phase = waiting;
                 self.motions.morphs.insert(id.clone(), running);
                 return Some(shown);
@@ -288,7 +313,11 @@ impl State {
             let Some(morph) = self.motions.morphs.get_mut(&id) else {
                 continue;
             };
-            if let (Phase::Waiting { deadline, drawn }, Some(frame)) = (&mut morph.phase, frame) {
+            if let Phase::Resize(reveal) = &mut morph.phase {
+                reveal.advance(frame, target, now);
+            } else if let (Phase::Waiting { deadline, drawn }, Some(frame)) =
+                (&mut morph.phase, frame)
+            {
                 let at_target = Some(frame) == target;
                 if (*drawn && at_target) || now >= *deadline {
                     if self.animations == Animations::Reduced {
@@ -307,13 +336,6 @@ impl State {
                 let morph = self.motions.morphs.remove(&id).expect("looked up above");
                 morph.forget(&mut self.renderer);
             }
-        }
-    }
-
-    pub(crate) fn morph_elements(&self, window: &ObjectId) -> Vec<Element> {
-        match (self.motions.morphs.get(window), self.motions.now) {
-            (Some(morph), Some(now)) => morph.pieces(window, now),
-            _ => Vec::new(),
         }
     }
 }

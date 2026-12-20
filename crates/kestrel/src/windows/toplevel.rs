@@ -10,11 +10,11 @@ use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window
 
 impl State {
     pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
-        let has_content = self
-            .surfaces
-            .get(id)
-            .is_some_and(|surface| surface.content.is_some());
-        let surface_size = self.surfaces.get(id).and_then(|surface| surface.size());
+        let Some(surface) = self.surfaces.get(id) else {
+            return;
+        };
+        let has_content = surface.content.is_some();
+        let surface_size = surface.size();
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
@@ -38,6 +38,15 @@ impl State {
         }
         if let Some(geometry) = window.pending_geometry.take() {
             window.geometry = Some(geometry);
+        }
+        if window.activated
+            && !window.game
+            && !window.fullscreen
+            && self.animations == crate::settings::Animations::Full
+        {
+            window
+                .playback
+                .observe(&surface.damage, window.committed_size);
         }
         let mapped = window.mapped;
         let size = window
@@ -293,11 +302,12 @@ impl State {
         if maximized && self.boards.active && self.board_enter(id.clone()) {
             return;
         }
-        let Some(usable) = self
-            .windows
-            .window(id)
-            .map(|window| self.window_rects(window).1)
-        else {
+        let Some((usable, frame)) = self.windows.window(id).map(|window| {
+            (
+                self.window_rects(window).1,
+                self.windows.frame(window, &self.surfaces),
+            )
+        }) else {
             return;
         };
         let window = self.windows.window_mut(id).expect("checked above");
@@ -319,12 +329,14 @@ impl State {
         window.maximized = maximized;
         window.always_on_top &= !maximized;
         if maximized {
-            window.restore = Some(Rect::new(
-                window.position.0,
-                window.position.1,
-                window.size.0,
-                window.size.1,
-            ));
+            window.restore = Some(frame.unwrap_or_else(|| {
+                Rect::new(
+                    window.position.0,
+                    window.position.1,
+                    window.size.0,
+                    window.size.1,
+                )
+            }));
             let bar = window.bar_height();
             window.size = (usable.width(), usable.height() - bar);
             if window.mapped {
@@ -345,7 +357,7 @@ impl State {
         {
             self.configure_window(id);
         }
-        self.finish_morph(id, start);
+        self.finish_resize(id, start, maximized, false, None);
     }
 
     pub(crate) fn window_rects(&self, window: &Window) -> (Rect, Rect) {

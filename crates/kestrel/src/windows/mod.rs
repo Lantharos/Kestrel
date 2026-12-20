@@ -11,6 +11,7 @@ mod place;
 mod popup;
 mod sheet;
 mod toplevel;
+mod video;
 
 use wayland_protocols::xdg::shell::server::{
     xdg_popup::XdgPopup, xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel,
@@ -51,6 +52,8 @@ pub(crate) struct Window {
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) maximized: bool,
+    playback: video::Playback,
+    player: Option<Rect>,
     pub(crate) fullscreen: bool,
     pub(crate) fullscreen_on: Option<u32>,
     pub(crate) activated: bool,
@@ -111,6 +114,8 @@ impl Window {
             configured: false,
             mapped: false,
             maximized: false,
+            playback: Default::default(),
+            player: None,
             fullscreen: false,
             fullscreen_on: None,
             activated: false,

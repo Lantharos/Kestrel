@@ -320,8 +320,25 @@ impl State {
             let lane = self.lane_of(window);
             let dim = self.dim_of(&window.surface);
             elements.extend(self.tile_preview_below(&window.surface));
+            let morph = self.motions.morphs.get(&window.surface).zip(now);
+            if let Some((morph, now)) = morph {
+                morph.push_backdrop(&window.surface, now, elements);
+            }
             let start = elements.len();
             self.push_window(window, frame, elements, window.visible());
+            if let Some((clip, radius)) = morph.and_then(|(m, now)| m.resize_clip(now)) {
+                let clip = clip.translate(shift.unwrap_or_default() as i32, 0);
+                window_preview::crop_elements(elements, start, motion, clip);
+                for e in &mut elements[start..] {
+                    e.shaped = Some(Area::of(clip));
+                    if let Some(look) = &mut e.look
+                        && radius > look.radius
+                    {
+                        look.radius = radius;
+                        look.corners = 15;
+                    }
+                }
+            }
             for (index, element) in elements[start..].iter_mut().enumerate() {
                 element.shadow = index == 0;
                 element.board = board.is_some();
@@ -341,7 +358,9 @@ impl State {
                 };
                 elements.push(flash);
             }
-            elements.extend(self.morph_elements(&window.surface));
+            if let Some((morph, now)) = morph {
+                morph.push_foreground(&window.surface, now, motion, elements);
+            }
             let popups = elements.len();
             for popup in self.windows.popups_of(&window.surface) {
                 if let Some(origin) = self.windows.surface_origin(&popup.surface) {

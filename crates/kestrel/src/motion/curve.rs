@@ -79,3 +79,5 @@ fn slope(p1: f32, p2: f32, t: f32) -> f32 {
 }
 
 pub(crate) const GLIDE: Bezier = Bezier([0.3333, 1.0, 0.6667, 1.0]);
+
+pub(crate) const EXPAND: Bezier = Bezier([0.25, 0.05, 0.15, 1.0]);

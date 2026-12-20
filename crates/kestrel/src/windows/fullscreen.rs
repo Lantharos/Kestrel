@@ -37,6 +37,16 @@ impl State {
             None
         };
         let window = self.windows.window_mut(id).expect("checked above");
+        if flips && fullscreen {
+            window.player = window
+                .geometry
+                .and_then(|geometry| window.playback.player(geometry));
+            window.playback = Default::default();
+        }
+        let player = window.player;
+        if !fullscreen {
+            window.player = None;
+        }
         if changes {
             window.fullscreen = fullscreen;
             window.fullscreen_on = target;
@@ -75,7 +85,7 @@ impl State {
         {
             self.configure_window(id);
         }
-        self.finish_morph(id, start);
+        self.finish_resize(id, start, fullscreen, true, player);
     }
 
     pub(crate) fn refresh_fullscreen_outputs(&mut self) {
