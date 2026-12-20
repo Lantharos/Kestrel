@@ -86,11 +86,19 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            xdg_popup::Request::Grab { seat, .. } => {
+            xdg_popup::Request::Grab { seat, serial } => {
+                let root = state.windows.root_of(surface);
+                let agent_target = state.remote.agent.target.as_ref() == Some(&root);
                 if seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
                     || state.seat.borrowed_by_agent(surface)
+                    || (agent_target
+                        && state
+                            .remote
+                            .agent
+                            .last_input
+                            .is_some_and(|last| serial == 0 || last.wrapping_sub(serial) < 1 << 31))
                 {
-                    if state.remote.agent.target.as_ref() == Some(&state.windows.root_of(surface)) {
+                    if agent_target {
                         state.remote.agent.popup = Some(surface.clone());
                     }
                     return;
@@ -98,7 +106,6 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
                 if state.lock.locked {
                     return;
                 }
-                let root = state.windows.root_of(surface);
                 let focused = state
                     .seat
                     .keyboard_focus

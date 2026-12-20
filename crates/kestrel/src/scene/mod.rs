@@ -329,7 +329,6 @@ impl State {
             {
                 window_preview::crop_elements(elements, start, motion, output.rect());
             }
-            self.window_annotation(window, frame, motion, elements);
             if let Some(mut flash) = self.window_flash(window, frame) {
                 flash.motion = Motion {
                     opacity: flash.motion.opacity * motion.opacity,
@@ -350,6 +349,7 @@ impl State {
                 element.moved(motion);
                 element.lane = lane;
             }
+            self.window_annotation(window, frame, motion, elements);
             if board.is_some()
                 && lane.is_some()
                 && let Some(output) = self.main_output()

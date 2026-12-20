@@ -36,6 +36,7 @@ struct Session {
     resource: KestrelRemoteInputSessionV1,
     aims: Vec<Aim>,
     confined: bool,
+    clipboard: Option<crate::seat::Selection>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -50,6 +51,7 @@ impl State {
             resource,
             aims: Vec::new(),
             confined: false,
+            clipboard: None,
         });
     }
 
@@ -79,6 +81,42 @@ impl State {
             return;
         };
         session.aims.push(Aim { source, mapping });
+        self.update_remote_devices();
+    }
+
+    pub(crate) fn retarget_remote(
+        &mut self,
+        resource: &KestrelRemoteInputSessionV1,
+        identifier: String,
+    ) {
+        let Some(session) = self
+            .remote
+            .sessions
+            .iter_mut()
+            .find(|s| s.resource == *resource && s.confined)
+        else {
+            return;
+        };
+        session.aims.clear();
+        if let Some(window) = self
+            .windows
+            .stack
+            .iter()
+            .find(|w| w.listing.identifier == identifier && w.mapped && !w.tandem)
+        {
+            session.aims.push(Aim {
+                source: Source::Window(window.surface.clone()),
+                mapping: format!("window:{identifier}"),
+            });
+        }
+        if self
+            .remote
+            .connections
+            .iter()
+            .any(|c| c.session == resource.id() && Some(c.token) == self.remote.agent.connection)
+        {
+            self.clear_agent();
+        }
         self.update_remote_devices();
     }
 
@@ -144,9 +182,17 @@ impl State {
             let released = self.close_remote(token);
             self.remote.queued.extend(released);
         }
-        self.remote
+        if let Some(index) = self
+            .remote
             .sessions
-            .retain(|session| session.resource != *resource);
+            .iter()
+            .position(|s| s.resource == *resource)
+        {
+            let session = self.remote.sessions.swap_remove(index);
+            if let Some(selection) = session.clipboard {
+                selection.retire();
+            }
+        }
     }
 
     pub(crate) fn remote_ready(&mut self, token: u64) -> Option<Delivery> {

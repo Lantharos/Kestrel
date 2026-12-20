@@ -142,11 +142,7 @@ impl State {
             .filter(|element| element.window.as_ref() == Some(root))
             .chain(&cursor)
             .collect();
-        let Some(frame) = elements
-            .iter()
-            .find_map(|element| element.look)
-            .map(|look| look.frame)
-        else {
+        let Some(frame) = self.capture_bounds(root) else {
             return Vec::new();
         };
         elements

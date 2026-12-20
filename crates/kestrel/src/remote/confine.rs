@@ -89,6 +89,12 @@ impl State {
             if !separate {
                 self.borrow_client(window);
             }
+            self.remote.agent.selection = self
+                .remote
+                .sessions
+                .iter_mut()
+                .find(|s| s.resource == confined.session)
+                .and_then(|s| s.clipboard.take());
             self.remote.agent.target = Some(window.clone());
             self.configure_window(window);
             self.damaged = true;

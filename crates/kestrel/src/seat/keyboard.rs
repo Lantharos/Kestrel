@@ -137,7 +137,7 @@ impl State {
         };
         let serial = self.next_serial();
         if pressed && self.agent_clipboard(&focus) {
-            self.route_clipboard(false)
+            self.route_input(None)
         }
         let state = if pressed {
             KeyState::Pressed

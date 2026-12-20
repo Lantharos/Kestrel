@@ -21,7 +21,7 @@ pub(crate) struct Agent {
     pub(crate) keyboards: Vec<WlKeyboard>,
     pub(crate) keys: Option<xkb::State>,
     pub(crate) devices: Vec<wayland_server::protocol::wl_data_device::WlDataDevice>,
-    pub(crate) clipboard_active: bool,
+    pub(crate) last_input: Option<u32>,
     pub(crate) selection: Option<crate::seat::Selection>,
     pub(crate) popup: Option<ObjectId>,
     pub(crate) drag: Option<crate::seat::Drag>,
@@ -65,8 +65,23 @@ impl State {
     pub(crate) fn leave_agent_seat(&mut self) {
         self.remote.agent.press = None;
         self.cancel_agent_drag();
-        self.set_agent_selection(None);
-        self.route_clipboard(false);
+        self.route_input(None);
+        let session = self
+            .remote
+            .connections
+            .iter()
+            .find(|c| Some(c.token) == self.remote.agent.connection)
+            .and_then(|c| {
+                self.remote
+                    .sessions
+                    .iter_mut()
+                    .find(|s| s.resource.id() == c.session)
+            });
+        if let Some(session) = session {
+            session.clipboard = self.remote.agent.selection.take();
+        } else {
+            self.set_agent_selection(None);
+        }
         if let Some(id) = self.remote.agent.popup.take() {
             self.dismiss_popup(&id);
         }
@@ -107,12 +122,12 @@ impl State {
     }
 
     pub(crate) fn agent_input(&mut self, window: &ObjectId, input: &Injected) -> bool {
+        let serial = self.next_serial();
         if matches!(input, Injected::Key { pressed: true, .. })
             || matches!(input,Injected::Event(e) if matches!(**e,Event::PointerButton{pressed:true,..}))
         {
-            self.route_clipboard(true);
+            self.route_input(Some(serial));
         }
-        let serial = self.next_serial();
         match input {
             Injected::Key { time, key, pressed } => {
                 let focus = self
@@ -214,7 +229,7 @@ impl State {
                     let scale = f64::from(self.surface_x11_scale(&hit));
                     let (cx, cy) = ((x - f64::from(ox)) * scale, (y - f64::from(oy)) * scale);
                     let enter = self.remote.agent.pointer.as_ref() != Some(&hit);
-                    let Some(frame) = self.window_frame(window) else {
+                    let Some(frame) = self.capture_bounds(window) else {
                         return false;
                     };
                     self.place_agent((x - f64::from(frame.x0), y - f64::from(frame.y0)));

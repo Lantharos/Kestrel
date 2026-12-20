@@ -10,13 +10,10 @@ use crate::wayland::seat::OfferData;
 impl State {
     pub(crate) fn set_selection(&mut self, selection: Option<Selection>) {
         let previous = std::mem::replace(&mut self.seat.selection, selection);
-        if previous != self.seat.selection {
-            match previous {
-                Some(Selection::Client(source)) => source.cancelled(),
-                Some(Selection::Control(source)) => source.cancelled(),
-                Some(Selection::Saved(saved)) => saved.retire(),
-                _ => {}
-            }
+        if previous != self.seat.selection
+            && let Some(previous) = previous
+        {
+            previous.retire();
         }
         self.announce_selection();
         self.announce_to_controls();
@@ -55,8 +52,10 @@ impl State {
         }
     }
 
-    pub(crate) fn route_clipboard(&mut self, active: bool) {
-        if self.remote.agent.clipboard_active == active || self.seat.borrowed.is_some() {
+    pub(crate) fn route_input(&mut self, serial: Option<u32>) {
+        let active = serial.is_some();
+        let previous = std::mem::replace(&mut self.remote.agent.last_input, serial);
+        if previous.is_some() == active || (active && self.seat.borrowed.is_some()) {
             return;
         }
         if let Some(window) = self.remote.agent.target.as_ref() {
@@ -73,7 +72,9 @@ impl State {
                 }
             }
         }
-        self.remote.agent.clipboard_active = active;
+        if self.seat.borrowed.is_some() {
+            return;
+        }
         if self.seat.keyboard_focus.as_ref().is_some_and(|focus| {
             self.remote
                 .agent
@@ -87,7 +88,7 @@ impl State {
 
     pub(crate) fn agent_clipboard(&self, id: &wayland_server::backend::ObjectId) -> bool {
         self.seat.borrowed_by_agent(id)
-            || (self.remote.agent.clipboard_active
+            || (self.remote.agent.last_input.is_some()
                 && self
                     .remote
                     .agent
@@ -112,11 +113,8 @@ impl State {
         if self.remote.agent.selection == selection {
             return;
         }
-        match std::mem::replace(&mut self.remote.agent.selection, selection) {
-            Some(Selection::Client(source)) => source.cancelled(),
-            Some(Selection::Control(source)) => source.cancelled(),
-            Some(Selection::Saved(saved)) => saved.retire(),
-            _ => {}
+        if let Some(previous) = std::mem::replace(&mut self.remote.agent.selection, selection) {
+            previous.retire();
         }
         self.announce_agent_selection();
     }

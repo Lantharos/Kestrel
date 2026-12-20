@@ -31,7 +31,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
         permitted.clone(),
     );
     display.create_global::<State, KestrelAreaCaptureSourceManagerV1, ()>(1, ());
-    display.create_global::<State, KestrelRemoteInputManagerV1, ()>(2, ());
+    display.create_global::<State, KestrelRemoteInputManagerV1, ()>(3, ());
     display.create_global::<State, KestrelScreenSharingV1, ()>(1, ());
     display.create_global::<State, ExtDataControlManagerV1, _>(1, permitted.clone());
     display.create_global::<State, KestrelWindowRecordingsV1, ()>(1, ());

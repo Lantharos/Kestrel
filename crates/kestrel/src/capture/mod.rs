@@ -250,7 +250,7 @@ impl State {
                 Some((width, height))
             }
             Source::Window(id) => {
-                let frame = self.window_frame(id)?;
+                let frame = self.capture_bounds(id)?;
                 let scale = self.largest_scale();
                 Some((
                     (f64::from(frame.width()) * scale).ceil() as u32,
@@ -269,7 +269,7 @@ impl State {
                 .output(*key)
                 .map(|output| (area.intersect(output.rect()), output.scale)),
             Source::Window(id) => self
-                .window_frame(id)
+                .capture_bounds(id)
                 .map(|frame| (frame, self.largest_scale())),
         }
     }
@@ -291,6 +291,25 @@ impl State {
         let (x0, y0) = (pixel(local.x0, width), pixel(local.y0, height));
         let (x1, y1) = (pixel(local.x1, width), pixel(local.y1, height));
         (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
+    }
+
+    pub(crate) fn capture_bounds(&self, id: &ObjectId) -> Option<Rect> {
+        let frame = self.window_frame(id)?;
+        Some(self.with_popups(id, frame))
+    }
+
+    pub(crate) fn with_popups(&self, id: &ObjectId, frame: Rect) -> Rect {
+        self.windows
+            .popups_of(id)
+            .filter(|p| !p.dismissed)
+            .filter_map(|popup| {
+                let (x, y) = self.windows.surface_origin(&popup.surface)?;
+                let (width, height) = self.surfaces.get(&popup.surface)?.size()?;
+                let bounds = Rect::new(x, y, width, height);
+                let output = self.output_for(bounds)?;
+                Some(bounds.intersect(output.rect()))
+            })
+            .fold(frame, Rect::union)
     }
 
     pub(crate) fn window_frame(&self, id: &ObjectId) -> Option<Rect> {

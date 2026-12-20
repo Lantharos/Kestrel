@@ -126,7 +126,11 @@ impl State {
     }
 
     fn send_geometry(&self, control: &KestrelToplevelControlV1, surface: &ObjectId) {
-        let frame = self.window_frame(surface);
+        let frame = if self.annotation.owner(&control.id()) {
+            self.capture_bounds(surface)
+        } else {
+            self.window_frame(surface)
+        };
         let shown = frame.and_then(|frame| {
             let output = self.output_for(frame)?;
             let resource = output

@@ -143,7 +143,7 @@ impl State {
         points: Vec<i32>,
         text: String,
     ) {
-        let Some(frame) = self.window_frame(id) else {
+        let Some(frame) = self.capture_bounds(id) else {
             return;
         };
         if points.len() > 512

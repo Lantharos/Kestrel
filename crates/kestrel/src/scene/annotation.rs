@@ -72,7 +72,7 @@ impl State {
     }
 
     pub(crate) fn mark(&mut self, id: &ObjectId, area: Rect) {
-        let Some(frame) = self.window_frame(id) else {
+        let Some(frame) = self.capture_bounds(id) else {
             return;
         };
         let bounded = area.intersect(Rect::new(0, 0, frame.width(), frame.height()));
@@ -88,7 +88,7 @@ impl State {
         if self.lock.locked || self.annotation.observer.is_none() {
             return true;
         }
-        if let Some(frame) = self.window_frame(id) {
+        if let Some(frame) = self.capture_bounds(id) {
             let (px, py) = self.seat.position;
             if !self.annotation.stroke.is_empty() {
                 self.extend_stroke(&id.clone(), frame);
@@ -114,7 +114,7 @@ impl State {
             }
             if self.annotation.observer.is_some()
                 && !self.lock.locked
-                && let Some(frame) = self.window_frame(&id)
+                && let Some(frame) = self.capture_bounds(&id)
                 && let Some(window) = self.windows.window(&id)
             {
                 let bx = x as i32 - frame.x0;
@@ -153,7 +153,7 @@ impl State {
         else {
             return false;
         };
-        let Some(frame) = self.window_frame(&id) else {
+        let Some(frame) = self.capture_bounds(&id) else {
             return false;
         };
         if self.windows.window(&id).is_some_and(|w| w.tandem) {
@@ -225,16 +225,17 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        if !self.lock.locked {
-            self.draw_strip(window, frame, motion, elements);
-            self.draw_ink(window, frame, motion, elements);
+        if self.lock.locked || !self.annotation.observing() {
+            return;
         }
-        if !self.lock.locked && self.remote.agent.target.as_ref() == Some(&window.surface) {
+        self.draw_strip(window, frame, motion, elements);
+        let frame = self.with_popups(&window.surface, frame);
+        self.draw_ink(window, frame, motion, elements);
+        if self.remote.agent.target.as_ref() == Some(&window.surface) {
             self.draw_agent(elements, frame, motion);
         }
         if let Some((id, area)) = &self.annotation.mark
             && *id == window.surface
-            && !self.lock.locked
         {
             let mut rect = area.translate(frame.x0, frame.y0);
             if rect.width() < 6 && rect.height() < 6 {

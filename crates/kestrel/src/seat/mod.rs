@@ -68,6 +68,15 @@ pub(crate) enum Selection {
 }
 
 impl Selection {
+    pub(crate) fn retire(self) {
+        match self {
+            Self::Client(source) => source.cancelled(),
+            Self::Control(source) => source.cancelled(),
+            Self::Saved(data) => data.retire(),
+            Self::X11(..) => {}
+        }
+    }
+
     pub(crate) fn mime_types(&self) -> Vec<String> {
         match self {
             Self::Saved(data) => data.formats(),

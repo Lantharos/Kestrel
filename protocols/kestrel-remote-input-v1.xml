@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_remote_input_manager_v1" version="2">
+  <interface name="kestrel_remote_input_manager_v1" version="3">
     <description summary="input from people sharing the screen">
       Remote desktop programs send keys, pointer motion, clicks, scrolling
       and touches to the desktop on behalf of someone who sees it through a
@@ -43,7 +43,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_remote_input_session_v1" version="2">
+  <interface name="kestrel_remote_input_session_v1" version="3">
     <description summary="where remote input goes and who sends it">
       Input arrives through EIS connections, the protocol libei speaks.
       Every connection gets a seat with the devices it was allowed: a
@@ -110,5 +110,13 @@
       </description>
       <arg name="reason" type="uint" enum="reason"/>
     </event>
+    <request name="retarget" since="3">
+      <description summary="switch a confined session to another window">
+        Replace the single window source, releasing focus on the old window.
+        The session keeps its clipboard. An unknown identifier leaves the
+        session with no target. Unconfined sessions ignore this request.
+      </description>
+      <arg name="identifier" type="string"/>
+    </request>
   </interface>
 </protocol>
