@@ -27,7 +27,7 @@ fn render(
     cache: &mut SwashCache,
     family: &str,
     paused: bool,
-    message: Option<&str>,
+    message: Option<(&str, Option<[u8; 3]>)>,
 ) -> Label {
     let (status, hint) = if paused {
         ("tandem-paused", "tandem-resume")
@@ -36,8 +36,9 @@ fn render(
     };
     let title = TEXT.t(status);
     let key = TEXT.t(hint);
-    let (title, gap, key) =
-        message.map_or((title.as_str(), "     ", key.as_str()), |m| (m, "", ""));
+    let (title, gap, key) = message.map_or((title.as_str(), "     ", key.as_str()), |(m, _)| {
+        (m, "", "")
+    });
     let mut text = Buffer::new(fonts, Metrics::new(26., HEIGHT as f32));
     let attrs = Attrs::new()
         .family(Family::Name(family))
@@ -59,7 +60,10 @@ fn render(
         .max()
         .unwrap_or(0)
         + PAD * 2;
-    let base = if paused {
+    let accent = message.and_then(|(_, color)| color);
+    let base = if let Some([r, g, b]) = accent {
+        [b, g, r, 255]
+    } else if paused {
         [70u8, 55, 47, 255]
     } else {
         [190u8, 80, 47, 255]
@@ -82,10 +86,21 @@ fn render(
             }
         }
     }
+    let [b, g, r, _] = base;
+    let linear = |c: u8| {
+        let v = f32::from(c) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    let foreground = if luminance > 0.179 { 0 } else { 255 };
     text.draw(
         fonts,
         cache,
-        Color::rgb(255, 255, 255),
+        Color::rgb(foreground, foreground, foreground),
         |x, y, w, h, color| {
             for row in y..y + h as i32 {
                 for col in x + PAD as i32..x + PAD as i32 + w as i32 {
@@ -107,10 +122,11 @@ fn render(
     Label { pixels, width }
 }
 
-pub(super) fn message(font: &str, text: &str) -> Label {
+pub(super) fn message(font: &str, text: &str, accent: Option<[u8; 3]>) -> Label {
     let family = font.rsplit_once(' ').map_or(font, |(name, _)| name);
     thread_local! {static FONTS:std::cell::RefCell<(FontSystem,SwashCache)>=std::cell::RefCell::new((FontSystem::new(),SwashCache::new()));}
-    FONTS.with_borrow_mut(|(fonts, cache)| render(fonts, cache, family, false, Some(text)))
+    FONTS
+        .with_borrow_mut(|(fonts, cache)| render(fonts, cache, family, false, Some((text, accent))))
 }
 impl State {
     pub(super) fn load_strip(&mut self) -> Result<(), Error> {

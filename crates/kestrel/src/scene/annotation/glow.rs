@@ -11,7 +11,10 @@ pub(super) enum Glow {
 }
 
 impl Glow {
-    pub(super) fn pixels(self) -> Vec<u8> {
+    pub(super) fn pixels(self, accent: Option<[u8; 3]>) -> Vec<u8> {
+        let [r, g, b] = accent.unwrap_or([65, 149, 255]);
+        let lift = 140u8.saturating_sub(r.max(g).max(b));
+        let color = [b + lift, g + lift, r + lift, 255].map(f32::from);
         let mut pixels = Vec::with_capacity((SIDE * SIDE * 4) as usize);
         for y in 0..SIDE {
             for x in 0..SIDE {
@@ -45,9 +48,7 @@ impl Glow {
                     }
                 };
                 let opacity = alpha * (165. / 255.);
-                pixels.extend(
-                    [255., 149., 65., 255.].map(|channel| (channel * opacity).round() as u8),
-                );
+                pixels.extend(color.map(|channel| (channel * opacity).round() as u8));
             }
         }
         pixels

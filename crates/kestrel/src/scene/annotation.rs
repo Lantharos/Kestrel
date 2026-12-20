@@ -19,6 +19,7 @@ use wayland_server::{Resource, backend::ObjectId};
 
 #[derive(Default)]
 pub(crate) struct Annotation {
+    accent: Option<[u8; 3]>,
     observer: Option<ObjectId>,
     desktop: bool,
     ink: ink::Ink,
@@ -43,6 +44,27 @@ impl Annotation {
 }
 
 impl State {
+    pub(crate) fn agent_color(&mut self, rgb: u32) {
+        let [_, r, g, b] = rgb.to_be_bytes();
+        let accent = (rgb <= 0xffffff).then_some([r, g, b]);
+        let state = &mut self.annotation;
+        if state.accent == accent {
+            return;
+        }
+        state.accent = accent;
+        for texture in [
+            state.perimeter.take(),
+            state.highlight.take(),
+            state.pointer.image.take().map(|(_, image)| image),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.renderer.textures.remove(texture);
+        }
+        self.damaged = true;
+    }
+
     pub(crate) fn observe(&mut self, manager: ObjectId, mode: u32) {
         let state = &mut self.annotation;
         if mode == 0 && state.observer.as_ref() != Some(&manager) {
@@ -59,6 +81,7 @@ impl State {
         state.stroke.clear();
         self.clear_ink();
         if mode == 0 {
+            self.agent_color(u32::MAX);
             self.clear_agent();
             self.return_handoffs();
             let paused: Vec<_> = self
@@ -205,7 +228,7 @@ impl State {
     }
 
     fn glow_texture(&mut self, glow: Glow) -> Result<TextureId, Error> {
-        self.annotation_texture(glow::SIZE, glow::SIZE, &glow.pixels())
+        self.annotation_texture(glow::SIZE, glow::SIZE, &glow.pixels(self.annotation.accent))
     }
 
     fn annotation_texture(

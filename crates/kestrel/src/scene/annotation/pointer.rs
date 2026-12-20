@@ -12,7 +12,7 @@ fn coverage(distance: f32, unit: f32) -> f32 {
     (0.5 - distance * unit).clamp(0., 1.)
 }
 
-fn picture(size: u32) -> (u32, Vec<u8>) {
+fn picture(size: u32, [r, g, b]: [u8; 3]) -> (u32, Vec<u8>) {
     let unit = size as f32 / 24.;
     let side = (32. * unit).round() as u32;
     let mut pixels = Vec::with_capacity((side * side * 4) as usize);
@@ -24,7 +24,7 @@ fn picture(size: u32) -> (u32, Vec<u8>) {
             let ink = coverage(arrow, unit);
             let rim = coverage(arrow - 1.45, unit);
             let shadow = 0.48 * (1. - (triangle(x, y - 1.) - 1.).max(0.) / 3.).max(0.);
-            let color = [255., 101., 76.];
+            let color = [b, g, r].map(f32::from);
             pixels.extend(color.map(|c| (c * ink + 255. * (rim - ink)).round() as u8));
             pixels.push((255. * (rim + shadow * (1. - rim))).round() as u8);
         }
@@ -36,7 +36,7 @@ fn picture(size: u32) -> (u32, Vec<u8>) {
 pub(super) struct Pointer {
     pub(super) position: Option<(f64, f64)>,
 
-    image: Option<(u32, TextureId)>,
+    pub(super) image: Option<(u32, TextureId)>,
 }
 
 impl State {
@@ -58,7 +58,7 @@ impl State {
         if pointer.position.is_none() || pointer.image.is_some_and(|(old, _)| old == size) {
             return Ok(());
         }
-        let (side, pixels) = picture(size * 2);
+        let (side, pixels) = picture(size * 2, self.annotation.accent.unwrap_or([76, 101, 255]));
         let texture = self.annotation_texture(side, side, &pixels)?;
         if let Some((_, old)) = self.annotation.pointer.image.replace((size, texture)) {
             self.renderer.textures.remove(old);

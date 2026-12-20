@@ -35,6 +35,7 @@ struct Picture {
     size: (u32, u32),
 }
 struct Job {
+    accent: Option<[u8; 3]>,
     layer: usize,
     generation: u64,
     id: ObjectId,
@@ -50,7 +51,7 @@ impl Job {
             self.kind.as_str(),
             "label" | "say" | "caption" | "inside" | "above"
         ) {
-            let label = strip::message(&self.font, &self.text);
+            let label = strip::message(&self.font, &self.text, self.accent);
             let x = self.points.first().copied().unwrap_or(0);
             let y = self.points.get(1).copied().unwrap_or(0);
             return Some(Picture {
@@ -116,7 +117,8 @@ impl Job {
             -(rect.x0 as f32) * scale,
             -(rect.y0 as f32) * scale,
         );
-        for (width, color) in [(6., [255, 255, 255, 220]), (3.5, [76, 101, 255, 255])] {
+        let [r, g, b] = self.accent.unwrap_or([76, 101, 255]);
+        for (width, color) in [(6., [255, 255, 255, 220]), (3.5, [r, g, b, 255])] {
             let mut paint = Paint::default();
             paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
             let stroke = Stroke {
@@ -213,6 +215,7 @@ impl State {
         let ink = &mut self.annotation.ink.layers[layer];
         ink.generation = ink.generation.wrapping_add(1);
         ink.pending = Some(Job {
+            accent: self.annotation.accent,
             layer,
             generation: ink.generation,
             id: id.clone(),

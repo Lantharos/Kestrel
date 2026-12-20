@@ -197,6 +197,12 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
                 }
                 return;
             }
+            kestrel_toplevel_control_manager_v1::Request::AgentColor { rgb } => {
+                if state.annotation.owner(&manager.id()) {
+                    state.agent_color(rgb);
+                }
+                return;
+            }
             kestrel_toplevel_control_manager_v1::Request::Caption { text, placed, x, y } => {
                 if state.annotation.owner(&manager.id())
                     && !state.lock.locked

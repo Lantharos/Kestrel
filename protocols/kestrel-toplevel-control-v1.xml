@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="14">
+  <interface name="kestrel_toplevel_control_manager_v1" version="15">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -78,6 +78,9 @@
       <arg name="x" type="int"/>
       <arg name="y" type="int"/>
       <arg name="text" type="string"/>
+    </request>
+    <request name="agent_color" since="15">
+      <arg name="rgb" type="uint"/>
     </request>
   </interface>
 
