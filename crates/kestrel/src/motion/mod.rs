@@ -139,7 +139,7 @@ impl State {
     }
 
     pub(crate) fn animating(&self) -> bool {
-        (self.annotation.observing() && !self.lock.locked && self.display_power.on)
+        self.annotation.moving
             || self.boards.moving
             || !self.motions.windows.is_empty()
             || !self.motions.ghosts.is_empty()

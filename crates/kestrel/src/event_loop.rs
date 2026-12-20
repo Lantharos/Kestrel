@@ -75,6 +75,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.access.fd(), ACCESS)?;
+    let mut annotation_timer = crate::timer::Timer::new()?;
+    state
+        .poller
+        .watch(annotation_timer.fd(), crate::poller::TANDEM_TIMER)?;
     if let Some(visitor) = &state.visitor {
         state
             .poller
@@ -170,6 +174,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         let events = backend.follow_keyboard_access(state.access.settings.keyboard);
         handle_events(&mut state, events)?;
         state.step_access();
+        state.step_annotations(&mut annotation_timer);
         state.apply_colors(&mut backend)?;
         if state.workspaces.dirty {
             state.sync_workspaces();
@@ -239,6 +244,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     backend.input_settings_changed(&mut state);
                 }
                 ACCESS => state.access_timer_fired(),
+                crate::poller::TANDEM_TIMER => annotation_timer.fired(),
                 crate::poller::TANDEM_INK => state.ink_ready()?,
                 crate::poller::TANDEM_LABELS => state.strip_ready()?,
                 crate::poller::VISITOR => state.visitor_timer(),

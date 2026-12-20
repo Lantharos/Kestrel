@@ -15,6 +15,10 @@ use crate::{
     windows::Window,
 };
 use glow::Glow;
+use std::time::{Duration, Instant};
+
+const PULSE: Duration = Duration::from_secs(3);
+const FADE: Duration = Duration::from_millis(330);
 use wayland_server::{Resource, backend::ObjectId};
 
 #[derive(Default)]
@@ -23,7 +27,9 @@ pub(crate) struct Annotation {
     observer: Option<ObjectId>,
     desktop: bool,
     ink: ink::Ink,
-    since: Option<std::time::Instant>,
+    since: Option<Instant>,
+    activity: Option<Instant>,
+    pub(crate) moving: bool,
     mark_until: Option<std::time::Instant>,
     stroke: Vec<i32>,
     pointer: pointer::Pointer,
@@ -44,6 +50,46 @@ impl Annotation {
 }
 
 impl State {
+    pub(crate) fn agent_activity(&mut self) {
+        if self.annotation.observing() {
+            self.annotation.activity = Some(Instant::now());
+        }
+    }
+
+    fn animate_annotations(&self) -> bool {
+        self.animations == crate::settings::Animations::Full
+            && !self.power_saver
+            && !self.lock.locked
+            && self.display_power.on
+    }
+
+    pub(crate) fn step_annotations(&mut self, timer: &mut crate::timer::Timer) {
+        if !self.annotation.observing() {
+            timer.arm(None);
+            return;
+        }
+        let animate = self.animate_annotations();
+        let now = Instant::now();
+        let pulse = animate
+            && self
+                .annotation
+                .activity
+                .is_some_and(|last| now.duration_since(last) < PULSE);
+        if !pulse {
+            self.annotation.activity = None;
+        }
+        let (fade, ink) = self.step_ink(now, animate);
+        if self.annotation.mark_until.is_some_and(|end| end <= now) {
+            self.annotation.mark = None;
+            self.annotation.mark_until = None;
+            self.damaged = true;
+        }
+        timer.arm(ink.into_iter().chain(self.annotation.mark_until).min());
+        let moving = pulse || fade;
+        self.damaged |= self.annotation.moving != moving;
+        self.annotation.moving = moving;
+    }
+
     pub(crate) fn agent_color(&mut self, rgb: u32) {
         let [_, r, g, b] = rgb.to_be_bytes();
         let accent = (rgb <= 0xffffff).then_some([r, g, b]);
@@ -76,6 +122,9 @@ impl State {
         state.observer = (mode != 0).then_some(manager);
         state.desktop = mode == 2;
         state.since = (mode != 0).then(std::time::Instant::now);
+        state.activity = state.since;
+        state.moving = false;
+        state.mark_until = None;
         state.mark = None;
         state.start = None;
         state.stroke.clear();
@@ -107,8 +156,9 @@ impl State {
         } else {
             self.clear_layer(0)
         }
+        self.agent_activity();
         self.annotation.mark_until =
-            Some(std::time::Instant::now() + std::time::Duration::from_secs(15));
+            (!bounded.is_empty()).then(|| Instant::now() + Duration::from_secs(15));
         self.annotation.mark = (!bounded.is_empty()).then(|| (id.clone(), bounded));
         self.damaged = true;
     }
@@ -205,15 +255,6 @@ impl State {
 
     pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
-        self.expire_ink();
-        if self
-            .annotation
-            .mark_until
-            .is_some_and(|t| t <= std::time::Instant::now())
-        {
-            self.annotation.mark = None;
-            self.annotation.mark_until = None;
-        }
         self.prepare_ink()?;
         if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
             self.load_strip()?;
@@ -306,6 +347,11 @@ impl State {
             Glow::Mark => self.annotation.highlight,
         };
         let Some(texture) = texture else { return };
+        let pulse = self
+            .annotation
+            .activity
+            .map(|last| (PULSE.saturating_sub(last.elapsed()).as_secs_f32() / 0.5).min(1.))
+            .unwrap_or_default();
         glow.patches(area, |rect, source| {
             let mut motion = motion;
             if let Glow::Desktop = glow
@@ -314,8 +360,8 @@ impl State {
                 let phase = start.elapsed().as_secs_f32() * 1.9
                     + (rect.x0 - area.x0) as f32 * 0.002
                     + (rect.y0 - area.y0) as f32 * 0.003;
-                motion.opacity *=
-                    (0.81 + 0.18 * phase.sin()) * if self.annotation.desktop { 1. } else { 0.42 };
+                motion.opacity *= (0.81 + 0.18 * pulse * phase.sin())
+                    * if self.annotation.desktop { 1. } else { 0.42 };
             }
             elements.push(Element {
                 board: false,

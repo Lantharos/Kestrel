@@ -167,6 +167,7 @@ impl State {
             self.clear_agent();
             return Some(Reason::Elsewhere);
         }
+        self.agent_activity();
         None
     }
 }

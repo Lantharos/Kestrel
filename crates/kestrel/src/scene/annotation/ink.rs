@@ -1,4 +1,6 @@
+use super::FADE;
 use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window, strip};
+use std::time::Instant;
 use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
@@ -319,6 +321,7 @@ impl State {
             let texture =
                 self.annotation_texture(picture.size.0, picture.size.1, &picture.pixels)?;
             self.clear_layer(job.layer);
+            self.agent_activity();
             let lifetime = if job.layer == 0 { 15 } else { 8 };
             let layer = &mut self.annotation.ink.layers[job.layer];
             layer.placed = !job.points.is_empty();
@@ -345,18 +348,30 @@ impl State {
             self.draw_layer(index, Some(&window.surface), frame, motion, elements);
         }
     }
-    pub(super) fn expire_ink(&mut self) {
-        let now = std::time::Instant::now();
-        for i in 0..4 {
-            if self.annotation.ink.layers[i]
-                .image
-                .as_ref()
-                .is_some_and(|image| image.3 <= now)
-            {
-                self.clear_layer(i);
+    pub(super) fn step_ink(&mut self, now: Instant, animate: bool) -> (bool, Option<Instant>) {
+        let mut fading = false;
+        let mut deadline: Option<Instant> = None;
+        for index in 0..self.annotation.ink.layers.len() {
+            let Some((owner, _, _, end)) = &self.annotation.ink.layers[index].image else {
+                continue;
+            };
+            if *end <= now {
+                self.clear_layer(index);
+                continue;
             }
+            let mut next = *end;
+            if animate && (index == 2 || self.windows.window(owner).is_some_and(Window::visible)) {
+                if now < *end - FADE {
+                    next = *end - FADE;
+                } else {
+                    fading = true;
+                }
+            }
+            deadline = Some(deadline.map_or(next, |d| d.min(next)));
         }
+        (fading, deadline)
     }
+
     pub(super) fn draw_layer(
         &self,
         index: usize,
@@ -372,11 +387,13 @@ impl State {
         if owner.is_some_and(|w| w != id) || (index == 2 && !self.annotation.owner(id)) {
             return;
         }
-        motion.opacity *= (until
-            .saturating_duration_since(std::time::Instant::now())
-            .as_secs_f32()
-            * 3.)
+        if self.animate_annotations() {
+            motion.opacity *= (until
+                .saturating_duration_since(Instant::now())
+                .as_secs_f32()
+                / FADE.as_secs_f32())
             .min(1.);
+        }
         let mut rect = *rect;
         let mut frame = frame;
         if index == 1 {
