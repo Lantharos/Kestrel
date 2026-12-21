@@ -48,6 +48,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     alerts::create_globals(display);
     capture::create_globals(display, permitted);
     shell::create_globals(display, permitted);
+    text::create_globals(display);
     seat::create_globals(display);
     glass::create_globals(display);
     idle::create_globals(display);
@@ -55,7 +56,6 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::
     motion::create_global(display);
     toplevels::create_globals(display, permitted);
     shortcuts::create_globals(display);
-    text::create_globals(display);
     tablet::create_globals(display);
     displays::create_global(display);
     display::create_globals(display);
