@@ -3,8 +3,17 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use drm::control::{Device as _, ResourceHandle, property};
 use drm::{ClientCapability, Device as _, DriverCapability};
+use rustix::ioctl::{Opcode, Updater, ioctl, opcode};
 
 use crate::Error;
+
+#[repr(C)]
+struct CloseFramebuffer {
+    id: u32,
+    pad: u32,
+}
+
+const CLOSE_FB: Opcode = opcode::read_write::<CloseFramebuffer>(b'd', 0xd0);
 
 pub(crate) struct Card {
     fd: OwnedFd,
@@ -34,6 +43,18 @@ impl Card {
             .get_driver_capability(DriverCapability::AddFB2Modifiers)
             .is_ok_and(|supported| supported == 1);
         Ok(card)
+    }
+
+    pub(super) fn close_framebuffer(
+        &self,
+        handle: drm::control::framebuffer::Handle,
+    ) -> rustix::io::Result<()> {
+        let mut request = CloseFramebuffer {
+            id: handle.into(),
+            pad: 0,
+        };
+        unsafe { ioctl(self, Updater::<CLOSE_FB, _>::new(&mut request))? };
+        Ok(())
     }
 
     pub(crate) fn device_number(&self) -> Result<u64, Error> {

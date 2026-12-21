@@ -72,6 +72,17 @@ impl Drm {
         self.card.device_number()
     }
 
+    pub(super) fn leave_greeter_frame(&mut self) {
+        for head in &mut self.heads {
+            if let Err(error) = head.leave_greeter_frame(&self.card) {
+                eprintln!(
+                    "kestrel: could not keep the login screen on {}: {error}",
+                    head.info.name
+                );
+            }
+        }
+    }
+
     pub(crate) fn heads(&self) -> &[Head] {
         &self.heads
     }

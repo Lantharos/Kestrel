@@ -235,10 +235,9 @@ impl Head {
     ) -> Result<Presented, Error> {
         let framebuffer = self.framebuffers[&target].framebuffer;
         let mut request = AtomicModeReq::new();
-        let mut flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
+        let flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
         if self.modeset {
             self.add_modeset(&mut request)?;
-            flags |= AtomicCommitFlags::ALLOW_MODESET;
         }
         let primary = self.primary.into();
         request.add_raw_property(
@@ -256,7 +255,17 @@ impl Head {
         self.add_vrr(&mut request)?;
         self.add_cursor(&mut request)?;
         self.add_color(&mut request, self.modeset)?;
-        if let Err(error) = card.atomic_commit(flags, request) {
+        let commit = if self.modeset {
+            card.atomic_commit(flags, request.clone()).or_else(|error| {
+                if error.kind() != std::io::ErrorKind::InvalidInput {
+                    return Err(error);
+                }
+                card.atomic_commit(flags | AtomicCommitFlags::ALLOW_MODESET, request)
+            })
+        } else {
+            card.atomic_commit(flags, request)
+        };
+        if let Err(error) = commit {
             if let Some(blob) = damage_blob {
                 let _ = card.destroy_property_blob(blob);
             }
@@ -468,6 +477,20 @@ impl Head {
         self.cursor_dirty = true;
         self.vrr = false;
         self.overlays_paused();
+    }
+
+    pub(super) fn leave_greeter_frame(&mut self, card: &Card) -> Result<(), Error> {
+        let pending = self.in_flight.as_ref().and_then(|flip| flip.content);
+        for content in [self.shown, pending] {
+            if let Some(Content::Target(id, _)) = content
+                && let std::collections::hash_map::Entry::Occupied(entry) =
+                    self.framebuffers.entry(id)
+            {
+                card.close_framebuffer(entry.get().framebuffer)?;
+                card.close_buffer(entry.remove().gem)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn destroy(mut self, card: &Card) {

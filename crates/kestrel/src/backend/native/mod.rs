@@ -74,6 +74,12 @@ impl Native {
         Ok(native)
     }
 
+    pub(crate) fn leave_greeter_frame(&mut self) {
+        if self.session.borrow().active() {
+            self.drm.leave_greeter_frame();
+        }
+    }
+
     pub(crate) fn main_device(&self) -> Result<u64, Error> {
         self.drm.device_number()
     }

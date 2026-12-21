@@ -283,8 +283,18 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         }
     }
     if let Some((mut child, _)) = session {
-        let _ = child.kill();
-        let _ = child.wait();
+        if let Some(status) = child.try_wait()? {
+            if status.success()
+                && std::env::var_os("GREETD_SOCK").is_some()
+                && std::env::var_os("KESTREL_LOGIN_LAYOUT").is_some()
+                && let Backend::Native(native) = &mut backend
+            {
+                native.leave_greeter_frame();
+            }
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
     Ok(())
 }
