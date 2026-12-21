@@ -118,11 +118,18 @@ impl State {
         }
         let mut ready = Vec::new();
         for index in 0..self.outputs.len() {
-            let output = &self.outputs[index];
-            if (!output.damage.is_empty() || output.recolored)
-                && backend.ready(output.key())
-                && (turning == Some(output.key()) || !self.scan_out(backend, index)?)
-                && self.lift(backend, index)?
+            let output = &mut self.outputs[index];
+            if output.damage.is_empty() && !output.recolored || !backend.ready(output.key()) {
+                continue;
+            }
+            let key = output.key();
+            if self.handoff.hold(output, &self.lock, &self.scene) {
+                output.damage.clear();
+                continue;
+            }
+            if self.handoff.greeter
+                || (turning == Some(key) || !self.scan_out(backend, index)?)
+                    && self.lift(backend, index)?
             {
                 ready.push(index);
             }

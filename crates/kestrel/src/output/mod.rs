@@ -1,6 +1,8 @@
 mod arrange;
 mod crossing;
 mod global;
+mod handoff;
+pub(crate) use handoff::Handoff;
 mod layout;
 mod relight;
 pub(crate) use relight::Relight;

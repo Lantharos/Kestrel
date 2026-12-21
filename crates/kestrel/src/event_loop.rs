@@ -9,6 +9,7 @@ use crate::backend::{Backend, Event};
 use crate::color::Colord;
 use crate::gpu::is_device_lost;
 use crate::options::Options;
+use crate::output::Handoff;
 use crate::poller::{
     ACCESS, BACKEND, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE,
     PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS,
@@ -119,6 +120,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     }
     handle_backend(&mut state, &mut backend, BACKEND.start)?;
 
+    if matches!(backend, Backend::Native(_)) {
+        state.handoff = Handoff::start(&state)?;
+    }
     eprintln!("kestrel: listening on {}", socket.to_string_lossy());
     let mut session: Option<(Child, u64)> = None;
     if let Some((program, arguments)) = command.split_first()
@@ -264,6 +268,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 WORKSPACES => state.workspaces_timer(),
                 IBUS => state.input_sources.ibus_changed(),
                 ORIENTATION => state.orientation_sensed(),
+                crate::poller::WALLPAPER => state.handoff.expire(&mut state.outputs),
                 PROFILES => state.color.profiles_changed(),
                 POWER_PROFILE => state.power_profile_changed(),
                 PALETTE => state.palette_changed(),
@@ -285,8 +290,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     if let Some((mut child, _)) = session {
         if let Some(status) = child.try_wait()? {
             if status.success()
-                && std::env::var_os("GREETD_SOCK").is_some()
-                && std::env::var_os("KESTREL_LOGIN_LAYOUT").is_some()
+                && state.handoff.greeter
                 && let Backend::Native(native) = &mut backend
             {
                 native.leave_greeter_frame();

@@ -19,7 +19,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use crate::backend::{DisplayRequest, OutputInfo};
 use crate::health::Health;
 use crate::lock::Lock;
-use crate::output::{Layouts, Orientation, Output};
+use crate::output::{Handoff, Layouts, Orientation, Output};
 use crate::poller::Poller;
 use crate::recovery::Recovery;
 use crate::render::{Renderer, TextureId};
@@ -79,6 +79,7 @@ pub(crate) struct State {
     pub(crate) shortcuts: Shortcuts,
     pub(crate) activation: Activation,
     pub(crate) idle: Idle,
+    pub(crate) handoff: Handoff,
     pub(crate) outputs: Vec<Output>,
     pub(crate) layouts: Layouts,
     pub(crate) relight: crate::output::Relight,
@@ -181,6 +182,7 @@ impl State {
             shortcuts: Shortcuts::new(&settings)?,
             activation: Activation::new()?,
             idle: Idle::new()?,
+            handoff: Handoff::default(),
             outputs: Vec::new(),
             layouts: Layouts::load(),
             relight: crate::output::Relight::new()?,
