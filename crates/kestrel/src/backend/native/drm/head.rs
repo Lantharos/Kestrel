@@ -487,7 +487,12 @@ impl Head {
                     self.framebuffers.entry(id)
             {
                 card.close_framebuffer(entry.get().framebuffer)?;
-                card.close_buffer(entry.remove().gem)?;
+                if let Err(error) = card.close_buffer(entry.remove().gem) {
+                    eprintln!(
+                        "kestrel: could not release login buffer on {}: {error}",
+                        self.info.name
+                    );
+                }
             }
         }
         Ok(())

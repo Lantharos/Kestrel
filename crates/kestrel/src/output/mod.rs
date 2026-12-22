@@ -202,6 +202,7 @@ impl State {
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
         let key = output.key();
         self.outputs.push(output);
+        self.handoff.add_output(key);
         self.layout_changed();
         self.wake_monitors(Some(key));
         Ok(())
@@ -247,6 +248,7 @@ impl State {
             return Ok(());
         };
         self.relight.forget(key);
+        self.handoff.remove_output(key);
         let output = self.outputs.remove(index);
         self.health.stop_waiting(key);
         self.color.output_removed(key);

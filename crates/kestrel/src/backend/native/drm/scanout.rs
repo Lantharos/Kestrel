@@ -93,10 +93,19 @@ impl Head {
         }
         let (mut request, flags) = self.client_request(framebuffer)?;
         self.add_cursor(&mut request)?;
-        if let Err(error) = card.atomic_commit(
-            flags | AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
-            request,
-        ) {
+        let base_flags = flags | AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
+        let commit = if self.modeset {
+            card.atomic_commit(base_flags, request.clone())
+                .or_else(|error| {
+                    if error.kind() != std::io::ErrorKind::InvalidInput {
+                        return Err(error);
+                    }
+                    card.atomic_commit(base_flags | AtomicCommitFlags::ALLOW_MODESET, request)
+                })
+        } else {
+            card.atomic_commit(base_flags, request)
+        };
+        if let Err(error) = commit {
             eprintln!(
                 "kestrel: {} refused a client buffer: {error}",
                 self.info.name
@@ -120,12 +129,11 @@ impl Head {
         framebuffer: framebuffer::Handle,
     ) -> Result<(AtomicModeReq, AtomicCommitFlags), Error> {
         let mut request = AtomicModeReq::new();
-        let mut flags = AtomicCommitFlags::empty();
+        let flags = AtomicCommitFlags::empty();
         self.drop_overlays();
         self.add_overlays(&mut request)?;
         if self.modeset {
             self.add_modeset(&mut request)?;
-            flags |= AtomicCommitFlags::ALLOW_MODESET;
         }
         request.add_raw_property(
             self.primary.into(),

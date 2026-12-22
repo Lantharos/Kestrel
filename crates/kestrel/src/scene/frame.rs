@@ -125,6 +125,7 @@ impl State {
             let key = output.key();
             if self.handoff.hold(output, &self.lock, &self.scene) {
                 output.damage.clear();
+                output.recolored = false;
                 continue;
             }
             if self.handoff.greeter
