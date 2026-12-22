@@ -82,18 +82,21 @@ impl Head {
             return Ok(false);
         };
         if !known {
-            let (request, flags) = self.client_request(framebuffer)?;
-            if card
-                .atomic_commit(flags | AtomicCommitFlags::TEST_ONLY, request)
-                .is_err()
-            {
+            let request = self.client_request(framebuffer)?;
+            let test_flags = if self.modeset {
+                AtomicCommitFlags::TEST_ONLY | AtomicCommitFlags::ALLOW_MODESET
+            } else {
+                AtomicCommitFlags::TEST_ONLY
+            };
+            if card.atomic_commit(test_flags, request).is_err() {
                 self.refused.insert(key);
                 return Ok(false);
             }
         }
-        let (mut request, flags) = self.client_request(framebuffer)?;
+        let mut request = self.client_request(framebuffer)?;
+        let cursor_dirty = self.cursor_dirty;
         self.add_cursor(&mut request)?;
-        let base_flags = flags | AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
+        let base_flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
         let commit = if self.modeset {
             card.atomic_commit(base_flags, request.clone())
                 .or_else(|error| {
@@ -106,6 +109,7 @@ impl Head {
             card.atomic_commit(base_flags, request)
         };
         if let Err(error) = commit {
+            self.cursor_dirty |= cursor_dirty;
             eprintln!(
                 "kestrel: {} refused a client buffer: {error}",
                 self.info.name
@@ -124,12 +128,8 @@ impl Head {
         Ok(true)
     }
 
-    fn client_request(
-        &mut self,
-        framebuffer: framebuffer::Handle,
-    ) -> Result<(AtomicModeReq, AtomicCommitFlags), Error> {
+    fn client_request(&mut self, framebuffer: framebuffer::Handle) -> Result<AtomicModeReq, Error> {
         let mut request = AtomicModeReq::new();
-        let flags = AtomicCommitFlags::empty();
         self.drop_overlays();
         self.add_overlays(&mut request)?;
         if self.modeset {
@@ -141,7 +141,7 @@ impl Head {
             u32::from(framebuffer).into(),
         );
         self.add_vrr(&mut request)?;
-        Ok((request, flags))
+        Ok(request)
     }
 
     pub(super) fn client_framebuffer(

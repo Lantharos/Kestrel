@@ -70,7 +70,7 @@ pub(crate) struct Head {
     pub(super) shown: Option<Content>,
     pub(crate) modeset: bool,
     pub(crate) vblank_requested: bool,
-    cursor_dirty: bool,
+    pub(super) cursor_dirty: bool,
     pub(super) vrr: bool,
     pub(crate) wants_vrr: bool,
     pub(super) gamma: Gamma,

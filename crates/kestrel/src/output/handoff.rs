@@ -35,8 +35,6 @@ impl Handoff {
             state.poller.watch(timer.fd(), WALLPAPER)?;
             timer.arm(Some(Instant::now() + Duration::from_secs(5)));
             handoff.timeout = Some(timer);
-        }
-        if wait_for_wallpaper {
             handoff
                 .waiting
                 .extend(state.outputs.iter().map(Output::key));
@@ -45,7 +43,10 @@ impl Handoff {
     }
 
     pub(crate) fn add_output(&mut self, key: u32) {
-        if self.wait_for_wallpaper && self.timeout.is_some() && !self.waiting.contains(&key) {
+        if (self.greeter || self.wait_for_wallpaper)
+            && self.timeout.is_some()
+            && !self.waiting.contains(&key)
+        {
             self.waiting.push(key);
         }
     }
@@ -56,15 +57,19 @@ impl Handoff {
 
     pub(crate) fn hold(&mut self, output: &mut Output, lock: &Lock, scene: &Scene) -> bool {
         let key = output.key();
-        if self.greeter {
-            if self.timeout.is_none() {
-                return false;
-            }
-            return !lock.shown().any(|surface| surface.output == Some(key));
-        }
         let Some(index) = self.waiting.iter().position(|waiting| *waiting == key) else {
             return false;
         };
+        if self.greeter {
+            if !lock.shown().any(|surface| surface.output == Some(key)) {
+                return true;
+            }
+            self.waiting.swap_remove(index);
+            if self.waiting.is_empty() {
+                self.timeout = None;
+            }
+            return false;
+        }
         let rect = output.rect();
         if !lock.locked
             && !scene.elements[..scene.wallpaper].iter().any(|element| {
@@ -88,7 +93,7 @@ impl Handoff {
 
     pub(crate) fn expire(&mut self, outputs: &mut [Output]) {
         for output in outputs {
-            if self.greeter || self.waiting.contains(&output.key()) {
+            if self.waiting.contains(&output.key()) {
                 output.damage_all();
             }
         }
