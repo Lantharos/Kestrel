@@ -108,7 +108,10 @@ impl State {
             .into_iter()
             .map(|element| {
                 let destination = Area::of(element.rect.translate(-point.0, -point.1));
-                DrawItem::plain(element.texture, destination, element.source)
+                DrawItem {
+                    edge: element.edge,
+                    ..DrawItem::plain(element.texture, destination, element.source)
+                }
             })
             .collect()
     }

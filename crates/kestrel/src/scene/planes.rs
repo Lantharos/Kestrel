@@ -32,6 +32,7 @@ fn plain(element: &Element) -> bool {
     element.motion.opacity >= 1.0
         && element.dim == 0.0
         && element.glass.is_none()
+        && element.edge.is_none()
         && element.shown() == Area::of(element.rect)
         && element
             .look

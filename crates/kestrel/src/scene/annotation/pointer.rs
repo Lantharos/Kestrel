@@ -103,6 +103,7 @@ impl State {
             lane: None,
             motion,
             copy: None,
+            edge: None,
             piece: 0,
             shaped: None,
             dim: 0.,

@@ -150,7 +150,10 @@ impl State {
             .map(|element| {
                 let destination =
                     Area::of(element.rect.translate(-frame.x0, -frame.y0)).scale(scale);
-                DrawItem::plain(element.texture, destination, element.source)
+                DrawItem {
+                    edge: element.edge,
+                    ..DrawItem::plain(element.texture, destination, element.source)
+                }
             })
             .collect()
     }

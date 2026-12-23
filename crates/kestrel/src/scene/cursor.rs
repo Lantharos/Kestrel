@@ -115,6 +115,7 @@ impl State {
             copy: None,
             lane: None,
             board: false,
+            edge: None,
             piece: 0,
             shaped: None,
             dim: 0.0,

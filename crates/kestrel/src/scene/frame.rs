@@ -375,6 +375,7 @@ impl State {
                     },
                     destination: place(element.shown()),
                     source: element.source,
+                    edge: element.edge,
                     opacity: element.motion.opacity,
                     dim: element.dim,
                     glass: element.glass.as_ref().map(|glass| {

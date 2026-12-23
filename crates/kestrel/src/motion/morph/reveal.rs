@@ -198,6 +198,7 @@ fn snapshot(picture: &Picture, id: &ObjectId) -> Option<Element> {
         copy: None,
         lane: None,
         board: false,
+        edge: None,
         piece: 1,
         shaped: None,
         dim: 0.,

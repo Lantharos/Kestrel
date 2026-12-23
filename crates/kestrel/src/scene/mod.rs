@@ -58,6 +58,7 @@ pub(crate) struct Element {
     pub(crate) motion: Motion,
     pub(crate) copy: Option<ObjectId>,
     pub(crate) lane: Option<usize>,
+    pub(crate) edge: Option<crate::render::TitlebarEdge>,
     pub(crate) piece: u8,
     pub(crate) board: bool,
     pub(crate) shaped: Option<Area>,
@@ -437,6 +438,12 @@ impl State {
             && let Some(origin) = self.windows.surface_origin(&bar.surface)
         {
             self.push_tree(&bar.surface, origin, elements, input);
+            if let Some(title) = elements[start..]
+                .iter_mut()
+                .find(|e| e.surface == bar.surface)
+            {
+                title.edge = self.titlebar_edge(window, title.rect);
+            }
         }
         if let Some(origin) = self.windows.surface_origin(&window.surface) {
             self.push_tree(&window.surface, origin, elements, input);
@@ -576,6 +583,7 @@ impl State {
                         copy: None,
                         lane: None,
                         board: false,
+                        edge: None,
                         piece: 0,
                         shaped: None,
                         dim: 0.0,

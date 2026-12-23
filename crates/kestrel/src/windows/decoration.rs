@@ -6,7 +6,7 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{Window, Windows};
 
-const TITLEBAR: i32 = 40;
+const TITLEBAR: i32 = 30;
 
 pub(crate) struct Bar {
     pub(crate) surface: ObjectId,
@@ -53,6 +53,25 @@ impl Windows {
 }
 
 impl State {
+    pub(crate) fn titlebar_edge(
+        &self,
+        window: &Window,
+        bar: Rect,
+    ) -> Option<crate::render::TitlebarEdge> {
+        let surface = self.surfaces.get(&window.surface)?;
+        let content = surface.content?;
+        let (width, height) = surface.size()?;
+        let offset = window.geometry.map_or((0, 0), |rect| (rect.x0, rect.y0));
+        let [x, y, w, h] = surface.source();
+        let u = x + w * offset.0 as f32 / width as f32;
+        let v = y + h * offset.1 as f32 / height as f32 + 0.5 / content.buffer_size.1 as f32;
+        Some(crate::render::TitlebarEdge {
+            texture: content.texture,
+            uv: [u, v, w * bar.width() as f32 / width as f32],
+            offset,
+        })
+    }
+
     pub(crate) fn configure_bar(&mut self, id: &ObjectId) {
         let surface_width = self
             .surfaces

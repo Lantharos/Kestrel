@@ -140,6 +140,7 @@ impl State {
                     },
                     copy: None,
                     lane: Some(*lane),
+                    edge: None,
                     piece: 0,
                     shaped: None,
                     dim: 0.,

@@ -11,9 +11,16 @@ use crate::scene::{Element, Look, Motion};
 use crate::state::State;
 
 struct PendingPiece {
+    edge: Option<crate::render::TitlebarEdge>,
     texture: TextureId,
     rect: Rect,
     source: [f32; 4],
+}
+
+impl PendingPiece {
+    fn textures(&self) -> impl Iterator<Item = TextureId> {
+        std::iter::once(self.texture).chain(self.edge.map(|edge| edge.texture))
+    }
 }
 
 pub(crate) struct Picture {
@@ -27,10 +34,14 @@ impl Picture {
         self.look.frame
     }
 
-    pub(crate) fn forget(self, renderer: &mut Renderer) {
-        for piece in &self.pending {
-            renderer.textures.unpin(piece.texture);
+    fn unpin(&self, renderer: &mut Renderer) {
+        for id in self.pending.iter().flat_map(PendingPiece::textures) {
+            renderer.textures.unpin(id);
         }
+    }
+
+    pub(crate) fn forget(self, renderer: &mut Renderer) {
+        self.unpin(renderer);
         if let Some(texture) = self.texture {
             renderer.textures.remove(texture);
         }
@@ -46,7 +57,10 @@ impl Picture {
             .iter()
             .map(|piece| {
                 let destination = Area::of(piece.rect.translate(-frame.x0, -frame.y0)).scale(scale);
-                DrawItem::plain(piece.texture, destination, piece.source)
+                DrawItem {
+                    edge: piece.edge,
+                    ..DrawItem::plain(piece.texture, destination, piece.source)
+                }
             })
             .collect();
         let size = (
@@ -54,9 +68,8 @@ impl Picture {
             (frame.height() as f32 * scale).ceil() as u32,
         );
         self.texture = Some(renderer.snapshot(&items, size)?);
-        for piece in self.pending.drain(..) {
-            renderer.textures.unpin(piece.texture);
-        }
+        self.unpin(renderer);
+        self.pending.clear();
         Ok(())
     }
 }
@@ -89,6 +102,7 @@ impl Ghost {
             copy: None,
             lane: None,
             board: false,
+            edge: None,
             piece: 0,
             shaped: None,
             dim: 0.0,
@@ -113,12 +127,13 @@ impl State {
             .filter(shown)
             .map(|element| PendingPiece {
                 texture: element.texture,
+                edge: element.edge,
                 rect: element.rect,
                 source: element.source,
             })
             .collect();
-        for piece in &pending {
-            self.renderer.textures.pin(piece.texture);
+        for id in pending.iter().flat_map(PendingPiece::textures) {
+            self.renderer.textures.pin(id);
         }
         Some(Picture {
             look,

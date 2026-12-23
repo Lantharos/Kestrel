@@ -60,6 +60,7 @@ pub(crate) struct Pass<'a> {
 }
 
 pub(crate) struct DrawItem {
+    pub(crate) edge: Option<TitlebarEdge>,
     pub(crate) effect: Option<Effect>,
     pub(crate) window: Option<String>,
     pub(crate) spin: [f32; 2],
@@ -83,7 +84,18 @@ pub(crate) struct SeeThroughDraw {
     pub(crate) sample: [f32; 4],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TitlebarEdge {
+    pub(crate) texture: TextureId,
+    pub(crate) uv: [f32; 3],
+    pub(crate) offset: (i32, i32),
+}
+
 impl DrawItem {
+    pub(crate) fn textures(&self) -> impl Iterator<Item = TextureId> {
+        std::iter::once(self.texture).chain(self.edge.map(|edge| edge.texture))
+    }
+
     pub(crate) fn plain(texture: TextureId, destination: Area, source: [f32; 4]) -> Self {
         Self {
             texture,
@@ -91,6 +103,7 @@ impl DrawItem {
             spin: pipeline::UPRIGHT,
             pixelated: false,
             bar: false,
+            edge: None,
             effect: None,
             window: None,
             source,

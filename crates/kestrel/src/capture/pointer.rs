@@ -210,7 +210,10 @@ impl State {
             .map(|element| {
                 let destination =
                     Area::of(element.rect.translate(-look.bounds.x0, -look.bounds.y0)).scale(scale);
-                DrawItem::plain(element.texture, destination, element.source)
+                DrawItem {
+                    edge: element.edge,
+                    ..DrawItem::plain(element.texture, destination, element.source)
+                }
             })
             .collect())
     }
@@ -318,6 +321,7 @@ fn picture_element(texture: TextureId, rect: Rect) -> Element {
         copy: None,
         lane: None,
         board: false,
+        edge: None,
         piece: 0,
         shaped: None,
         dim: 0.0,

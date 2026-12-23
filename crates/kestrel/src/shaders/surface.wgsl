@@ -23,7 +23,7 @@ var<immediate> draw: Draw;
 
 @group(0) @binding(0) var surface: texture_2d<f32>;
 @group(0) @binding(1) var surface_sampler: sampler;
-@group(0) @binding(2) var tone: texture_2d<f32>;
+@group(0) @binding(2) var auxiliary: texture_2d<f32>;
 
 const TONE_ENTRIES: f32 = 256.0;
 
@@ -126,7 +126,28 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     if draw.see_through.x > 0.0 {
         color = see_through(color, surface_in.background);
     }
-    color = vec4<f32>(color.rgb * (1.0 - draw.dim), color.a);
+    return finish_surface(surface_in, color);
+}
+
+@fragment
+fn fs_titlebar(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+    let uv = draw.sample.xy + vec2<f32>(surface_in.uv.x * draw.sample.z, 0.0);
+    var bg = textureSampleLevel(auxiliary, surface_sampler, uv, 0.0);
+    bg.a = max(bg.a, draw.sample.w);
+    bg = vec4<f32>(bg.rgb + vec3<f32>(0.08) * (1.0 - bg.a), 1.0);
+    var ink = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
+    let light = dot(bg.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.5;
+    if light && abs(ink.r - ink.b) < 0.01 {
+        ink = vec4<f32>(vec3<f32>(ink.a) - ink.rgb, ink.a);
+    }
+    if draw.see_through.x > 0.0 {
+        bg *= draw.see_through.x;
+    }
+    return finish_surface(surface_in, ink + bg * (1.0 - ink.a));
+}
+
+fn finish_surface(surface_in: SurfaceOut, pixel: vec4<f32>) -> vec4<f32> {
+    var color = vec4<f32>(pixel.rgb * (1.0 - draw.dim), pixel.a);
     if draw.radius < 0.0 {
         return color * draw.opacity * clip_coverage(surface_in.position.xy);
     }
@@ -140,7 +161,7 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
 
 fn toned(value: f32) -> vec4<f32> {
     let at = (clamp(value, 0.0, 1.0) * (TONE_ENTRIES - 1.0) + 0.5) / TONE_ENTRIES;
-    return textureSampleLevel(tone, surface_sampler, vec2<f32>(at, 0.5), 0.0);
+    return textureSampleLevel(auxiliary, surface_sampler, vec2<f32>(at, 0.5), 0.0);
 }
 
 @fragment

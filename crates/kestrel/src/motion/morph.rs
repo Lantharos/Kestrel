@@ -209,6 +209,7 @@ impl Morph {
                     copy: None,
                     lane: None,
                     board: false,
+                    edge: None,
                     piece: (row * 3 + column + 1) as u8,
                     shaped: Some(to),
                     dim: 0.0,

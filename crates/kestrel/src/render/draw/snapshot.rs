@@ -66,7 +66,7 @@ impl Draw<'_> {
     ) {
         let mut imported: Vec<TextureId> = items
             .iter()
-            .map(|item| item.texture)
+            .flat_map(|item| item.textures())
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
             .collect();
         imported.sort_unstable();
@@ -90,7 +90,9 @@ impl Draw<'_> {
         self.release_all(&imported);
         let serial = self.renderer.serial;
         for item in items {
-            self.renderer.textures.get_mut(item.texture).last_used = serial;
+            for id in item.textures() {
+                self.renderer.textures.get_mut(id).last_used = serial;
+            }
         }
     }
 }

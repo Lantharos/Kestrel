@@ -26,12 +26,49 @@ fn key(element: &Element) -> Key<'_> {
 }
 
 impl State {
+    fn element_damage(&self, element: &Element, damage: &mut Vec<Rect>) {
+        if let Some(surface) = self.surfaces.get(&element.surface) {
+            damage.extend(
+                surface
+                    .damage
+                    .iter()
+                    .map(|rect| {
+                        let placed = rect
+                            .translate(element.origin().0, element.origin().1)
+                            .intersect(element.rect);
+                        element.motion.apply(Area::of(placed)).bounds()
+                    })
+                    .filter(|rect| !rect.is_empty()),
+            );
+        }
+        if let Some(edge) = element.edge
+            && let Some(root) = element.window.as_ref().and_then(|id| self.surfaces.get(id))
+        {
+            let x = element.rect.x0 - element.crop_offset.0 - edge.offset.0;
+            for rect in &root.damage {
+                if rect.y0 <= edge.offset.1 && rect.y1 > edge.offset.1 {
+                    let strip = Rect::new(
+                        x + rect.x0,
+                        element.rect.y0,
+                        rect.width(),
+                        element.rect.height(),
+                    )
+                    .intersect(element.rect);
+                    if !strip.is_empty() {
+                        damage.push(element.motion.apply(Area::of(strip)).bounds());
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
         let mut damage = Vec::new();
         let same_layout = self.scene.elements.len() == elements.len()
             && self.scene.elements.iter().zip(elements).all(|(old, new)| {
                 key(old) == key(new)
                     && old.rect == new.rect
+                    && old.edge == new.edge
                     && old.source == new.source
                     && old.look == new.look
                     && old.shadow == new.shadow
@@ -42,20 +79,7 @@ impl State {
             });
         if same_layout {
             for element in elements {
-                if let Some(surface) = self.surfaces.get(&element.surface) {
-                    damage.extend(
-                        surface
-                            .damage
-                            .iter()
-                            .map(|rect| {
-                                let placed = rect
-                                    .translate(element.origin().0, element.origin().1)
-                                    .intersect(element.rect);
-                                element.motion.apply(Area::of(placed)).bounds()
-                            })
-                            .filter(|rect| !rect.is_empty()),
-                    );
-                }
+                self.element_damage(element, &mut damage);
             }
             for surface in self.surfaces.values_mut() {
                 if !surface.damage.is_empty()
@@ -78,6 +102,7 @@ impl State {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
+                        || old.edge != element.edge
                         || old.source != element.source
                         || old.look != element.look
                         || old.shadow != element.shadow
@@ -89,22 +114,7 @@ impl State {
                     damage.push(element.bounds());
                 }
                 Some(old) if old.glass != element.glass => damage.push(element.bounds()),
-                Some(_) => {
-                    if let Some(surface) = self.surfaces.get(&element.surface) {
-                        damage.extend(
-                            surface
-                                .damage
-                                .iter()
-                                .map(|rect| {
-                                    let placed = rect
-                                        .translate(element.origin().0, element.origin().1)
-                                        .intersect(element.rect);
-                                    element.motion.apply(Area::of(placed)).bounds()
-                                })
-                                .filter(|rect| !rect.is_empty()),
-                        );
-                    }
-                }
+                Some(_) => self.element_damage(element, &mut damage),
             }
         }
         let current: HashMap<Key, usize> = elements

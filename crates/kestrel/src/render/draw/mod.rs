@@ -202,7 +202,7 @@ impl<'a> Draw<'a> {
             .collect();
         let mut imported: Vec<TextureId> = sampled
             .iter()
-            .map(|item| item.texture)
+            .flat_map(|item| item.textures())
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
             .collect();
         imported.sort_unstable();
@@ -212,7 +212,9 @@ impl<'a> Draw<'a> {
         self.release_all(&imported);
         let serial = self.renderer.serial;
         for item in &sampled {
-            self.renderer.textures.get_mut(item.texture).last_used = serial;
+            for id in item.textures() {
+                self.renderer.textures.get_mut(id).last_used = serial;
+            }
             if let Some(effect) = &item.effect {
                 for &id in &effect.pictures {
                     self.renderer.textures.get_mut(id).last_used = serial;
@@ -526,6 +528,7 @@ impl<'a> Draw<'a> {
     ) {
         let (shape, see_through) = (item.shape, item.see_through);
         let size = self.output;
+        let edge = item.edge.filter(|_| effect.is_none());
         let pipeline = effect.map_or(self.renderer.pipelines.surface, |effect| effect.pipeline);
         if let Some(effect) = effect {
             self.bind_pipeline(pipeline);
@@ -593,6 +596,14 @@ impl<'a> Draw<'a> {
                     &writes[..write_count],
                 );
             }
+        } else if let Some(edge) = edge {
+            let background = self.renderer.textures.get(edge.texture);
+            self.bind_sources(
+                self.renderer.pipelines.titlebar,
+                view,
+                background.view,
+                false,
+            );
         } else {
             self.bind_sources(pipeline, view, view, item.pixelated);
         }
@@ -620,7 +631,13 @@ impl<'a> Draw<'a> {
             see_through: see_through.map_or([0.0; 2], |see| {
                 [see.opacity, f32::from(u8::from(see.keep_text))]
             }),
-            sample: see_through.map_or(SOLID, |see| see.sample),
+            sample: if let Some(edge) = edge {
+                let [u, v, width] = edge.uv;
+                let opaque = self.renderer.textures.get(edge.texture).format.opaque;
+                [u, v, width, f32::from(u8::from(opaque))]
+            } else {
+                see_through.map_or(SOLID, |see| see.sample)
+            },
             dim: item.dim,
             padding: 0.0,
         }));

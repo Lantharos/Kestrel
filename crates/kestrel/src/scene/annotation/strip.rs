@@ -214,6 +214,7 @@ impl State {
             motion,
             copy: None,
             lane: None,
+            edge: None,
             piece: 0,
             shaped: None,
             dim: 0.,
