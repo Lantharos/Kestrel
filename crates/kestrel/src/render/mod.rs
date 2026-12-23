@@ -88,7 +88,7 @@ pub(crate) struct SeeThroughDraw {
 pub(crate) struct TitlebarEdge {
     pub(crate) texture: TextureId,
     pub(crate) uv: [f32; 3],
-    pub(crate) offset: (i32, i32),
+    pub(crate) row: i32,
 }
 
 impl DrawItem {

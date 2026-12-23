@@ -63,14 +63,19 @@ fn clip_coverage(position: vec2<f32>) -> f32 {
     return clamp(inside + 0.5, 0.0, 1.0);
 }
 
-@vertex
-fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
+fn surface_vertex(index: u32) -> SurfaceOut {
     let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u));
     let flat = draw.destination.xy + corner * draw.destination.zw;
     let point = center() + spun(flat - center(), draw.spin);
     var out: SurfaceOut;
     out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
     out.uv = draw.source.xy + turned(corner) * draw.source.zw;
+    return out;
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
+    var out = surface_vertex(index);
     out.background = select(vec3<f32>(0.0), see_through_background(), draw.see_through.x > 0.0);
     return out;
 }
@@ -129,12 +134,47 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     return finish_surface(surface_in, color);
 }
 
+fn edge_color(x: f32) -> vec3<f32> {
+    let uv = draw.sample.xy + vec2<f32>(x * draw.sample.z, 0.0);
+    let pixel = textureSampleLevel(auxiliary, surface_sampler, uv, 0.0);
+    return pixel.rgb + vec3<f32>(0.08) * (1.0 - max(pixel.a, draw.sample.w));
+}
+
+const EDGE_SAMPLES = 128u;
+
+@vertex
+fn vs_titlebar(@builtin(vertex_index) index: u32) -> SurfaceOut {
+    var out = surface_vertex(index);
+    var previous = edge_color(0.5 / f32(EDGE_SAMPLES));
+    var changes = 0u;
+    var quiet = vec3<f32>(0.0);
+    var count = 0u;
+    var total = previous;
+    for (var i = 1u; i < EDGE_SAMPLES; i++) {
+        let color = edge_color((f32(i) + 0.5) / f32(EDGE_SAMPLES));
+        let delta = abs(color - previous);
+        if max(delta.r, max(delta.g, delta.b)) > 0.045 {
+            changes += 1u;
+        } else {
+            quiet += color;
+            count += 1u;
+        }
+        total += color;
+        previous = color;
+    }
+    let mean = total / f32(EDGE_SAMPLES);
+    let dominant = quiet / f32(max(count, 1u));
+    let stable = mix(mean, dominant, smoothstep(0.0, 32.0, f32(count)));
+    out.background = select(vec3<f32>(-1.0), stable, changes > 3u);
+    return out;
+}
+
 @fragment
 fn fs_titlebar(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
-    let uv = draw.sample.xy + vec2<f32>(surface_in.uv.x * draw.sample.z, 0.0);
-    var bg = textureSampleLevel(auxiliary, surface_sampler, uv, 0.0);
-    bg.a = max(bg.a, draw.sample.w);
-    bg = vec4<f32>(bg.rgb + vec3<f32>(0.08) * (1.0 - bg.a), 1.0);
+    var bg = vec4<f32>(surface_in.background, 1.0);
+    if bg.r < 0.0 {
+        bg = vec4<f32>(edge_color(surface_in.uv.x), 1.0);
+    }
     var ink = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
     let light = dot(bg.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.5;
     if light && abs(ink.r - ink.b) < 0.01 {

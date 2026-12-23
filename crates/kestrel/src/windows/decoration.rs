@@ -68,7 +68,7 @@ impl State {
         Some(crate::render::TitlebarEdge {
             texture: content.texture,
             uv: [u, v, w * bar.width() as f32 / width as f32],
-            offset,
+            row: offset.1,
         })
     }
 

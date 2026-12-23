@@ -43,22 +43,12 @@ impl State {
         }
         if let Some(edge) = element.edge
             && let Some(root) = element.window.as_ref().and_then(|id| self.surfaces.get(id))
+            && root
+                .damage
+                .iter()
+                .any(|rect| rect.y0 <= edge.row && rect.y1 > edge.row)
         {
-            let x = element.rect.x0 - element.crop_offset.0 - edge.offset.0;
-            for rect in &root.damage {
-                if rect.y0 <= edge.offset.1 && rect.y1 > edge.offset.1 {
-                    let strip = Rect::new(
-                        x + rect.x0,
-                        element.rect.y0,
-                        rect.width(),
-                        element.rect.height(),
-                    )
-                    .intersect(element.rect);
-                    if !strip.is_empty() {
-                        damage.push(element.motion.apply(Area::of(strip)).bounds());
-                    }
-                }
-            }
+            damage.push(element.shown().bounds());
         }
     }
 

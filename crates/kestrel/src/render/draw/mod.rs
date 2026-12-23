@@ -71,7 +71,10 @@ pub(super) fn attachment(family: u32) -> Access {
 
 pub(crate) const SAMPLED: Access = access(
     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-    vk::PipelineStageFlags2::FRAGMENT_SHADER,
+    vk::PipelineStageFlags2::from_raw(
+        vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
+            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw(),
+    ),
     vk::AccessFlags2::SHADER_SAMPLED_READ,
     vk::QUEUE_FAMILY_IGNORED,
 );
@@ -124,7 +127,7 @@ impl<'a> Draw<'a> {
         let family = self.renderer.gpu.family;
         let sampled = access(
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            SAMPLED.stage,
             vk::AccessFlags2::SHADER_SAMPLED_READ,
             family,
         );
@@ -656,7 +659,7 @@ impl<'a> Draw<'a> {
         );
         let to = access(
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            SAMPLED.stage,
             vk::AccessFlags2::SHADER_SAMPLED_READ,
             family,
         );
@@ -674,7 +677,7 @@ impl<'a> Draw<'a> {
         let family = self.renderer.gpu.family;
         let from = access(
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            SAMPLED.stage,
             vk::AccessFlags2::SHADER_SAMPLED_READ,
             family,
         );
