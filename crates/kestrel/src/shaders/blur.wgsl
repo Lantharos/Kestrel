@@ -63,12 +63,29 @@ fn fs_up(in: PassOut) -> @location(0) vec4<f32> {
     return upsample(in.uv) * shape_coverage(in.position.xy, pass_.shape, pass_.radius, pass_.round);
 }
 
-fn glass_coverage(position: vec2<f32>) -> f32 {
+fn finish_glass(position: vec2<f32>, color: vec4<f32>) -> vec4<f32> {
     if pass_.bridge.z == 0.0 {
-        return shape_coverage(position, pass_.shape, pass_.radius, pass_.round);
+        return color * shape_coverage(position, pass_.shape, pass_.radius, pass_.round);
     }
     let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.axis, pass_.scale);
-    return clamp(0.5 - edge.shape.distance, 0.0, 1.0);
+    let coverage = clamp(0.5 - edge.shape.distance, 0.0, 1.0);
+    if edge.curve == 0.0 && edge.shape.distance < -pass_.scale {
+        return color;
+    }
+    if edge.curve == 0.0 {
+        let border = 1.0 - smoothstep(0.44, 0.88, abs(pass_.bridge.w));
+        let rim = 0.1 * border * smoothstep(-pass_.scale, 0.0, edge.shape.distance);
+        return vec4<f32>(mix(color.rgb, vec3<f32>(color.a), rim), color.a) * coverage;
+    }
+    if coverage == 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let light = 0.5 + 0.5 * dot(edge.shape.normal, vec2<f32>(-0.8, -0.6));
+    let rim = 1.0 - smoothstep(0.0, 1.6 * pass_.scale, -edge.shape.distance);
+    let sheen = length(edge.local / max(edge.radius, 0.001) + vec2<f32>(0.35, 0.46));
+    let glint = edge.bead * (1.0 - smoothstep(0.04, 0.35, sheen));
+    let reflection = edge.curve * (rim * (0.10 + 0.24 * light) + 0.44 * glint);
+    return vec4<f32>(mix(color.rgb, vec3<f32>(color.a), reflection), color.a) * coverage;
 }
 
 @fragment
@@ -76,11 +93,11 @@ fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
     let blurred = upsample(in.uv);
     if any(pass_.blend != vec2<f32>(0.0)) {
         let t = dot(in.position.xy - pass_.color.xy, pass_.blend) + pass_.color.z;
-        return blurred * (0.8 * smoothstep(0.0, 1.0, t) * pass_.color.w * glass_coverage(in.position.xy));
+        return finish_glass(in.position.xy, blurred * (0.8 * smoothstep(0.0, 1.0, t) * pass_.color.w));
     }
     let color = shaded(blurred, pass_.color.x, pass_.color.y, pass_.color.z);
     let rgb = grain(color.rgb / max(color.a, 0.001), in.position.xy);
-    return vec4<f32>(rgb * color.a, color.a) * pass_.color.w * glass_coverage(in.position.xy);
+    return finish_glass(in.position.xy, vec4<f32>(rgb * color.a, color.a) * pass_.color.w);
 }
 
 @fragment
@@ -123,6 +140,5 @@ fn fs_maris(in: PassOut) -> @location(0) vec4<f32> {
     color = mix(color, with_luminosity(color, dot(tint, BLEND_LUMA)), pass_.blend.x);
     color = mix(color, with_luminosity(tint, dot(color, BLEND_LUMA)), pass_.blend.y);
     color = grain(color, in.position.xy);
-    let coverage = glass_coverage(in.position.xy);
-    return vec4<f32>(color * blurred.a, blurred.a) * pass_.color.w * coverage;
+    return finish_glass(in.position.xy, vec4<f32>(color * blurred.a, blurred.a) * pass_.color.w);
 }
