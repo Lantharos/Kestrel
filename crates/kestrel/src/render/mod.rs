@@ -173,6 +173,7 @@ pub(crate) struct GlassPiece {
 pub(crate) struct GlassDrop {
     pub(crate) rect: Rect,
     pub(crate) side: kestrel_protocols::glass::server::kestrel_glass_v1::DropSide,
+    pub(crate) tip: Option<f32>,
     pub(crate) progress: f32,
 }
 

@@ -12,6 +12,7 @@ struct Pass {
     axis: vec2<f32>,
     bridge: vec4<f32>,
     wallpaper_shift: f32,
+    tip: f32,
 }
 
 var<immediate> pass_: Pass;
@@ -67,7 +68,7 @@ fn finish_glass(position: vec2<f32>, color: vec4<f32>) -> vec4<f32> {
     if pass_.bridge.z == 0.0 {
         return color * shape_coverage(position, pass_.shape, pass_.radius, pass_.round);
     }
-    let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.axis, pass_.scale);
+    let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.axis, pass_.scale, pass_.tip);
     let coverage = clamp(0.5 - edge.shape.distance, 0.0, 1.0);
     if edge.curve == 0.0 && edge.shape.distance < -pass_.scale {
         return color;

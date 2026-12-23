@@ -206,6 +206,20 @@
       <arg name="progress" type="int"/>
     </request>
 
+    <request name="set_point_drop">
+      <description summary="draw a tapered drop from a pointer">
+        The center, width, depth and progress describe the same bounds as
+        set_drop. The tip is a surface-local coordinate along the same axis
+        as center. The drop ends at that point on the far edge of the bounds.
+      </description>
+      <arg name="side" type="uint" enum="drop_side"/>
+      <arg name="center" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="depth" type="int"/>
+      <arg name="progress" type="int"/>
+      <arg name="tip" type="int"/>
+    </request>
+
     <event name="material">
       <description summary="the material the glass has">
         Sent when the object is created and whenever the material changes.

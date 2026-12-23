@@ -266,6 +266,7 @@ impl Draw<'_> {
             let pane = glass.pieces[0];
             BlurPass {
                 bridge,
+                tip: drop.tip.unwrap_or(-1.0),
                 axis,
                 scale: glass.scale,
                 shape: Area::of(glass.slab()).array(),
@@ -340,6 +341,7 @@ pub(super) fn pass(
         blend: [0.0; 2],
         shade: 0.0,
         wallpaper_shift: 0.,
+        tip: -1.0,
         scale: 0.0,
         axis: [0.0; 2],
         bridge: [0.0; 4],

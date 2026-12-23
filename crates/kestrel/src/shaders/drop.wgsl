@@ -37,8 +37,34 @@ fn returning(plain: GlassEdge, bridge: vec4<f32>, axis: vec2<f32>, tangent: vec2
         mix(plain.radius, span * 0.95, body), 0.0, body);
 }
 
+fn point_drop(plain: GlassEdge, bridge: vec4<f32>, axis: vec2<f32>, tangent: vec2<f32>,
+              x: f32, y: f32, tip: f32, scale: f32) -> GlassEdge {
+    let width = bridge.y;
+    let depth = bridge.z;
+    let progress = abs(bridge.w);
+    let pull = smoothstep(0.40, 0.88, progress);
+    let size = min(width * 0.48, depth * 0.46);
+    let nose = min(size * 0.26, 3.0 * scale);
+    let start = vec2<f32>(0.0, -size * 0.46);
+    let end = vec2<f32>((2.0 * tip - 1.0) * max(0.0, width - nose), depth - nose);
+    let line = end - start;
+    let delta = vec2<f32>(x, y) - start;
+    let t = clamp(dot(delta, line) / max(dot(line, line), 0.001), 0.0, 1.0 - pull);
+    let offset = delta - line * t;
+    let local = tangent * offset.x + axis * offset.y;
+    let radius = mix(size, nose, t * (2.0 - t)) * (1.0 - pull);
+    let joint = max(0.01, size * 0.86 * (1.0 - pull));
+    let stem = bulb(local, radius);
+    var shape = melt(plain.shape, stem, joint);
+    shape.normal /= max(length(shape.normal), 0.001);
+    let body = smoothstep(-joint, joint, y) * (1.0 - pull);
+    let span = max(scale, radius);
+    return GlassEdge(shape, mix(plain.local, local, body), mix(plain.half_size, vec2<f32>(span), body),
+        mix(plain.radius, span * 0.95, body), 0.0, body);
+}
+
 fn glass_edge(position: vec2<f32>, slab: vec4<f32>, corner: f32, round: f32,
-              bridge: vec4<f32>, axis: vec2<f32>, scale: f32) -> GlassEdge {
+              bridge: vec4<f32>, axis: vec2<f32>, scale: f32, tip: f32) -> GlassEdge {
     let depth = bridge.z;
     let half_size = (slab.zw - abs(axis) * depth) * 0.5;
     let origin = slab.xy + max(-axis, vec2<f32>(0.0)) * depth;
@@ -55,6 +81,9 @@ fn glass_edge(position: vec2<f32>, slab: vec4<f32>, corner: f32, round: f32,
     let y = dot(p, axis) - dot(half_size, abs(axis));
     if abs(x) > width || y < -width {
         return plain;
+    }
+    if tip >= 0.0 {
+        return point_drop(plain, bridge, axis, tangent, x, y, tip, scale);
     }
     if progress < 0.0 {
         return returning(plain, bridge, axis, tangent, x, y);

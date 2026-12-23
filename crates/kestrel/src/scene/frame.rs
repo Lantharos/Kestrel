@@ -396,6 +396,7 @@ impl State {
                             GlassDrop {
                                 rect: shown(rect).bounds(),
                                 side: drop.side,
+                                tip: drop.tip,
                                 progress: drop.progress,
                             }
                             .join(&mut pieces)

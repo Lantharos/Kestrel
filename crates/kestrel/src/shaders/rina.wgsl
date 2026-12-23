@@ -13,6 +13,7 @@ struct Rina {
     softness: f32,
     axis: vec2<f32>,
     wallpaper_shift: f32,
+    tip: f32,
 }
 
 struct Lens {
@@ -201,7 +202,7 @@ fn illuminate(base: vec3<f32>, position: vec2<f32>, pane: Rim, lens: Rim) -> vec
 @fragment
 fn fs_main(rina_in: RinaOut) -> @location(0) vec4<f32> {
     let position = rina_in.position;
-    let glass = glass_edge(position.xy, rina.slab, rina.radius, rina.round, rina.bridge, rina.axis, rina.scale);
+    let glass = glass_edge(position.xy, rina.slab, rina.radius, rina.round, rina.bridge, rina.axis, rina.scale, rina.tip);
     let coverage = clamp(0.5 - glass.shape.distance, 0.0, 1.0);
     if coverage == 0.0 {
         discard;

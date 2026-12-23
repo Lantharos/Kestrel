@@ -50,6 +50,7 @@ pub(crate) struct DropSpec {
     pub(crate) center: i32,
     pub(crate) width: i32,
     pub(crate) depth: i32,
+    pub(crate) tip: Option<f32>,
     pub(crate) progress: f32,
 }
 

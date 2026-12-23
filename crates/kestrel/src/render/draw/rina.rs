@@ -129,6 +129,7 @@ impl Draw<'_> {
                 lenses: lenses.count,
                 softness: softness(glass),
                 wallpaper_shift: glass.wallpaper_shift,
+                tip: glass.drop.and_then(|drop| drop.tip).unwrap_or(-1.0),
                 axis,
             }));
         }

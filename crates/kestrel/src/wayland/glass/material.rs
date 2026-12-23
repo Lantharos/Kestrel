@@ -179,14 +179,26 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             }
             return;
         }
-        if let kestrel_glass_v1::Request::SetDrop {
-            side,
-            center,
-            width,
-            depth,
-            progress,
-        } = request
-        {
+        use kestrel_glass_v1::Request;
+        let drop = match request {
+            Request::SetDrop {
+                side,
+                center,
+                width,
+                depth,
+                progress,
+            } => Some((side, center, width, depth, progress, None)),
+            Request::SetPointDrop {
+                side,
+                center,
+                width,
+                depth,
+                progress,
+                tip,
+            } => Some((side, center, width, depth, progress, Some(tip))),
+            _ => None,
+        };
+        if let Some((side, center, width, depth, progress, tip)) = drop {
             if let Some(known) = state.surfaces.get_mut(surface) {
                 known.pending.drop = Some(
                     side.into_result()
@@ -202,6 +214,9 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                             center,
                             width,
                             depth,
+                            tip: tip.map(|at| {
+                                ((at as f32 - center as f32) / width as f32 + 0.5).clamp(0.0, 1.0)
+                            }),
                             progress: progress as f32 / 1000.0,
                         }),
                 );
