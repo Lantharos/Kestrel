@@ -54,6 +54,7 @@ impl State {
         let Some(shown) = self.outputs.iter().find(|shown| shown.key() == output) else {
             return;
         };
+        self.seat.outside_host = false;
         let position = (
             x / shown.scale + f64::from(shown.origin.0),
             y / shown.scale + f64::from(shown.origin.1),
@@ -167,6 +168,18 @@ impl State {
     pub(crate) fn pointer_left(&mut self) {
         self.corners.cancel();
         self.cancel_click();
+        self.seat.outside_host = true;
+        self.seat.host_position = None;
+        if self.seat.buttons != 0 {
+            if self.dragging() {
+                self.cancel_drag();
+            }
+            if self.touch_grab().is_none() && self.windows.keyboard_grab.is_none() {
+                self.finish_grab(true);
+            }
+            self.seat.buttons = 0;
+            self.seat.swallowed.clear();
+        }
         self.set_pointer_focus(None);
     }
 
@@ -194,6 +207,9 @@ impl State {
     }
 
     pub(crate) fn refocus_pointer(&mut self) {
+        if self.seat.outside_host {
+            return;
+        }
         let target = self.scene.hit(&self.surfaces, self.seat.position);
         let edge = self.edge_at(target.as_ref());
         match &edge {
@@ -306,8 +322,16 @@ impl State {
                     .pointer_focus
                     .as_ref()
                     .is_some_and(|focus| self.windows.root_of(&self.root_surface(focus)) == *target)
-            }) || self.activate_under(self.seat.pointer_focus.clone())
-            {
+            }) {
+                self.seat.swallowed.push(button);
+                return;
+            }
+            if button == 0x110 && self.pointing_at_popup_layer() {
+                self.send_pointer_button(time, button, true);
+                self.dismiss_grabbed_popups();
+                return;
+            }
+            if self.activate_under(self.seat.pointer_focus.clone()) {
                 self.seat.swallowed.push(button);
                 return;
             }
@@ -325,6 +349,13 @@ impl State {
                 return;
             }
         }
+        self.send_pointer_button(time, button, pressed);
+        if !pressed && self.seat.buttons == 0 {
+            self.refocus_pointer();
+        }
+    }
+
+    fn send_pointer_button(&mut self, time: u32, button: u32, pressed: bool) {
         if let Some(focus) = self.seat.pointer_focus.clone() {
             let serial = self.next_serial();
             if pressed && self.agent_clipboard(&focus) {
@@ -341,9 +372,6 @@ impl State {
             for pointer in self.seat.pointers_for(&focus) {
                 pointer.button(serial, time, button, state);
             }
-        }
-        if !pressed && self.seat.buttons == 0 {
-            self.refocus_pointer();
         }
     }
 

@@ -268,6 +268,23 @@ impl State {
         }
     }
 
+    pub(crate) fn pointing_at_popup_layer(&self) -> bool {
+        let Some(focus) = &self.seat.pointer_focus else {
+            return false;
+        };
+        self.windows.popups.iter().any(|popup| {
+            popup.grabbed
+                && popup.mapped
+                && popup.parent.as_ref() == Some(focus)
+                && popup.surface.same_client_as(focus)
+                && self
+                    .windows
+                    .layers
+                    .iter()
+                    .any(|layer| layer.surface == *focus)
+        })
+    }
+
     pub(crate) fn dismiss_grabbed_popups(&mut self) -> bool {
         let grabbed: Vec<ObjectId> = self
             .windows

@@ -151,6 +151,7 @@ pub(crate) struct Seat {
     pub(crate) relative_pointers: Vec<ZwpRelativePointerV1>,
     pub(crate) constraints: Vec<Constraint>,
     pub(crate) host_position: Option<(f64, f64)>,
+    pub(crate) outside_host: bool,
 }
 
 impl Seat {
@@ -186,6 +187,7 @@ impl Seat {
             relative_pointers: Vec::new(),
             constraints: Vec::new(),
             host_position: None,
+            outside_host: false,
         }
     }
 
