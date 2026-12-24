@@ -18,23 +18,14 @@ struct GlassEdge {
     curve: f32,
 }
 
-fn returning(plain: GlassEdge, bridge: vec4<f32>, axis: vec2<f32>, tangent: vec2<f32>, x: f32, y: f32) -> GlassEdge {
-    let width = bridge.y;
-    let depth = bridge.z;
-    let tip = depth * 1.25 * (1.0 - smoothstep(0.4, 0.9, -bridge.w));
-    let radius = min(width * 0.44, tip * 0.58);
-    let center = tip - radius;
-    let shaft = tangent * x + axis * (y - clamp(y, 0.0, center));
-    let local = tangent * x + axis * (y - center);
-    let joint = max(0.01, radius * 0.74);
-    let drop = melt(bulb(shaft, radius * 0.73), bulb(local, radius), joint);
-    let base = melt(drop, Outline(depth - y, -axis), joint);
-    var shape = melt(plain.shape, base, joint);
-    shape.normal /= max(length(shape.normal), 0.001);
-    let body = smoothstep(-joint, joint, y) * (1.0 - smoothstep(0.75 * width, width, abs(x)));
-    let span = max(1.0, radius);
-    return GlassEdge(shape, mix(plain.local, local, body), mix(plain.half_size, vec2<f32>(span), body),
-        mix(plain.radius, span * 0.95, body), 0.0, body);
+fn raised_edge(x: f32, y: f32, bridge: vec4<f32>, axis: vec2<f32>, tangent: vec2<f32>, scale: f32) -> Outline {
+    let progress = abs(bridge.w);
+    let pull = smoothstep(0.02, 0.32, progress) * (1.0 - smoothstep(0.53, 0.89, progress));
+    let lift = min(bridge.z * 0.48, 4.0 * scale) * pull;
+    let u = x / bridge.y;
+    let shoulder = max(0.0, 1.0 - u * u);
+    let slope = 4.0 * lift * u * shoulder / bridge.y;
+    return Outline(bridge.z - y - lift * shoulder * shoulder, normalize(slope * tangent - axis));
 }
 
 fn point_drop(plain: GlassEdge, bridge: vec4<f32>, axis: vec2<f32>, tangent: vec2<f32>,
@@ -85,32 +76,34 @@ fn glass_edge(position: vec2<f32>, slab: vec4<f32>, corner: f32, round: f32,
     if tip >= 0.0 {
         return point_drop(plain, bridge, axis, tangent, x, y, tip, scale);
     }
-    if progress < 0.0 {
-        return returning(plain, bridge, axis, tangent, x, y);
-    }
-    let size = width * 0.5 * (1.0 - smoothstep(0.39, 0.74, progress));
-    let softness = max(scale, size);
-    let retreat = width * 0.2 * smoothstep(0.63, 0.78, progress);
-    let head = bulb(tangent * x + axis * (y - size * 0.32), size - retreat);
-    let foot = bulb(tangent * x + axis * (y - depth + size * 0.14), size * 0.77 - retreat);
-    let neck = melt(head, foot, softness);
-    let fall = smoothstep(0.58, 0.9, progress);
-    let center = depth * (0.45 + fall * fall * 0.825);
+    let base = raised_edge(x, y, bridge, axis, tangent, scale);
+    let phase = abs(progress);
+    let pinch = smoothstep(0.18, 0.64, phase);
+    let join = max(0.01, min(width * 0.28, depth * 0.48) * (1.0 - pinch));
+    let bead_size = smoothstep(0.15, 0.48, depth / width);
+    let radius = mix(-scale, min(width, depth) * 0.27, bead_size);
+    let bend = min(width * 0.18, depth * 0.42) * (1.0 - pinch);
+    let v = clamp(2.0 * y / depth - 1.0, -1.0, 1.0);
+    let slope = -4.0 * bend * v / depth;
+    let normal = tangent * sign(x) + axis * slope;
+    let distance = abs(x) - width * (0.40 - pinch * 0.74) - bend * v * v;
+    let unit = inverseSqrt(1.0 + slope * slope);
+    let neck = Outline(distance * unit, normal * unit);
+    let cap = -y - 0.55 * join;
+    let stem = Outline(max(cap, neck.distance), select(neck.normal, -axis, cap > neck.distance));
+    let fall = smoothstep(0.48, 0.88, phase);
+    let center = depth * (0.45 + select(0.95, -0.95, progress < 0.0) * fall * fall);
     let stretch = 1.0 + fall * (0.6 - 0.9 * fall);
-    let radius = min(width * 0.27, depth * 0.27);
     let local = tangent * x * stretch + axis * (y - center) / stretch;
     var bead = bulb(local, radius);
     bead.normal *= tangent * stretch + abs(axis) / stretch;
-    let drop = melt(neck, bead, max(width * 0.22, softness));
-    let join = max(softness * 0.8, width * 0.16);
-    let anchor = Outline(depth - y, -axis);
-    let base = melt(drop, anchor, join);
-    var shape = melt(edge, base, join);
+    let drop = melt(stem, bead, max(0.01, radius * 0.85));
+    var shape = melt(edge, melt(drop, base, join), join);
     shape.normal /= max(length(shape.normal), 0.001);
     let body = smoothstep(-join, join, y) * (1.0 - smoothstep(0.75 * width, width, abs(x)));
-    let separation = smoothstep(0.50, 0.66, progress);
-    let lens = separation * (1.0 - smoothstep(0.0, join, bead.distance));
-    let span = mix(max(size, radius), radius, separation);
+    let separation = smoothstep(0.48, 0.66, phase);
+    let lens = separation * (1.0 - smoothstep(0.0, max(0.01, radius * 0.5), bead.distance));
+    let span = max(scale, mix(width * 0.5, radius, separation));
     return GlassEdge(shape, mix(p, local, body), mix(half_size, vec2<f32>(span), body),
         mix(corner, span * 0.95, body), lens, body);
 }
