@@ -326,9 +326,16 @@ impl State {
                 self.seat.swallowed.push(button);
                 return;
             }
-            if button == 0x110 && self.pointing_at_popup_layer() {
+            if button == 0x110
+                && let Some(popup) = self.popup_over_pointer_layer()
+            {
+                let keep = popup.handles_parent_press.then(|| popup.surface.clone());
                 self.send_pointer_button(time, button, true);
-                self.dismiss_grabbed_popups();
+                if let Some(id) = keep {
+                    self.dismiss_popups_above(&id);
+                } else {
+                    self.dismiss_grabbed_popups();
+                }
                 return;
             }
             if self.activate_under(self.seat.pointer_focus.clone()) {

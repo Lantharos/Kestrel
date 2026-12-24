@@ -23,8 +23,8 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_window_manager_v1" version="2">
-    <description summary="window placement requests for toplevels">
+  <interface name="kestrel_window_manager_v1" version="3">
+    <description summary="window placement and popup input">
       Lets a client keep a toplevel out of the desktop's window lists, such as
       the taskbar and the window switcher, and keep it above other windows.
       Palettes, launchers and tray popups use these. Sandboxed clients do not
@@ -53,6 +53,17 @@
       </description>
       <arg name="id" type="new_id" interface="kestrel_window_state_v1"/>
       <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </request>
+
+    <request name="handle_parent_press" since="3">
+      <description summary="let a layer switch panels during a popup grab">
+        Send primary presses on the popup's own parent layer to the client
+        without dismissing this popup. The client decides whether to change
+        its contents or close it. Child popups are dismissed as usual.
+        This has no effect on presses outside that layer or on popups
+        with a different kind of parent.
+      </description>
+      <arg name="popup" type="object" interface="xdg_popup"/>
     </request>
   </interface>
 

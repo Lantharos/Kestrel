@@ -70,6 +70,7 @@ impl State {
             configured: false,
             mapped: false,
             grabbed: false,
+            handles_parent_press: false,
             agent_grab: false,
             shared_grab: false,
             dismissed: false,

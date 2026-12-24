@@ -188,6 +188,7 @@ pub(crate) struct Popup {
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
+    pub(crate) handles_parent_press: bool,
     pub(crate) agent_grab: bool,
     pub(crate) shared_grab: bool,
     pub(crate) dismissed: bool,

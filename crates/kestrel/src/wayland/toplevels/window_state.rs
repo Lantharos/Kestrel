@@ -59,8 +59,19 @@ impl Dispatch<KestrelWindowManagerV1, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let kestrel_window_manager_v1::Request::GetWindowState { id, toplevel } = request else {
-            return;
+        use kestrel_window_manager_v1::Request;
+        let (id, toplevel) = match request {
+            Request::HandleParentPress { popup } => {
+                let surface = popup
+                    .data::<ObjectId>()
+                    .expect("every popup knows its surface");
+                if let Some(popup) = state.windows.popup_mut(surface) {
+                    popup.handles_parent_press = true;
+                }
+                return;
+            }
+            Request::GetWindowState { id, toplevel } => (id, toplevel),
+            _ => return,
         };
         let surface = toplevel
             .data::<ObjectId>()

@@ -268,11 +268,9 @@ impl State {
         }
     }
 
-    pub(crate) fn pointing_at_popup_layer(&self) -> bool {
-        let Some(focus) = &self.seat.pointer_focus else {
-            return false;
-        };
-        self.windows.popups.iter().any(|popup| {
+    pub(crate) fn popup_over_pointer_layer(&self) -> Option<&super::Popup> {
+        let focus = self.seat.pointer_focus.as_ref()?;
+        self.windows.popups.iter().rev().find(|popup| {
             popup.grabbed
                 && popup.mapped
                 && popup.parent.as_ref() == Some(focus)
