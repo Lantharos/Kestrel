@@ -38,7 +38,7 @@ For an interactive run, set `KESTREL_PROFILE` to a new file path when starting K
 | --- | --- | --- |
 | `render_us` | Start of rendering through backend submission, shared by outputs in a batch | One refresh |
 | `frame_us` | Start of rendering through the backend frame event | Two refreshes |
-| `input_us` | First backend input in an iteration that dispatched a frame through its frame event | Three refreshes |
+| `input_us` | First backend input while an output needs a frame through its frame event, including waits for a free target | Three refreshes |
 | `blocked_us` | Waiting for a render target until the next dispatch starts | Report only |
 
 The input measurement describes compositor scheduling. It excludes application response and panel scanout. Pass `--require-input` for interactive runs that should have samples on every output. Frame events on nested and headless backends come from the parent compositor and a timer respectively. Use a native session to measure display hardware and direct scanout.

@@ -68,6 +68,7 @@ pub(crate) struct Profile {
     modes: BTreeMap<Mode, Output>,
     pending: HashMap<u32, Pending>,
     blocked: HashMap<u32, u64>,
+    deferred_input: HashMap<u32, u64>,
     input: Option<u64>,
     renders: u64,
     wakes: u64,
@@ -84,6 +85,7 @@ impl Profile {
             modes: BTreeMap::new(),
             pending: HashMap::new(),
             blocked: HashMap::new(),
+            deferred_input: HashMap::new(),
             input: None,
             renders: 0,
             wakes: 0,
@@ -93,6 +95,17 @@ impl Profile {
 
     pub(crate) fn input(&mut self) {
         self.input.get_or_insert_with(now_us);
+    }
+
+    pub(crate) fn defer_input(&mut self, outputs: &[crate::output::Output]) {
+        let input = self.input.take();
+        for output in outputs {
+            if output.damage.is_empty() && !output.recolored {
+                self.deferred_input.remove(&output.key());
+            } else if let Some(time) = input {
+                self.deferred_input.entry(output.key()).or_insert(time);
+            }
+        }
     }
 
     pub(crate) fn submitted(&mut self) {
@@ -123,14 +136,13 @@ impl Profile {
             Pending {
                 mode,
                 start,
-                input: self.input,
+                input: self.deferred_input.remove(&info.key).or(self.input),
             },
         );
     }
 
     pub(super) fn flushed(&mut self, start: u64) {
         self.wakes += 1;
-        self.input = None;
         let mut elapsed = None;
         for pending in self
             .pending
@@ -161,6 +173,7 @@ impl Profile {
     pub(crate) fn removed(&mut self, key: u32) {
         self.pending.remove(&key);
         self.blocked.remove(&key);
+        self.deferred_input.remove(&key);
     }
 
     pub(crate) fn write(&mut self, gpu: &Gpu) -> Result<(), Error> {

@@ -204,6 +204,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             }
             state.recover_gpu(&mut backend)?;
         }
+        if let Some(profile) = &mut state.health.profile {
+            profile.defer_input(&state.outputs);
+        }
         handle_events(&mut state, backend.take_pending())?;
         backend.flush_updates()?;
         state.health.flushed();
