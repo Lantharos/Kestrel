@@ -8,7 +8,7 @@ use crate::render::backdrop::Backdrop;
 use crate::render::blur::{Level, MAX_LEVELS};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
 use crate::render::pipeline::BlurPass;
-use crate::render::{GlassDraw, GlassDrop, Material, Shape};
+use crate::render::{DrawItem, GlassDraw, GlassDrop, Material, Shape};
 
 pub(super) const RELEASED: super::Access = access(
     vk::ImageLayout::UNDEFINED,
@@ -69,6 +69,21 @@ impl From<&Level> for BlurFrame {
 }
 
 impl Draw<'_> {
+    pub(super) fn bar_layers(&mut self, below: &[&DrawItem], pieces: &[GlassCut], region: Rect) {
+        for layer in below {
+            if let Some((_, mask)) = layer.effect.as_ref().and_then(|effect| effect.bar_mask) {
+                for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
+                    let clip = mask.rect.intersect(piece.rect);
+                    if !clip.is_empty() {
+                        self.scissor(clip);
+                        self.texture(layer);
+                    }
+                }
+            }
+        }
+        self.scissor(region);
+    }
+
     fn blur_frame(&self, index: usize) -> BlurFrame {
         let blur = self
             .blur

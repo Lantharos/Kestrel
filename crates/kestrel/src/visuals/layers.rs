@@ -87,7 +87,7 @@ impl super::Visuals {
                 .layers
                 .values()
                 .flatten()
-                .any(|p| p.target.is_some() || !p.bars.is_empty())
+                .any(|p| p.target.is_some() || (p.backdrop.is_some() && !p.bars.is_empty()))
     }
 }
 impl State {
@@ -124,7 +124,8 @@ impl State {
                     atlases: u.atlases,
                     bars: u.bars,
                     crop: u.crop.filter(|&offset| {
-                        offset.saturating_add(4) <= u.data.len()
+                        offset.saturating_add(if u.backdrop.is_some() { 4 } else { 5 })
+                            <= u.data.len()
                             && u.passes.iter().all(|p| offset + 4 <= p.data.len())
                     }),
                     passes: u.passes,
@@ -191,6 +192,7 @@ impl State {
         }
         let base = items[0].texture;
         let mut filter = None;
+        let mut bar_glass = None;
         for (&id, parts) in &self.visuals.layers {
             'part: for part in parts
                 .iter()
@@ -269,6 +271,32 @@ impl State {
                         .collect();
                     filter = Some((item, effect, bars, part.above, part.crop));
                     continue;
+                }
+                if !part.above
+                    && !part.bars.is_empty()
+                    && let Some(offset) = part.crop
+                {
+                    let panes = bar_glass.get_or_insert_with(|| {
+                        items
+                            .iter()
+                            .filter(|item| item.bar)
+                            .filter_map(|item| item.glass.as_ref().filter(|glass| glass.wallpaper))
+                            .flat_map(|glass| &glass.pieces)
+                            .filter(|piece| piece.shade.is_none())
+                            .copied()
+                            .collect::<Vec<_>>()
+                    });
+                    for &piece in panes.iter() {
+                        if piece.rect.intersect(destination.bounds()).is_empty() {
+                            continue;
+                        }
+                        let mut layer = DrawItem::plain(base, destination, item.source);
+                        let mut masked = effect.clone();
+                        masked.bar_mask = Some((offset, piece));
+                        layer.effect = Some(masked);
+                        items.insert(at, layer);
+                        at += 1;
+                    }
                 }
                 item.effect = Some(effect);
                 if part.above {

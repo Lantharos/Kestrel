@@ -237,6 +237,13 @@ impl<'a> Draw<'a> {
         let size = self.size;
         self.begin(view, size, region, Some(clear));
         for (index, item) in items.iter().enumerate() {
+            if item
+                .effect
+                .as_ref()
+                .is_some_and(|effect| effect.bar_mask.is_some())
+            {
+                continue;
+            }
             if let Some(shadow) = item.shadow {
                 self.shadow(shadow);
             }
@@ -287,6 +294,9 @@ impl<'a> Draw<'a> {
                         )
                     };
                     self.glass(image, view, glass, &pieces, region, backdrop);
+                    if item.bar && glass.wallpaper {
+                        self.bar_layers(&items[..index], &pieces, region);
+                    }
                 }
             }
             if item

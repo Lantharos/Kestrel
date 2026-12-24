@@ -33,6 +33,7 @@ pub(crate) struct Effect {
     pub(crate) progress: Option<(usize, f32)>,
     pub(crate) pictures: Vec<super::TextureId>,
     pub(crate) captured: bool,
+    pub(crate) bar_mask: Option<(usize, super::GlassPiece)>,
     pub(crate) passes: Vec<(u32, Effect)>,
     pub(crate) backdrop: Option<i32>,
     pub(super) pipeline: vk::Pipeline,
@@ -138,6 +139,7 @@ impl Renderer {
             source: None,
             pictures: Vec::new(),
             captured: true,
+            bar_mask: None,
             backdrop: None,
             pipeline,
             data: data.clone(),
@@ -165,6 +167,12 @@ impl Renderer {
         let size = bytes.len() as u64;
         let slice = self.uniforms[self.current].allocate(&self.gpu, size)?;
         slice.bytes[..bytes.len()].copy_from_slice(bytes);
+        if let Some((index, piece)) = effect.bar_mask {
+            let area = crate::rect::Area::of(piece.rect).array();
+            let mask = &mut slice.bytes[index * 4..];
+            mask[..16].copy_from_slice(bytemuck::bytes_of(&area));
+            mask[16..20].copy_from_slice(&piece.radius.to_ne_bytes());
+        }
         if let Some((index, frame)) = effect.frame {
             slice.bytes[index * 4..][..16].copy_from_slice(bytemuck::bytes_of(&frame));
             if let Some(source) = effect.source
