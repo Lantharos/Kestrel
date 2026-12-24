@@ -36,7 +36,7 @@ impl Draw<'_> {
             items,
             image,
             view,
-            Rect::new(0, 0, size.0 as i32, size.1 as i32),
+            &[Rect::new(0, 0, size.0 as i32, size.1 as i32)],
             clear,
         );
         self.barrier(image, &ATTACHMENT, &SAMPLED);

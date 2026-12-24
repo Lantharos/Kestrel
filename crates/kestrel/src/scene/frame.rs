@@ -9,7 +9,9 @@ use crate::backend::Backend;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::texture::ShmUpload;
-use crate::render::{DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Wallpaper};
+use crate::render::{
+    Damage, DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Wallpaper,
+};
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
@@ -132,7 +134,12 @@ impl State {
                 || (turning == Some(key) || !self.scan_out(backend, index)?)
                     && self.lift(backend, index)?
             {
-                ready.push(index);
+                let output = &self.outputs[index];
+                self.renderer
+                    .reshape_view(output.view, output.info.mode, output.transform)?;
+                if let Some(slot) = self.renderer.next_target(output.view, &mut self.poller)? {
+                    ready.push((index, slot));
+                }
             }
         }
         let uploads: Vec<ObjectId> = self
@@ -157,12 +164,10 @@ impl State {
         for id in uploads {
             self.upload(&id)?;
         }
-        for index in ready {
+        for (index, slot) in ready {
             let key = self.outputs[index].key();
             let readbacks = self.output_readbacks(key)?;
             let output = &self.outputs[index];
-            self.renderer
-                .reshape_view(output.view, output.info.mode, output.transform)?;
             let mut items = self.items_for(output, false);
             let wallpaper = self.wallpaper_for(output);
             let damage: Vec<Rect> = output
@@ -170,7 +175,7 @@ impl State {
                 .iter()
                 .map(|&rect| output.to_physical(rect))
                 .collect();
-            let (view, wallpaper_changed) = (output.view, output.wallpaper_changed);
+            let wallpaper_changed = output.wallpaper_changed;
             if !self.visuals.layers_empty() {
                 self.visuals.monitor.observe(&items);
             }
@@ -190,7 +195,7 @@ impl State {
                 readbacks: &readbacks,
                 spin: self.spin_for(key),
             };
-            if self.renderer.render(view, &pass)? {
+            if self.renderer.render(slot, &pass)? {
                 self.output_captured(key);
             }
             self.queue_presentation(index);
@@ -276,11 +281,8 @@ impl State {
                     .filter(|rect| !rect.is_empty()),
             );
             if output.damage.len() > MAX_RECTS {
-                let all = output
-                    .damage
-                    .drain(..)
-                    .fold(Rect::default(), |all, rect| all.union(rect));
-                output.damage.push(all);
+                let compact: Damage = output.damage.drain(..).collect();
+                output.damage.extend_from_slice(compact.regions());
             }
         }
         Ok(layout_changed)

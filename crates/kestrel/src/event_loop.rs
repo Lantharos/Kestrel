@@ -280,8 +280,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                         && !state.security_context_ready(token)
                         && !state.note_due(token)
                         && !state.returning_process_ended(token)
+                        && !state.frame_finished(token)
                     {
-                        state.frame_finished(token);
+                        state.renderer.target_released(token)?;
                     }
                 }
             }

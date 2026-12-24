@@ -91,7 +91,7 @@ impl TargetDraw {
 }
 
 impl Draw<'_> {
-    pub(super) fn finish_target(&self, target: TargetDraw, region: Rect) {
+    pub(super) fn finish_target(&self, target: TargetDraw, regions: &[Rect]) {
         let family = self.renderer.gpu.family;
         let Some(scanout) = target.scanout else {
             self.barrier(target.image, &attachment(family), &SHARED);
@@ -108,21 +108,24 @@ impl Draw<'_> {
         } else {
             self.barrier(scanout.image, &SHARED, &written);
         }
-        let offset = vk::Offset3D {
-            x: region.x0,
-            y: region.y0,
-            z: 0,
-        };
-        let copy = vk::ImageCopy::default()
-            .src_subresource(LAYERS)
-            .src_offset(offset)
-            .dst_subresource(LAYERS)
-            .dst_offset(offset)
-            .extent(vk::Extent3D {
-                width: region.width() as u32,
-                height: region.height() as u32,
-                depth: 1,
-            });
+        let mut copies = [vk::ImageCopy::default(); crate::render::Damage::CAPACITY];
+        for (copy, region) in copies.iter_mut().zip(regions) {
+            let offset = vk::Offset3D {
+                x: region.x0,
+                y: region.y0,
+                z: 0,
+            };
+            *copy = vk::ImageCopy::default()
+                .src_subresource(LAYERS)
+                .src_offset(offset)
+                .dst_subresource(LAYERS)
+                .dst_offset(offset)
+                .extent(vk::Extent3D {
+                    width: region.width() as u32,
+                    height: region.height() as u32,
+                    depth: 1,
+                });
+        }
         unsafe {
             self.renderer.gpu.device.cmd_copy_image(
                 self.cmd,
@@ -130,7 +133,7 @@ impl Draw<'_> {
                 SOURCE.layout,
                 scanout.image,
                 written.layout,
-                &[copy],
+                &copies[..regions.len()],
             )
         };
         self.barrier(scanout.image, &written, &SHARED);

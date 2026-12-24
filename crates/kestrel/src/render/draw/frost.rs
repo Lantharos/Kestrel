@@ -23,7 +23,7 @@ impl Draw<'_> {
         ];
         let whole = Rect::new(0, 0, wallpaper.size.0 as i32, wallpaper.size.1 as i32);
         self.barrier(wallpaper.image, &RELEASED, &ATTACHMENT);
-        self.paint(items, wallpaper.image, wallpaper.view, whole, clear);
+        self.paint(items, wallpaper.image, wallpaper.view, &[whole], clear);
         self.barrier(wallpaper.image, &ATTACHMENT, &SAMPLED);
         let output = Rect::new(0, 0, whole.width() * 2, whole.height() * 2);
         for (target, material) in blurred {

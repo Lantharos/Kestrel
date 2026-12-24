@@ -1,7 +1,7 @@
 use crate::Error;
 use crate::rect::Rect;
 use crate::render::texture::{ClientFormat, ShmUpload};
-use crate::render::{DrawItem, GlassDraw, Material, Renderer};
+use crate::render::{Damage, DrawItem, GlassDraw, Material, Renderer};
 
 impl Renderer {
     pub(super) fn prepare_grain(&mut self) -> Result<(), Error> {
@@ -111,19 +111,27 @@ pub(super) fn spread_damage(panes: &[Pane], damage: &mut Vec<Rect>) {
     }
 }
 
-pub(super) fn spread_region(panes: &[Pane], region: Rect) -> Rect {
+pub(super) fn spread_regions(panes: &[Pane], mut damage: Damage) -> Damage {
     if panes.is_empty() {
-        return region;
+        return damage;
     }
-    let mut region = region;
     loop {
-        let grown = panes
+        let mut changed = false;
+        let regions = damage
+            .regions()
             .iter()
-            .filter(|pane| !pane.rect.intersect(region).is_empty())
-            .fold(region, |region, pane| region.union(pane.redrawn()));
-        if grown == region {
-            return region;
+            .map(|&rect| {
+                let grown = panes
+                    .iter()
+                    .filter(|pane| !pane.seen.intersect(rect).is_empty())
+                    .fold(rect, |area, pane| area.union(pane.redrawn()));
+                changed |= grown != rect;
+                grown
+            })
+            .collect();
+        if !changed {
+            return damage;
         }
-        region = grown;
+        damage = regions;
     }
 }

@@ -176,16 +176,16 @@ impl<'a> Draw<'a> {
         &mut self,
         items: &[DrawItem],
         target: TargetDraw,
-        region: Rect,
+        regions: &[Rect],
         clear: [f32; 4],
     ) {
         let family = self.renderer.gpu.family;
         let (from, to) = target.acquire(family);
         self.barrier(target.image, &from, &to);
-        self.paint(items, target.image, target.view, region, clear);
+        self.paint(items, target.image, target.view, regions, clear);
         let size = self.size;
         self.read_back(target.image, size, &attachment(family), &target.readbacks);
-        self.finish_target(target, region);
+        self.finish_target(target, regions);
     }
 
     pub(super) fn paint(
@@ -193,7 +193,7 @@ impl<'a> Draw<'a> {
         items: &[DrawItem],
         image: vk::Image,
         view: vk::ImageView,
-        region: Rect,
+        regions: &[Rect],
         clear: [f32; 4],
     ) {
         let sampled: Vec<&DrawItem> = items
@@ -201,7 +201,12 @@ impl<'a> Draw<'a> {
             .filter(|item| {
                 !self.capturing || item.bar || item.effect.as_ref().is_none_or(|e| e.captured)
             })
-            .filter(|item| !item.bounds().intersect(region).is_empty())
+            .filter(|item| {
+                let bounds = item.bounds();
+                regions
+                    .iter()
+                    .any(|&area| !bounds.intersect(area).is_empty())
+            })
             .collect();
         let mut imported: Vec<TextureId> = sampled
             .iter()
@@ -211,7 +216,21 @@ impl<'a> Draw<'a> {
         imported.sort_unstable();
         imported.dedup();
         self.acquire_all(&imported);
-        self.draw(image, view, &sampled, region, clear);
+        if let [region] = regions {
+            self.draw(image, view, &sampled, *region, clear);
+        } else {
+            let mut visible = Vec::with_capacity(sampled.len());
+            for &region in regions {
+                visible.clear();
+                visible.extend(
+                    sampled
+                        .iter()
+                        .copied()
+                        .filter(|item| !item.bounds().intersect(region).is_empty()),
+                );
+                self.draw(image, view, &visible, region, clear);
+            }
+        }
         self.release_all(&imported);
         let serial = self.renderer.serial;
         for item in &sampled {
@@ -334,8 +353,11 @@ impl<'a> Draw<'a> {
                 };
                 let mut previous = [source; 8];
                 for (index, (divisor, stage)) in effect.passes.iter().enumerate() {
-                    let level =
-                        &self.blur.as_ref().expect("filter images").filters[&(index, *divisor)];
+                    let level = self
+                        .blur
+                        .as_ref()
+                        .expect("filter images")
+                        .filter(index, *divisor);
                     let (level_image, dest, size) = (level.image, level.view, level.size);
                     self.barrier(level_image, &glass::RELEASED, &ATTACHMENT);
                     let partial = work.scale_down(*divisor as i32).intersect(Rect::new(

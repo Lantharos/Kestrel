@@ -22,7 +22,7 @@ use wayland_server::protocol::wl_output::Transform;
 pub(crate) use blur::Material;
 pub(crate) use frosted::{Frosting, Wallpaper};
 pub(crate) use lens::{GlassLens, Lenses};
-pub(crate) use output::NewTarget;
+pub(crate) use output::{Damage, NewTarget};
 pub(crate) use texture::TextureId;
 
 use crate::Error;

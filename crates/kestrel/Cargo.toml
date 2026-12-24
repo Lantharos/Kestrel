@@ -48,5 +48,8 @@ xkbcommon.workspace = true
 [build-dependencies]
 naga.workspace = true
 
+[dev-dependencies]
+luft-dbus-macros = { git = "https://github.com/Lantharos/Luft" }
+
 [lints]
 workspace = true

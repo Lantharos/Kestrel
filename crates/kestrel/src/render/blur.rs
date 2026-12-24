@@ -1,9 +1,18 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use ash::vk;
 
 use crate::Error;
 use crate::gpu::{Gpu, color_range};
+use crate::render::DrawItem;
 use crate::render::frosted::Frosted;
 
+const SPARE_FILTER_BYTES: u64 = 16 << 20;
+const WARM_FRAMES: u64 = 8;
+const SAMPLED: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw(),
+);
 const LUCA_LEVELS: usize = 4;
 pub(super) const MAX_LEVELS: usize = 5;
 const LUCA_REACH: i32 = 64;
@@ -38,6 +47,7 @@ pub(crate) struct Level {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
     memory: vk::DeviceMemory,
+    bytes: u64,
     pub(crate) size: (u32, u32),
 }
 
@@ -95,6 +105,7 @@ impl Level {
             image,
             view,
             memory,
+            bytes: requirements.size,
             size: (size.0.max(1), size.1.max(1)),
         })
     }
@@ -108,39 +119,93 @@ impl Level {
     }
 }
 
+struct Filter {
+    level: Level,
+    used: u64,
+}
+
+#[derive(Default)]
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
     pub(super) retained: Vec<super::backdrop::Backdrop>,
-    pub(crate) filters: std::collections::HashMap<(usize, u32), Level>,
+    filters: HashMap<(usize, u32), Filter>,
+    last_glass: u64,
     pub(crate) backdrop: Option<Level>,
     pub(crate) frosted: Frosted,
 }
 
 impl BlurImages {
-    pub(crate) fn new(gpu: &Gpu, size: (u32, u32), format: vk::Format) -> Result<Self, Error> {
-        let chain = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
-        let levels = (1..=MAX_LEVELS as u32)
-            .map(|level| Level::new(gpu, (size.0 >> level, size.1 >> level), format, chain))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            levels,
-            retained: Vec::new(),
-            filters: Default::default(),
-            backdrop: None,
-            frosted: Frosted::default(),
-        })
+    pub(super) fn filter(&self, index: usize, divisor: u32) -> &Level {
+        &self.filters[&(index, divisor)].level
     }
 
-    pub(crate) fn add_backdrop(
+    pub(super) fn prepare(
         &mut self,
         gpu: &Gpu,
         size: (u32, u32),
         format: vk::Format,
+        items: &[DrawItem],
+        serial: u64,
+        retired: &mut Vec<Level>,
     ) -> Result<(), Error> {
-        if self.backdrop.is_none() {
+        let mut backdrop = false;
+        let mut glass = false;
+        for item in items {
+            if let Some(pane) = &item.glass {
+                glass = true;
+                backdrop |= pane.material == Material::Rina && pane.frost < 1.0 && !pane.wallpaper;
+            }
+            let Some(effect) = item
+                .effect
+                .as_ref()
+                .filter(|effect| effect.backdrop.is_some())
+            else {
+                continue;
+            };
+            backdrop |= !item.bar;
+            for (index, &(divisor, _)) in effect.passes.iter().enumerate() {
+                match self.filters.entry((index, divisor)) {
+                    Entry::Occupied(mut entry) => entry.get_mut().used = serial,
+                    Entry::Vacant(entry) => {
+                        let extent = (size.0.div_ceil(divisor), size.1.div_ceil(divisor));
+                        entry.insert(Filter {
+                            level: Level::new(gpu, extent, format, SAMPLED)?,
+                            used: serial,
+                        });
+                    }
+                }
+            }
+        }
+        if glass {
+            self.last_glass = serial;
+            if self.levels.is_empty() {
+                for shift in 1..=MAX_LEVELS {
+                    let extent = (size.0 >> shift, size.1 >> shift);
+                    self.levels.push(Level::new(gpu, extent, format, SAMPLED)?);
+                }
+            }
+        } else if !self.levels.is_empty() && serial - self.last_glass > WARM_FRAMES {
+            self.retained.clear();
+            retired.append(&mut self.levels);
+        }
+        if !backdrop {
+            retired.extend(self.backdrop.take());
+        } else if self.backdrop.is_none() {
             let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
             self.backdrop = Some(Level::new(gpu, size, format, usage)?);
         }
+        let mut spare = SPARE_FILTER_BYTES;
+        let cold = self.filters.extract_if(|_, filter| {
+            if filter.used == serial {
+                return false;
+            }
+            if serial - filter.used > WARM_FRAMES || filter.level.bytes > spare {
+                return true;
+            }
+            spare -= filter.level.bytes;
+            false
+        });
+        retired.extend(cold.map(|(_, filter)| filter.level));
         Ok(())
     }
 
@@ -149,7 +214,7 @@ impl BlurImages {
             .levels
             .iter()
             .chain(&self.backdrop)
-            .chain(self.filters.values())
+            .chain(self.filters.values().map(|filter| &filter.level))
         {
             level.destroy(gpu);
         }

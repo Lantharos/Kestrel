@@ -12,6 +12,7 @@ const PATH: &str = "/com/lantharos/Kestrel/Health";
 
 struct Service(Arc<Shared>);
 
+#[cfg_attr(test, luft_dbus_macros::introspect)]
 #[interface(name = "com.lantharos.Kestrel.Health")]
 impl Service {
     fn check(&self) -> (u64, bool) {
@@ -40,6 +41,7 @@ async fn serve(
     peer: std::os::unix::net::UnixDatagram,
 ) -> zbus::Result<()> {
     let connection = Connection::session().await?;
+    super::idle::serve(&connection, shared.activity.clone()).await?;
     super::windows::serve(&connection, shared.windows.clone()).await?;
     connection.object_server().at(PATH, Service(shared)).await?;
     connection

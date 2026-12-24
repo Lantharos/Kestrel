@@ -24,7 +24,7 @@ pub(crate) struct Picture {
 }
 
 impl Draw<'_> {
-    pub(crate) fn spin(&mut self, canvas: &Level, target: TargetDraw, turn: Turn, spin: Spin) {
+    pub(crate) fn spin(&mut self, canvas: &Level, target: TargetDraw, turn: Turn<'_>, spin: Spin) {
         let size = self.size;
         self.read_back(canvas.image, size, &SAMPLED, &target.readbacks);
         let family = self.renderer.gpu.family;
@@ -71,6 +71,6 @@ impl Draw<'_> {
             self.renderer.textures.get_mut(picture.texture).last_used = self.renderer.serial;
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
-        self.finish_target(target, full);
+        self.finish_target(target, &[full]);
     }
 }

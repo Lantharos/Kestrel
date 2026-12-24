@@ -1,3 +1,5 @@
+mod idle;
+pub(crate) use idle::Activity;
 mod service;
 mod windows;
 
@@ -12,6 +14,7 @@ use crate::Error;
 const NOT_WAITING: u64 = u64::MAX;
 
 struct Shared {
+    activity: Arc<Activity>,
     windows: Arc<windows::Windows>,
     oldest_dispatch_us: AtomicU64,
     recovering: AtomicBool,
@@ -38,11 +41,13 @@ pub(crate) struct Health {
 
 impl Health {
     pub(crate) fn serve(
+        activity: Arc<Activity>,
         strikes: crate::seat::Strikes,
         peer: std::os::unix::net::UnixDatagram,
         writer: crate::recovery::Writer,
     ) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
+            activity,
             windows: Arc::new(windows::Windows::new(writer)),
             oldest_dispatch_us: AtomicU64::new(NOT_WAITING),
             recovering: AtomicBool::new(false),

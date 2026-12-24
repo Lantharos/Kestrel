@@ -139,17 +139,6 @@ impl RenderNode {
         Ok(())
     }
 
-    pub(crate) fn reached(&self, timeline: syncobj::Handle, point: u64) -> Result<bool, Error> {
-        let mut signalled = [0];
-        self.syncobj_timeline_query(&[timeline], &mut signalled, false)?;
-        Ok(signalled[0] >= point)
-    }
-
-    pub(crate) fn wait(&self, timeline: syncobj::Handle, point: u64) -> Result<(), Error> {
-        self.syncobj_timeline_wait(&[timeline], &[point], i64::MAX, true, true, false)?;
-        Ok(())
-    }
-
     pub(crate) fn destroy_timeline(&self, timeline: syncobj::Handle) {
         let _ = self.destroy_syncobj(timeline);
     }

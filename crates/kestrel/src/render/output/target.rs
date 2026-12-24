@@ -174,16 +174,8 @@ impl Target {
         Ok((target, shared))
     }
 
-    pub(crate) fn is_free(&self, gpu: &Gpu) -> Result<bool, Error> {
-        gpu.render_node.reached(self.timeline, self.point)
-    }
-
     pub(crate) fn release(&self, gpu: &Gpu, point: u64) -> Result<(), Error> {
         gpu.render_node.signal(self.timeline, point)
-    }
-
-    pub(crate) fn wait_until_free(&self, gpu: &Gpu) -> Result<(), Error> {
-        gpu.render_node.wait(self.timeline, self.point)
     }
 
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {

@@ -1,4 +1,3 @@
-use ash::vk;
 use std::os::fd::OwnedFd;
 
 use wayland_server::protocol::wl_output::Transform;
@@ -6,28 +5,29 @@ use wayland_server::protocol::wl_output::Transform;
 use crate::Error;
 use crate::output::map_rect;
 use crate::rect::Rect;
-use crate::render::blur::{BlurImages, Level};
+use crate::render::blur::Level;
 use crate::render::draw::{Draw, TargetDraw, Turn};
-use crate::render::output::View;
+use crate::render::output::{Slot, View};
 use crate::render::readback::Target;
 use crate::render::{
-    CANVAS, DrawItem, Drawn, FRAMES_IN_FLIGHT, Material, Pass, Presentation, Renderer, Wallpaper,
-    glass,
+    CANVAS, Damage, DrawItem, Drawn, FRAMES_IN_FLIGHT, Material, Pass, Presentation, Renderer,
+    Wallpaper, glass,
 };
 
 impl Renderer {
-    pub(crate) fn render(&mut self, id: u32, pass: &Pass) -> Result<bool, Error> {
+    pub(crate) fn render(&mut self, slot: Slot, pass: &Pass) -> Result<bool, Error> {
+        let id = slot.view;
         self.flush_copies();
         let readbacks = self.readbacks.targets(pass.readbacks, self.serial);
         let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let result = self.render_view(id, &mut view, pass, readbacks);
+        let result = self.render_view(slot, &mut view, pass, readbacks);
         self.views.insert(id, view);
         result
     }
 
     fn render_view(
         &mut self,
-        id: u32,
+        slot: Slot,
         view: &mut View,
         pass: &Pass,
         mut readbacks: Vec<Target>,
@@ -66,10 +66,8 @@ impl Renderer {
         }
         let panes = glass::panes(items, full);
         glass::spread_damage(&panes, &mut damage);
-        let changed = damage
-            .iter()
-            .fold(Rect::default(), |all, rect| all.union(*rect));
-        let frame_number = view.history.record(changed);
+        let changed: Damage = damage.iter().copied().collect();
+        let frame_number = view.history.record(changed.clone());
         if !readbacks.is_empty()
             && items
                 .iter()
@@ -83,15 +81,15 @@ impl Renderer {
                 ));
             }
             let (canvas, rendered) = view.capture.as_mut().expect("capture canvas");
-            let region = if fresh {
-                full
+            let paint = if fresh {
+                Damage::whole(full)
             } else {
-                glass::spread_region(&panes, view.history.since(Some(*rendered), full))
+                glass::spread_regions(&panes, view.history.since(Some(*rendered), full))
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut());
             draw.capturing = true;
-            if !region.is_empty() {
-                draw.record_canvas(items, canvas, fresh, region, clear);
+            if !paint.regions().is_empty() {
+                draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
             }
             draw.read_back(canvas.image, logical, &super::draw::SAMPLED, &readbacks);
             *rendered = frame_number;
@@ -104,16 +102,15 @@ impl Renderer {
         {
             self.retired_levels.push((self.serial, canvas));
         }
-        let index =
-            view.free_target(&self.gpu, &mut self.next_target, id, &mut self.new_targets)?;
-        let missed = if view.recolor {
-            full
-        } else {
-            glass::spread_region(
-                &panes,
-                view.history.since(view.targets[index].rendered, full),
-            )
-        };
+        self.prepare_target(view, &slot)?;
+        let Slot { view: id, index } = slot;
+        if view.recolor {
+            view.last_recolor = frame_number;
+        }
+        let rendered = view.targets[index]
+            .rendered
+            .filter(|&frame| frame >= view.last_recolor);
+        let mut missed = glass::spread_regions(&panes, view.history.since(rendered, full));
         let output = TargetDraw::new(&self.gpu, view, index, readbacks)?;
         let tone = view.tone.map(|tone| {
             let texture = self.textures.get_mut(tone);
@@ -122,7 +119,12 @@ impl Renderer {
         });
         if view.transform == Transform::Normal && spin.is_none() && tone.is_none() {
             view.canvas_stale = view.canvas.is_some();
-            Draw::new(self, logical, view.blur.as_mut()).record(items, output, missed, clear);
+            Draw::new(self, logical, view.blur.as_mut()).record(
+                items,
+                output,
+                missed.regions(),
+                clear,
+            );
         } else {
             if view.canvas.is_none() {
                 view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
@@ -130,42 +132,36 @@ impl Renderer {
             }
             let fresh = std::mem::take(&mut view.canvas_stale);
             let canvas = view.canvas.as_ref().expect("the canvas was just made");
-            let region = if fresh || spin.is_some() {
-                full
+            let paint = if fresh || spin.is_some() {
+                Damage::whole(full)
             } else {
-                glass::spread_region(&panes, changed)
+                glass::spread_regions(&panes, changed)
             };
+            let map = |rect| map_rect(view.transform, rect, (logical.0 as i32, logical.1 as i32));
+            missed.map(map);
             let turn = Turn {
                 transform: view.transform,
                 tone,
-                region: map_rect(view.transform, missed, (logical.0 as i32, logical.1 as i32)),
+                regions: missed.regions(),
                 size: view.size,
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut());
-            if !region.is_empty() {
-                draw.record_canvas(items, canvas, fresh, region, clear);
+            if !paint.regions().is_empty() {
+                draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
             }
             match spin {
                 Some(spin) => draw.spin(canvas, output, turn, spin),
                 None => draw.turn(canvas, output, turn),
             }
-            damage = if view.recolor {
-                vec![map_rect(
-                    view.transform,
-                    full,
-                    (logical.0 as i32, logical.1 as i32),
-                )]
-            } else {
-                damage
-                    .iter()
-                    .map(|rect| {
-                        map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32))
-                    })
-                    .collect()
-            };
         }
-        if view.recolor && view.transform == Transform::Normal && tone.is_none() {
-            damage = vec![full];
+        if view.recolor {
+            damage.clear();
+            damage.push(full);
+        }
+        if view.transform != Transform::Normal {
+            for rect in &mut damage {
+                *rect = map_rect(view.transform, *rect, (logical.0 as i32, logical.1 as i32));
+            }
         }
         view.recolor = false;
         view.targets[index].rendered = Some(frame_number);
@@ -225,7 +221,7 @@ impl Renderer {
         let filtered = items
             .iter()
             .any(|i| i.effect.as_ref().is_some_and(|e| e.backdrop.is_some()));
-        if !filtered && glass().next().is_none() {
+        if view.blur.is_none() && !filtered && glass().next().is_none() {
             return Ok(());
         }
         if self.grain.is_none() && glass().any(|glass| glass.material != Material::Rina) {
@@ -233,38 +229,14 @@ impl Renderer {
         }
         let size = view.logical();
         let format = view.format.vk;
-        let blur = match &mut view.blur {
-            Some(blur) => blur,
-            None => view.blur.insert(BlurImages::new(&self.gpu, size, format)?),
-        };
-        if filtered
-            || glass().any(|glass| {
-                glass.material == Material::Rina && glass.frost < 1.0 && !glass.wallpaper
-            })
-        {
-            blur.add_backdrop(&self.gpu, size, format)?;
-            for effect in items.iter().filter_map(|i| i.effect.as_ref()) {
-                for (index, (divisor, _)) in effect.passes.iter().enumerate() {
-                    if let std::collections::hash_map::Entry::Vacant(entry) =
-                        blur.filters.entry((index, *divisor))
-                    {
-                        let extent = (size.0.div_ceil(*divisor), size.1.div_ceil(*divisor));
-                        entry.insert(Level::new(
-                            &self.gpu,
-                            extent,
-                            format,
-                            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
-                        )?);
-                    }
-                }
-            }
-        }
+        let blur = view.blur.get_or_insert_default();
+        let mut retired = Vec::new();
+        blur.prepare(&self.gpu, size, format, items, self.serial, &mut retired)?;
         let frosting = glass()
             .filter(|glass| glass.wallpaper)
             .fold(wallpaper.frosting, |frosting, glass| {
                 frosting.with(glass.material, glass.frost)
             });
-        let mut retired = Vec::new();
         if blur
             .frosted
             .follow(&self.gpu, frosting, size, format, &mut retired)?

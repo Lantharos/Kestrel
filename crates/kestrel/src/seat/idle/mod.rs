@@ -1,6 +1,7 @@
 mod session;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::time::{
@@ -13,6 +14,8 @@ use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::follow::Followed;
+use crate::health::Activity;
+use crate::settings::Settings;
 use crate::state::State;
 use crate::surface::Role;
 
@@ -28,6 +31,9 @@ pub(crate) struct Idle {
     timer: OwnedFd,
     armed: Option<Instant>,
     last_input: Instant,
+    pub(crate) activity: Arc<Activity>,
+    delay: Option<Duration>,
+    since: Instant,
     notifications: Vec<Notification>,
     pub(crate) inhibitors: Vec<(ObjectId, ObjectId)>,
     session: Followed<bool>,
@@ -35,19 +41,39 @@ pub(crate) struct Idle {
 }
 
 impl Idle {
-    pub(crate) fn new() -> Result<Self, Error> {
-        Ok(Self {
+    pub(crate) fn new(settings: &Settings) -> Result<Self, Error> {
+        let now = Instant::now();
+        let mut idle = Self {
             timer: timerfd_create(
                 TimerfdClockId::Monotonic,
                 TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
             )?,
             armed: None,
-            last_input: Instant::now(),
+            last_input: now,
+            activity: Arc::new(Activity::new(now)),
+            delay: None,
+            since: now,
             notifications: Vec::new(),
             inhibitors: Vec::new(),
             session: session::follow()?,
             session_inhibited: false,
-        })
+        };
+        idle.configure(settings);
+        Ok(idle)
+    }
+
+    pub(crate) fn configure(&mut self, settings: &Settings) {
+        let delay = settings
+            .get::<u32>("org.gnome.desktop.session", "idle-delay")
+            .filter(|seconds| *seconds > 0)
+            .map(|seconds| Duration::from_secs(u64::from(seconds)));
+        if delay != self.delay {
+            self.delay = delay;
+            self.activity.set_idle(false);
+            if let Some(delay) = delay {
+                self.arm(self.since.max(self.last_input) + delay);
+            }
+        }
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
@@ -71,7 +97,11 @@ impl Idle {
 
     fn restart_inhibitable(&mut self) {
         let now = Instant::now();
-        let mut earliest = None::<Instant>;
+        self.since = now;
+        let mut earliest = self
+            .delay
+            .filter(|_| !self.activity.idle())
+            .map(|delay| now + delay);
         for notification in self
             .notifications
             .iter_mut()
@@ -115,6 +145,13 @@ impl Idle {
     pub(crate) fn input(&mut self) {
         let now = Instant::now();
         self.last_input = now;
+        self.activity.input(now);
+        if self.activity.idle() {
+            self.activity.set_idle(false);
+            if let Some(delay) = self.delay {
+                self.arm(now + delay);
+            }
+        }
         let mut earliest = None::<Instant>;
         for notification in self.notifications.iter_mut().filter(|n| n.idle) {
             notification.resource.resumed();
@@ -134,6 +171,19 @@ impl Idle {
         self.armed = None;
         let now = Instant::now();
         let mut earliest = None::<Instant>;
+        if let Some(delay) = self.delay
+            && !self.activity.idle()
+        {
+            if inhibited {
+                self.since = now;
+            }
+            let deadline = self.since.max(self.last_input) + delay;
+            if deadline <= now {
+                self.activity.set_idle(true);
+            } else {
+                earliest = Some(deadline);
+            }
+        }
         for notification in self.notifications.iter_mut().filter(|n| !n.idle) {
             if inhibited && notification.obeys_inhibitors {
                 notification.since = now;

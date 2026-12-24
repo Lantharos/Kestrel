@@ -145,7 +145,13 @@ impl State {
         let dmabuf_feedback = DmabufFeedback::new(&renderer)?;
         let seat = Seat::new(settings.keyboard_repeat());
         let (visuals, peer) = crate::visuals::Visuals::open()?;
-        let health = Health::serve(seat.strikes.clone(), peer, recovery.writer.clone())?;
+        let idle = Idle::new(&settings)?;
+        let health = Health::serve(
+            idle.activity.clone(),
+            seat.strikes.clone(),
+            peer,
+            recovery.writer.clone(),
+        )?;
         let desktop = settings.desktop();
         Ok(Self {
             toplevel_lists: Vec::new(),
@@ -181,7 +187,7 @@ impl State {
             text: Text::default(),
             shortcuts: Shortcuts::new(&settings)?,
             activation: Activation::new()?,
-            idle: Idle::new()?,
+            idle,
             handoff: Handoff::default(),
             outputs: Vec::new(),
             layouts: Layouts::load(),
@@ -239,6 +245,7 @@ impl State {
 
     pub(crate) fn settings_changed(&mut self) {
         self.settings.drain();
+        self.idle.configure(&self.settings);
         self.board_settings_changed();
         self.corners
             .set_enabled(&self.outputs, self.settings.hot_corners());
