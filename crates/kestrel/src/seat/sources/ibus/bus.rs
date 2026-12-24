@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
@@ -37,7 +39,7 @@ pub(super) struct Worker {
     connection: Option<Connection>,
     layouts: Vec<String>,
     wanted: Option<Wanted>,
-    applied: Option<String>,
+    current_engine: Option<String>,
     preload: Vec<String>,
     offered: Option<Offered>,
     properties: Vec<Property>,
@@ -59,7 +61,7 @@ impl Worker {
             connection: None,
             layouts: Vec::new(),
             wanted: None,
-            applied: None,
+            current_engine: None,
             preload: Vec::new(),
             offered: None,
             properties: Vec::new(),
@@ -87,11 +89,10 @@ impl Worker {
             }
             Message::Address => self.connect().await,
             Message::Registry => self.load().await,
-            Message::GlobalEngine(engine) if self.applied.as_ref() != Some(&engine) => {
-                self.applied = None;
+            Message::GlobalEngine(engine) => {
+                self.current_engine = Some(engine);
                 self.apply().await
             }
-            Message::GlobalEngine(_) => Ok(()),
             Message::Registered(offered, properties) => {
                 self.offered = Some(offered);
                 self.offer(properties);
@@ -144,12 +145,23 @@ impl Worker {
         }
         self.address = address.clone();
         self.connection = None;
-        self.applied = None;
+        self.current_engine = None;
         self.offered = None;
         let Some(address) = address else {
             return Ok(());
         };
-        let connection = Builder::address(address.as_str()).build().await?;
+        let connection = match Builder::address(address.as_str()).build().await {
+            Ok(connection) => connection,
+            Err(zbus::Error::Connection(error, _))
+                if matches!(
+                    error.kind(),
+                    ErrorKind::ConnectionRefused | ErrorKind::NotFound
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         listen(&connection, self.messages.clone()).await?;
         self.connection = Some(connection);
         self.load().await?;
@@ -160,18 +172,20 @@ impl Worker {
         let Some(connection) = &self.connection else {
             return Ok(());
         };
-        let all: OwnedVariant = connection
-            .call_method(
-                Some(SERVICE),
-                PATH,
-                Some(PROPERTIES),
-                "Get",
-                &(SERVICE, "Engines"),
-            )
+        let mut properties: HashMap<String, OwnedVariant> = connection
+            .call_method(Some(SERVICE), PATH, Some(PROPERTIES), "GetAll", &SERVICE)
             .await?
             .body()
             .deserialize()?;
-        let all: Vec<OwnedVariant> = all.try_into()?;
+        self.current_engine = properties
+            .get("GlobalEngine")
+            .and_then(fields)
+            .and_then(|values| values.get(NAME))
+            .and_then(text);
+        let all: Vec<OwnedVariant> = properties
+            .remove("Engines")
+            .ok_or(zbus::Error::InvalidReply)?
+            .try_into()?;
         self.layouts = all
             .iter()
             .filter_map(|value| fields(value)?.get(NAME).and_then(text))
@@ -206,14 +220,16 @@ impl Worker {
     }
 
     async fn apply(&mut self) -> zbus::Result<()> {
-        let (Some(connection), Some(wanted)) = (&self.connection, &self.wanted) else {
+        let (Some(connection), Some(wanted), Some(current)) =
+            (&self.connection, &self.wanted, &self.current_engine)
+        else {
             return Ok(());
         };
         let engine = match wanted {
             Wanted::Engine(engine) => engine.clone(),
             Wanted::Layout(layout) => self.layout_engine(layout),
         };
-        if self.applied.as_ref() == Some(&engine) {
+        if current == &engine {
             return Ok(());
         }
         let connection = connection.clone();
@@ -230,7 +246,7 @@ impl Worker {
                 &engine,
             )
             .await?;
-        self.applied = Some(engine);
+        self.current_engine = Some(engine);
         Ok(())
     }
 

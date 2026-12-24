@@ -9,7 +9,9 @@ use wayland_server::Resource;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
-use crate::wayland::unconfined;
+use crate::wayland::{ClientState, unconfined};
+
+use super::text_input::Field;
 
 #[derive(Default)]
 struct Pending {
@@ -20,6 +22,7 @@ struct Pending {
 
 pub(crate) struct Method {
     pub(super) agent: bool,
+    auxiliary: bool,
     serial: u32,
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
@@ -46,7 +49,7 @@ impl GlobalDispatch<ZwpInputMethodManagerV2, ()> for State {
 impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwpInputMethodManagerV2,
         request: zwp_input_method_manager_v2::Request,
         _: &(),
@@ -57,20 +60,33 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
         {
             let resource = data_init.init(input_method, ());
             let agent = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
-            if state.text.methods.iter().any(|m| m.agent == agent) {
+            let auxiliary = !agent
+                && client
+                    .get_data::<ClientState>()
+                    .is_some_and(|data| data.trust.shell || data.trust.keyboard);
+            if !auxiliary
+                && state
+                    .text
+                    .methods
+                    .iter()
+                    .any(|m| m.agent == agent && !m.auxiliary)
+            {
                 resource.unavailable();
                 return;
             }
-            state.text.methods.push(Method {
+            let mut method = Method {
                 agent,
+                auxiliary,
                 serial: 0,
                 resource,
                 grab: None,
                 pending: Pending::default(),
-            });
-            if state.field_for(agent).is_some() {
-                state.activate_methods(agent);
+            };
+            if let Some(input) = state.field_for(agent) {
+                method.resource.activate();
+                method.update(&input.current, state.lock.locked);
             }
+            state.text.methods.push(method);
         }
     }
 }
@@ -120,7 +136,9 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
             }
             zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
                 let grab = data_init.init(keyboard, ());
-                state.start_keyboard_grab(resource, grab);
+                if !method.auxiliary {
+                    state.start_keyboard_grab(resource, grab);
+                }
             }
             zwp_input_method_v2::Request::Destroy => state.forget_method(resource),
             _ => {}
@@ -149,23 +167,8 @@ impl State {
         let Some(field) = self.field_for(agent).map(|input| input.current.clone()) else {
             return;
         };
-        let (hint, purpose) = field
-            .content
-            .unwrap_or((ContentHint::None, ContentPurpose::Normal));
-        let sensitive =
-            self.lock.locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
-            if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
-                method
-                    .resource
-                    .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);
-            }
-            method
-                .resource
-                .text_change_cause(field.cause.unwrap_or(ChangeCause::InputMethod));
-            method.resource.content_type(hint, purpose);
-            method.serial = method.serial.wrapping_add(1);
-            method.resource.done();
+            method.update(&field, self.lock.locked);
         }
     }
 
@@ -182,5 +185,23 @@ impl State {
         self.text
             .methods
             .retain(|method| &method.resource != resource);
+    }
+}
+
+impl Method {
+    fn update(&mut self, field: &Field, locked: bool) {
+        let (hint, purpose) = field
+            .content
+            .unwrap_or((ContentHint::None, ContentPurpose::Normal));
+        let sensitive = locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
+        if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
+            self.resource
+                .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);
+        }
+        self.resource
+            .text_change_cause(field.cause.unwrap_or(ChangeCause::InputMethod));
+        self.resource.content_type(hint, purpose);
+        self.serial = self.serial.wrapping_add(1);
+        self.resource.done();
     }
 }

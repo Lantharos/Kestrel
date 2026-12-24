@@ -6,6 +6,7 @@ pub(super) fn identify(pidfd: BorrowedFd<'_>, trust: &mut super::Trust) {
     if let Some(program) = program::of_process(pidfd) {
         trust.capture = program.is("/usr/libexec/kestrel-screencast");
         trust.shell = program.is("/usr/libexec/roof/shell");
+        trust.keyboard = program.is("/usr/libexec/roof/keyboard");
         trust.tandem = program.is("/usr/libexec/roof/tandem");
     }
 }

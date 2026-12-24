@@ -16,6 +16,7 @@ pub(crate) struct Trust {
     pub(crate) confined: bool,
     pub(crate) capture: bool,
     pub(crate) shell: bool,
+    pub(crate) keyboard: bool,
     pub(crate) tandem: bool,
 }
 
@@ -26,6 +27,7 @@ impl Trust {
             confined: false,
             capture: false,
             shell: false,
+            keyboard: false,
             tandem: false,
         }
     }
@@ -54,6 +56,7 @@ impl Trust {
             sandbox,
             capture: false,
             shell: false,
+            keyboard: false,
             tandem: false,
         }
     }
