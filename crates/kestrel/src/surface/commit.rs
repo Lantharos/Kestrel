@@ -241,8 +241,10 @@ impl State {
         let detached = matches!(pending.buffer, Some(None));
         if let Some(buffer) = pending.buffer {
             self.apply_buffer(id, buffer, pending.release, buffer_damage);
-        } else if let Some(surface) = self.surfaces.get_mut(id) {
-            surface.upload.extend(buffer_damage);
+        } else if let Some(surface) = self.surfaces.get_mut(id)
+            && matches!(surface.attached, Some(super::Attached::Shm(_)))
+        {
+            surface.queue_upload(buffer_damage);
         }
         self.apply_children(id);
         self.role_committed(id, detached);

@@ -55,7 +55,7 @@ impl Texture {
         unsafe {
             gpu.device.destroy_image_view(self.view, None);
             gpu.device.destroy_image(self.image, None);
-            gpu.device.free_memory(self.memory, None);
+            gpu.free(self.memory);
         }
     }
 }

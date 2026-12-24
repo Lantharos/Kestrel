@@ -87,18 +87,15 @@ impl Target {
         let mut export = vk::ExportMemoryAllocateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-        let memory = unsafe {
-            device.allocate_memory(
-                &vk::MemoryAllocateInfo::default()
-                    .allocation_size(requirements.size)
-                    .memory_type_index(
-                        gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-                    )
-                    .push(&mut export)
-                    .push(&mut dedicated),
-                None,
-            )?
-        };
+        let memory = gpu.allocate(
+            &vk::MemoryAllocateInfo::default()
+                .allocation_size(requirements.size)
+                .memory_type_index(
+                    gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
+                )
+                .push(&mut export)
+                .push(&mut dedicated),
+        )?;
         unsafe { device.bind_image_memory(image, memory, 0)? };
 
         let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
@@ -185,7 +182,7 @@ impl Target {
                 gpu.device.destroy_image_view(view, None);
             }
             gpu.device.destroy_image(self.image, None);
-            gpu.device.free_memory(self.memory, None);
+            gpu.free(self.memory);
         }
     }
 }

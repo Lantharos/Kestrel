@@ -5,6 +5,7 @@ use ash::vk::TaggedStructure;
 
 use std::sync::Arc;
 
+mod allocations;
 mod buffer;
 pub(crate) mod dmabuf_sync;
 mod render_node;
@@ -27,6 +28,7 @@ const DEVICE_EXTENSIONS: [&CStr; 5] = [
 ];
 
 pub(crate) struct Gpu {
+    pub(crate) allocations: Option<std::cell::RefCell<allocations::Allocations>>,
     _entry: ash::Entry,
     pub(crate) instance: ash::Instance,
     pub(crate) physical: vk::PhysicalDevice,
@@ -107,6 +109,7 @@ impl Gpu {
             memory_fd: ash::khr::external_memory_fd::Device::load(&instance, &device),
             semaphore_fd: ash::khr::external_semaphore_fd::Device::load(&instance, &device),
             modifiers: ash::ext::image_drm_format_modifier::Device::load(&instance, &device),
+            allocations: std::env::var_os("KESTREL_PROFILE").map(|_| Default::default()),
             _entry: entry,
             instance,
             physical,

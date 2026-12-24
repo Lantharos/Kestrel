@@ -172,16 +172,13 @@ fn owned_texture(
         )?
     };
     let requirements = unsafe { device.get_image_memory_requirements(image) };
-    let memory = unsafe {
-        device.allocate_memory(
-            &vk::MemoryAllocateInfo::default()
-                .allocation_size(requirements.size)
-                .memory_type_index(
-                    gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-                ),
-            None,
-        )?
-    };
+    let memory = gpu.allocate(
+        &vk::MemoryAllocateInfo::default()
+            .allocation_size(requirements.size)
+            .memory_type_index(
+                gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
+            ),
+    )?;
     unsafe { device.bind_image_memory(image, memory, 0)? };
     let view = create_view(gpu, image, format.vk)?;
     Ok(Texture {

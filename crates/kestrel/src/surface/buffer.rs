@@ -11,9 +11,9 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use crate::Error;
 use crate::rect::Rect;
 use crate::render::TextureId;
-use crate::render::texture::{ClientFormat, DmabufParams};
+use crate::render::texture::{ClientFormat, DmabufParams, Layout, ShmUpload};
 use crate::state::State;
-use crate::surface::{Attached, Content, SyncPoint};
+use crate::surface::{Attached, Content, Surface, SyncPoint};
 
 enum Backing {
     Mapped(*mut c_void),
@@ -184,7 +184,78 @@ pub(crate) enum BufferData {
     Dmabuf(DmabufBuffer),
 }
 
+impl Surface {
+    pub(super) fn queue_upload(&mut self, damage: Vec<Rect>) {
+        if self.upload.is_empty() {
+            self.upload = damage;
+        } else if !damage.is_empty() {
+            let merged: crate::render::Damage = self.upload.drain(..).chain(damage).collect();
+            self.upload.extend_from_slice(merged.regions());
+        }
+    }
+
+    pub(crate) fn upload_pending(&self) -> bool {
+        !self.upload.is_empty() && matches!(self.attached, Some(Attached::Shm(_)))
+    }
+
+    fn upload_shm(&mut self, renderer: &mut crate::render::Renderer) -> Result<(), Error> {
+        let Some(Attached::Shm(buffer)) = &self.attached else {
+            return Ok(());
+        };
+        let damage = std::mem::take(&mut self.upload);
+        if let (Some(content), Some(BufferData::Shm(shm))) =
+            (self.content, buffer.data::<BufferData>())
+        {
+            let height = content.buffer_size.1 as i32;
+            let bounds = Rect::new(0, 0, content.buffer_size.0 as i32, height);
+            let max_y = damage
+                .iter()
+                .map(|rect| rect.intersect(bounds))
+                .filter(|rect| !rect.is_empty())
+                .map(|rect| rect.y1)
+                .max()
+                .unwrap_or(0);
+            if max_y > 0 {
+                let byte_len = max_y as usize * shm.stride as usize;
+                if let Some(result) = shm.pool.read_range(shm.offset, byte_len, |bytes| {
+                    renderer.upload(
+                        content.texture,
+                        &ShmUpload {
+                            pixels: bytes,
+                            stride: shm.stride,
+                            damage: &damage,
+                        },
+                    )
+                }) {
+                    result?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl State {
+    pub(crate) fn needs_initial_upload(&self) -> bool {
+        self.surfaces.values().any(|surface| {
+            surface.upload_pending()
+                && surface.content.is_some_and(|content| {
+                    self.renderer.textures.get(content.texture).layout == Layout::Fresh
+                })
+        })
+    }
+
+    pub(crate) fn upload_surfaces(&mut self) -> Result<(), Error> {
+        for surface in self
+            .surfaces
+            .values_mut()
+            .filter(|surface| surface.upload_pending())
+        {
+            surface.upload_shm(&mut self.renderer)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_buffer(
         &mut self,
         id: &ObjectId,
@@ -221,7 +292,7 @@ impl State {
                             content.buffer_size.1 as i32,
                         )];
                     } else {
-                        surface.upload.extend(damage);
+                        surface.queue_upload(damage);
                     }
                     surface.attached = Some(Attached::Shm(buffer));
                 }

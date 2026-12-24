@@ -206,6 +206,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         }
         handle_events(&mut state, backend.take_pending())?;
         backend.flush_updates()?;
+        state.health.flushed();
         state.announce_lock();
         state.schedule_note();
         for &key in &keys {
@@ -301,6 +302,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             let _ = child.wait();
         }
     }
+    if let Some(profile) = &mut state.health.profile {
+        profile.write(state.renderer.gpu())?;
+    }
     Ok(())
 }
 
@@ -346,6 +350,9 @@ fn handle_events(state: &mut State, events: impl IntoIterator<Item = Event>) -> 
         let wakes = wakes_displays(&event);
         let moved = pointer_motion(&event);
         if is_input(&event) {
+            if let Some(profile) = &mut state.health.profile {
+                profile.input();
+            }
             state.idle.input();
             if let Some(visitor) = &mut state.visitor {
                 visitor.input();
@@ -368,6 +375,9 @@ fn handle_events(state: &mut State, events: impl IntoIterator<Item = Event>) -> 
                 left_screen,
                 shown,
             } => {
+                if let Some(profile) = &mut state.health.profile {
+                    profile.frame(output);
+                }
                 state.health.stop_waiting(output);
                 if let Some((target, point)) = released {
                     state.renderer.release(target, point)?;

@@ -250,6 +250,9 @@ impl State {
         self.relight.forget(key);
         self.handoff.remove_output(key);
         let output = self.outputs.remove(index);
+        if let Some(profile) = &mut self.health.profile {
+            profile.removed(key);
+        }
         self.health.stop_waiting(key);
         self.color.output_removed(key);
         self.scanned_off(key);

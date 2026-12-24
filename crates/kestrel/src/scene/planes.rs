@@ -137,6 +137,9 @@ impl State {
     }
 
     pub(super) fn lift(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
+        if !matches!(backend, Backend::Native(_)) {
+            return Ok(true);
+        }
         let output = &self.outputs[index];
         let key = output.key();
         let candidates = if self.visuals.above(key) {
@@ -193,7 +196,7 @@ impl State {
         output.lifted = lifted;
         if output.damage.is_empty() && !output.recolored {
             if backend.flip_planes(key)? {
-                self.queue_presentation(index);
+                self.queue_presentation(index, crate::health::FramePath::Overlay);
             }
             return Ok(false);
         }

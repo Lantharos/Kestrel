@@ -59,21 +59,16 @@ pub(crate) struct Shown {
 }
 
 impl State {
-    pub(crate) fn queue_presentation(&mut self, output: usize) {
-        let key = self.outputs[output].key();
-        self.health.dispatched(key);
-        let shown: Vec<ObjectId> = self
-            .scene
-            .elements
-            .iter()
-            .filter(|element| self.shown_on(&element.surface, key))
-            .map(|element| element.surface.clone())
-            .collect();
-        for id in shown {
-            if let Some(surface) = self.surfaces.get_mut(&id) {
-                self.outputs[output]
-                    .presenting
-                    .append(&mut surface.timing.feedbacks);
+    pub(crate) fn queue_presentation(&mut self, output: usize, path: crate::health::FramePath) {
+        let target = &mut self.outputs[output];
+        self.health.dispatched(&target.info, path);
+        for element in &self.scene.elements {
+            if let Some(surface) = self.surfaces.get_mut(&element.surface)
+                && !surface.timing.feedbacks.is_empty()
+                && (surface.outputs.contains(&target.key())
+                    || (output == 0 && surface.outputs.is_empty()))
+            {
+                target.presenting.append(&mut surface.timing.feedbacks);
             }
         }
     }

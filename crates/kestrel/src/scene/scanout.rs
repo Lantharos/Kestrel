@@ -28,17 +28,37 @@ impl State {
             && top.shown() == Area::of(top.rect)
             && top.motion.opacity >= 1.0
             && top.glass.is_none()
+            && top.copy.is_none()
+            && top.edge.is_none()
             && top.source == WHOLE
             && top.dim == 0.0
             && top
                 .look
                 .is_none_or(|look| !look.rounded() && look.see_through.is_none());
-        plain.then_some(&top.surface)
+        if !plain {
+            return None;
+        }
+        let surface = self.surfaces.get(&top.surface)?;
+        if surface.content?.texture != top.texture {
+            return None;
+        }
+        let opaque = self.renderer.textures.get(top.texture).format.opaque
+            || surface.opaque.as_ref().is_some_and(|region| {
+                let (x, y) = top.crop_offset;
+                region.covers(crate::rect::Rect::new(
+                    x,
+                    y,
+                    bounds.width(),
+                    bounds.height(),
+                ))
+            });
+        opaque.then_some(&top.surface)
     }
 
     pub(super) fn scan_out(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
         let output = &self.outputs[index];
-        if self.visuals.above(output.key())
+        if !matches!(backend, Backend::Native(_))
+            || self.visuals.above(output.key())
             || self.captures.watch(&Source::Output(output.key()))
             || self.color.drawn_by_shader(output.key())
         {
@@ -67,8 +87,9 @@ impl State {
             self.scanned.push((key, buffer));
         }
         self.renderer.invalidate_view(view);
-        self.queue_presentation(index);
+        self.queue_presentation(index, crate::health::FramePath::Scanout);
         self.outputs[index].damage.clear();
+        self.outputs[index].recolored = false;
         self.outputs[index].lifted.clear();
         Ok(true)
     }

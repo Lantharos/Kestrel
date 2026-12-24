@@ -1,21 +1,18 @@
 use std::os::fd::OwnedFd;
 
 use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
-use wayland_server::Resource;
-use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::backend::Backend;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
-use crate::render::texture::ShmUpload;
 use crate::render::{
     Damage, DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Wallpaper,
 };
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
-use crate::surface::{Attached, BufferData, DropSpec};
+use crate::surface::DropSpec;
 
 pub(crate) const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const KEPT_FENCES: usize = 3;
@@ -139,31 +136,34 @@ impl State {
                     .reshape_view(output.view, output.info.mode, output.transform)?;
                 if let Some(slot) = self.renderer.next_target(output.view, &mut self.poller)? {
                     ready.push((index, slot));
+                } else if let Some(profile) = &mut self.health.profile {
+                    profile.blocked(key);
                 }
             }
         }
-        let uploads: Vec<ObjectId> = self
-            .surfaces
-            .iter()
-            .filter(|(_, surface)| {
-                !surface.upload.is_empty() && matches!(surface.attached, Some(Attached::Shm(_)))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
         if ready.is_empty()
-            && uploads.is_empty()
             && !self.captures_due()
             && !self.sheet_samples_due()
             && !self.software_cursor_waiting()
-            && !self.renderer.begun()
+            && !self.renderer.drawing()
+            && !self.needs_initial_upload()
         {
+            if self.outputs.iter().any(|o| !o.damage.is_empty())
+                && self
+                    .surfaces
+                    .values()
+                    .any(|surface| surface.upload_pending())
+                && self.renderer.can_stage()
+            {
+                self.renderer.begin()?;
+                self.upload_surfaces()?;
+                self.renderer.stage_for_next_frame();
+            }
             return Ok(());
         }
         self.renderer.begin()?;
         self.upload_software_cursor()?;
-        for id in uploads {
-            self.upload(&id)?;
-        }
+        self.upload_surfaces()?;
         for (index, slot) in ready {
             let key = self.outputs[index].key();
             let readbacks = self.output_readbacks(key)?;
@@ -198,7 +198,7 @@ impl State {
             if self.renderer.render(slot, &pass)? {
                 self.output_captured(key);
             }
-            self.queue_presentation(index);
+            self.queue_presentation(index, crate::health::FramePath::Composite);
             let output = &mut self.outputs[index];
             output.damage.clear();
             output.recolored = false;
@@ -207,6 +207,9 @@ impl State {
         self.capture_drawn()?;
         self.sample_sheets()?;
         let (fence, presentations) = self.renderer.submit()?;
+        if let Some(profile) = &mut self.health.profile {
+            profile.submitted();
+        }
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {
             if let Some(key) = self.output_of_view(target.view) {
@@ -487,46 +490,6 @@ impl State {
             }
         }
         before.next().is_some()
-    }
-
-    fn upload(&mut self, id: &ObjectId) -> Result<(), Error> {
-        let Some(surface) = self.surfaces.get_mut(id) else {
-            return Ok(());
-        };
-        let Some(Attached::Shm(buffer)) = &surface.attached else {
-            return Ok(());
-        };
-        let damage = std::mem::take(&mut surface.upload);
-        if let (Some(content), Some(BufferData::Shm(shm))) =
-            (surface.content, buffer.data::<BufferData>())
-        {
-            let height = content.buffer_size.1 as i32;
-            let bounds = Rect::new(0, 0, content.buffer_size.0 as i32, height);
-            let max_y = damage
-                .iter()
-                .map(|rect| rect.intersect(bounds))
-                .filter(|rect| !rect.is_empty())
-                .map(|rect| rect.y1)
-                .max()
-                .unwrap_or(0);
-            if max_y > 0 {
-                let byte_len = max_y as usize * shm.stride as usize;
-                let renderer = &mut self.renderer;
-                if let Some(result) = shm.pool.read_range(shm.offset, byte_len, |bytes| {
-                    renderer.upload(
-                        content.texture,
-                        &ShmUpload {
-                            pixels: bytes,
-                            stride: shm.stride,
-                            damage: &damage,
-                        },
-                    )
-                }) {
-                    result?;
-                }
-            }
-        }
-        Ok(())
     }
 
     fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {

@@ -209,6 +209,13 @@ struct Drawn {
     damage: Vec<Rect>,
 }
 
+#[derive(PartialEq)]
+enum Recording {
+    Idle,
+    Uploads,
+    Drawing,
+}
+
 pub(crate) struct Renderer {
     gpu: Gpu,
     pipelines: Pipelines,
@@ -221,7 +228,7 @@ pub(crate) struct Renderer {
     uniforms: Vec<Staging>,
     retired_levels: Vec<(u64, Level)>,
     current: usize,
-    begun: bool,
+    recording: Recording,
     copies: Vec<PendingCopy>,
     drawn: Vec<Drawn>,
     serial: u64,
@@ -257,7 +264,7 @@ impl Renderer {
             uniforms: (0..FRAMES_IN_FLIGHT).map(|_| Staging::uniforms()).collect(),
             retired_levels: Vec::new(),
             current: 0,
-            begun: false,
+            recording: Recording::Idle,
             copies: Vec::new(),
             drawn: Vec::new(),
             serial: 0,
@@ -394,19 +401,29 @@ impl Renderer {
     }
 
     pub(crate) fn begin(&mut self) -> Result<(), Error> {
-        if self.begun {
+        if self.recording != Recording::Idle {
+            self.recording = Recording::Drawing;
             return Ok(());
         }
         self.frames[self.current].begin(&self.gpu)?;
         self.staging[self.current].reset(&self.gpu);
         self.uniforms[self.current].reset(&self.gpu);
         self.serial += 1;
-        self.begun = true;
+        self.recording = Recording::Drawing;
         Ok(())
     }
 
-    pub(crate) fn begun(&self) -> bool {
-        self.begun
+    pub(crate) fn drawing(&self) -> bool {
+        self.recording == Recording::Drawing
+    }
+
+    pub(crate) fn can_stage(&self) -> bool {
+        self.recording == Recording::Idle && self.frames[self.current].is_done(&self.gpu)
+    }
+
+    pub(crate) fn stage_for_next_frame(&mut self) {
+        self.flush_copies();
+        self.recording = Recording::Uploads;
     }
 
     pub(crate) fn upload(
@@ -521,7 +538,7 @@ impl Renderer {
         self.importable = texture::importable_modifiers(&self.gpu);
         self.capture_modifiers = texture::capture_modifiers(&self.gpu);
         self.current = 0;
-        self.begun = false;
+        self.recording = Recording::Idle;
         self.copies.clear();
         self.drawn.clear();
         self.new_targets.clear();

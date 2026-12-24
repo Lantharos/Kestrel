@@ -178,7 +178,7 @@ impl Renderer {
         self.flush_copies();
         let rendered = self.frames[self.current].submit(&self.gpu, self.serial)?;
         self.current = (self.current + 1) % FRAMES_IN_FLIGHT;
-        self.begun = false;
+        self.recording = super::Recording::Idle;
         let mut presentations = Vec::with_capacity(self.drawn.len());
         for drawn in std::mem::take(&mut self.drawn) {
             let Some(view) = self.views.get_mut(&drawn.view) else {

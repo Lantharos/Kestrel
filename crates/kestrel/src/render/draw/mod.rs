@@ -17,10 +17,29 @@ use ash::vk;
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
-use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
+use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
 use glass::GlassCut;
+
+impl DrawItem {
+    fn covers(&self, regions: &[Rect]) -> bool {
+        let area = self.destination;
+        self.opacity >= 1.0
+            && self.spin == UPRIGHT
+            && self.glass.is_none()
+            && self.effect.is_none()
+            && self.edge.is_none()
+            && self.shape.is_none()
+            && self.see_through.is_none()
+            && regions.iter().all(|rect| {
+                area.x <= rect.x0 as f32
+                    && area.y <= rect.y0 as f32
+                    && area.x + area.width >= rect.x1 as f32
+                    && area.y + area.height >= rect.y1 as f32
+            })
+    }
+}
 
 pub(crate) struct Access {
     layout: vk::ImageLayout,
@@ -196,18 +215,30 @@ impl<'a> Draw<'a> {
         regions: &[Rect],
         clear: [f32; 4],
     ) {
-        let sampled: Vec<&DrawItem> = items
-            .iter()
-            .filter(|item| {
-                !self.capturing || item.bar || item.effect.as_ref().is_none_or(|e| e.captured)
-            })
-            .filter(|item| {
-                let bounds = item.bounds();
-                regions
-                    .iter()
-                    .any(|&area| !bounds.intersect(area).is_empty())
-            })
-            .collect();
+        let mut sampled = Vec::new();
+        for (index, item) in items.iter().enumerate().rev() {
+            if self.capturing
+                && !item.bar
+                && item.effect.as_ref().is_some_and(|effect| !effect.captured)
+            {
+                continue;
+            }
+            let bounds = item.bounds();
+            if regions
+                .iter()
+                .all(|&area| bounds.intersect(area).is_empty())
+            {
+                continue;
+            }
+            sampled.push(item);
+            if index != 0
+                && item.covers(regions)
+                && self.renderer.textures.get(item.texture).format.opaque
+            {
+                break;
+            }
+        }
+        sampled.reverse();
         let mut imported: Vec<TextureId> = sampled
             .iter()
             .flat_map(|item| item.textures())

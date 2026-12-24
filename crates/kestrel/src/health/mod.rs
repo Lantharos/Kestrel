@@ -1,5 +1,7 @@
 mod idle;
 pub(crate) use idle::Activity;
+mod profile;
+pub(crate) use profile::Path as FramePath;
 mod service;
 mod windows;
 
@@ -34,6 +36,7 @@ impl Shared {
 }
 
 pub(crate) struct Health {
+    pub(crate) profile: Option<Box<profile::Profile>>,
     shared: Arc<Shared>,
     frame_started_us: u64,
     waiting_since_us: HashMap<u32, u64>,
@@ -54,6 +57,7 @@ impl Health {
         });
         service::start(shared.clone(), strikes, peer)?;
         Ok(Self {
+            profile: profile::Profile::open()?,
             shared,
             frame_started_us: now_us(),
             waiting_since_us: HashMap::new(),
@@ -64,7 +68,17 @@ impl Health {
         self.frame_started_us = now_us();
     }
 
-    pub(crate) fn dispatched(&mut self, output: u32) {
+    pub(crate) fn flushed(&mut self) {
+        if let Some(profile) = &mut self.profile {
+            profile.flushed(self.frame_started_us);
+        }
+    }
+
+    pub(crate) fn dispatched(&mut self, info: &crate::backend::OutputInfo, path: FramePath) {
+        if let Some(profile) = &mut self.profile {
+            profile.dispatched(info, path, self.frame_started_us);
+        }
+        let output = info.key;
         self.waiting_since_us
             .entry(output)
             .or_insert(self.frame_started_us);

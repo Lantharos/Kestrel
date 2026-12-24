@@ -61,14 +61,11 @@ impl HostBuffer {
                 true,
             )
         };
-        let memory = unsafe {
-            device.allocate_memory(
-                &vk::MemoryAllocateInfo::default()
-                    .allocation_size(requirements.size)
-                    .memory_type_index(memory_type),
-                None,
-            )?
-        };
+        let memory = gpu.allocate(
+            &vk::MemoryAllocateInfo::default()
+                .allocation_size(requirements.size)
+                .memory_type_index(memory_type),
+        )?;
         unsafe { device.bind_buffer_memory(buffer, memory, 0)? };
         let mapped =
             unsafe { device.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())? };
@@ -105,7 +102,7 @@ impl HostBuffer {
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {
         unsafe {
             gpu.device.destroy_buffer(self.buffer, None);
-            gpu.device.free_memory(self.memory, None);
+            gpu.free(self.memory);
         }
     }
 }
