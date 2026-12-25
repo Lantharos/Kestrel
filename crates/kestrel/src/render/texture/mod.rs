@@ -113,6 +113,11 @@ impl Textures {
             .expect("texture ids stay valid until removed")
     }
 
+    pub(crate) fn filled(&self, id: TextureId) -> bool {
+        let texture = self.get(id);
+        texture.source != Source::Shm || texture.layout != Layout::Fresh
+    }
+
     pub(crate) fn remove(&mut self, id: TextureId) {
         self.doomed.push(id);
     }

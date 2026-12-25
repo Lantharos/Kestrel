@@ -9,9 +9,10 @@ use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::rect::Rect;
-use crate::render::TextureId;
 use crate::render::texture::{ClientFormat, DmabufParams, Layout, ShmUpload};
+use crate::render::{Renderer, TextureId};
 use crate::state::State;
 use crate::surface::{Attached, Content, Surface, SyncPoint};
 
@@ -186,6 +187,7 @@ pub(crate) enum BufferData {
 
 impl Surface {
     pub(super) fn queue_upload(&mut self, damage: Vec<Rect>) {
+        self.stalled = false;
         if self.upload.is_empty() {
             self.upload = damage;
         } else if !damage.is_empty() {
@@ -195,41 +197,48 @@ impl Surface {
     }
 
     pub(crate) fn upload_pending(&self) -> bool {
-        !self.upload.is_empty() && matches!(self.attached, Some(Attached::Shm(_)))
+        !self.stalled && !self.upload.is_empty() && matches!(self.attached, Some(Attached::Shm(_)))
     }
 
-    fn upload_shm(&mut self, renderer: &mut crate::render::Renderer) -> Result<(), Error> {
-        let Some(Attached::Shm(buffer)) = &self.attached else {
+    fn upload_shm(&mut self, renderer: &mut Renderer) -> Result<(), Error> {
+        let (Some(Attached::Shm(buffer)), Some(content)) = (&self.attached, self.content) else {
             return Ok(());
         };
-        let damage = std::mem::take(&mut self.upload);
-        if let (Some(content), Some(BufferData::Shm(shm))) =
-            (self.content, buffer.data::<BufferData>())
-        {
-            let height = content.buffer_size.1 as i32;
-            let bounds = Rect::new(0, 0, content.buffer_size.0 as i32, height);
-            let max_y = damage
-                .iter()
-                .map(|rect| rect.intersect(bounds))
-                .filter(|rect| !rect.is_empty())
-                .map(|rect| rect.y1)
-                .max()
-                .unwrap_or(0);
-            if max_y > 0 {
-                let byte_len = max_y as usize * shm.stride as usize;
-                if let Some(result) = shm.pool.read_range(shm.offset, byte_len, |bytes| {
+        let Some(BufferData::Shm(shm)) = buffer.data::<BufferData>() else {
+            return Ok(());
+        };
+        let (width, height) = content.buffer_size;
+        let bounds = Rect::new(0, 0, width as i32, height as i32);
+        if renderer.textures.get(content.texture).layout == Layout::Fresh {
+            self.upload = vec![bounds];
+        }
+        let rows = self
+            .upload
+            .iter()
+            .map(|rect| rect.intersect(bounds))
+            .filter(|rect| !rect.is_empty())
+            .map(|rect| rect.y1)
+            .max()
+            .unwrap_or(0);
+        let uploaded =
+            shm.pool
+                .read_range(shm.offset, rows as usize * shm.stride as usize, |pixels| {
                     renderer.upload(
                         content.texture,
                         &ShmUpload {
-                            pixels: bytes,
+                            pixels,
                             stride: shm.stride,
-                            damage: &damage,
+                            damage: &self.upload,
                         },
                     )
-                }) {
-                    result?;
-                }
+                });
+        match uploaded.map(unless_lost).transpose()? {
+            Some(Ok(())) => self.upload.clear(),
+            Some(Err(error)) => {
+                eprintln!("kestrel: a window can't be updated: {error}");
+                self.stalled = true;
             }
+            None => self.stalled = true,
         }
         Ok(())
     }
@@ -285,6 +294,7 @@ impl State {
             (Some(buffer), Some(content)) => match buffer.data::<BufferData>() {
                 Some(BufferData::Shm(_)) => {
                     if fresh {
+                        surface.stalled = false;
                         surface.upload = vec![Rect::new(
                             0,
                             0,

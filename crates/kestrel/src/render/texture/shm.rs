@@ -62,16 +62,12 @@ impl Textures {
         let texture = self.get(id);
         let bounds = Rect::new(0, 0, texture.size.0 as i32, texture.size.1 as i32);
         let bytes_per_pixel = texture.format.bytes_per_pixel as usize;
-        let damage: Vec<Rect> = if texture.layout == Layout::Fresh {
-            vec![bounds]
-        } else {
-            upload
-                .damage
-                .iter()
-                .map(|rect| rect.intersect(bounds))
-                .filter(|rect| !rect.is_empty())
-                .collect()
-        };
+        let damage: Vec<Rect> = upload
+            .damage
+            .iter()
+            .map(|rect| rect.intersect(bounds))
+            .filter(|rect| !rect.is_empty())
+            .collect();
         let total: u64 = damage
             .iter()
             .map(|rect| (rect.width() * rect.height()) as u64 * bytes_per_pixel as u64)

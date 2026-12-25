@@ -227,6 +227,7 @@ impl<'a> Draw<'a> {
             if regions
                 .iter()
                 .all(|&area| bounds.intersect(area).is_empty())
+                || !self.filled(item)
             {
                 continue;
             }
@@ -274,6 +275,10 @@ impl<'a> Draw<'a> {
                 }
             }
         }
+    }
+
+    fn filled(&self, item: &DrawItem) -> bool {
+        item.textures().all(|id| self.renderer.textures.filled(id))
     }
 
     fn draw(
