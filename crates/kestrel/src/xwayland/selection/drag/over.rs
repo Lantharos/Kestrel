@@ -11,9 +11,11 @@ use crate::xwayland::selection::drag::{ACCEPTED, MORE_TYPES, VERSION};
 use crate::xwayland::wm::Wm;
 
 const TYPES_IN_ENTER: usize = 3;
+const OUTCOME_SINCE: u32 = 5;
 
 pub(super) struct Over {
     window: u32,
+    version: u32,
     waiting: bool,
     next: Option<[u32; 5]>,
     dropped: bool,
@@ -86,6 +88,7 @@ impl Wm {
         );
         self.selections.drags.over = Some(Over {
             window,
+            version,
             waiting: false,
             next: None,
             dropped: false,
@@ -230,14 +233,10 @@ impl State {
         let Some(wm) = &self.xwayland.wm else {
             return;
         };
-        if wm
-            .selections
-            .drags
-            .over
-            .as_ref()
-            .is_some_and(|over| over.window == data[0] && over.dropped)
-        {
-            self.finish_over_x11(data[1] & ACCEPTED != 0);
+        let over = wm.selections.drags.over.as_ref();
+        if let Some(over) = over.filter(|over| over.window == data[0] && over.dropped) {
+            let reports_outcome = over.version >= OUTCOME_SINCE;
+            self.finish_over_x11(!reports_outcome || data[1] & ACCEPTED != 0);
         }
     }
 
