@@ -1,7 +1,9 @@
 use wayland_server::backend::ObjectId;
 
+use crate::output::Output;
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::LayerSurface;
 
 pub(crate) const LAYER_BACKGROUND: u32 = 0;
 pub(crate) const LAYER_BOTTOM: u32 = 1;
@@ -153,7 +155,8 @@ impl State {
 
     pub(crate) fn close_layers_on(&mut self, key: u32) {
         for layer in &mut self.windows.layers {
-            if layer.output == Some(key) && !layer.closed {
+            let settled = layer.committed || !layer.roaming;
+            if layer.output == Some(key) && settled && !layer.closed {
                 layer.closed = true;
                 layer.mapped = false;
                 layer.resource.closed();
@@ -176,6 +179,30 @@ impl State {
         }
     }
 
+    fn roaming_output(&self, layer: &LayerSurface) -> Option<u32> {
+        self.types_text(layer)
+            .then(|| self.typing_output())
+            .flatten()
+            .or_else(|| self.output_at(self.seat.position).map(Output::key))
+    }
+
+    fn typing_output(&self) -> Option<u32> {
+        let focus = self
+            .active_text_input()
+            .and_then(|input| input.focus.as_ref())
+            .or(self.seat.keyboard_focus.as_ref())?;
+        let root = self.windows.root_of(&self.root_surface(focus));
+        match self
+            .windows
+            .layers
+            .iter()
+            .find(|layer| layer.surface == root)
+        {
+            Some(layer) => layer.output,
+            None => self.output_for(self.window_frame(&root)?).map(Output::key),
+        }
+    }
+
     pub(crate) fn layer_committed(
         &mut self,
         id: &ObjectId,
@@ -186,9 +213,16 @@ impl State {
             .surfaces
             .get(id)
             .is_some_and(|surface| surface.content.is_some());
+        let chosen = self
+            .windows
+            .layers
+            .iter()
+            .find(|layer| layer.surface == *id && layer.roaming && !layer.committed)
+            .and_then(|layer| self.roaming_output(layer));
         let Some(layer) = self.windows.layer_mut(id) else {
             return;
         };
+        layer.output = chosen.or(layer.output);
         let state = state.unwrap_or(layer.current);
         let changed = layer.current != state || !layer.committed;
         layer.current = state;

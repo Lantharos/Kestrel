@@ -75,13 +75,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             return;
         }
         wl_surface.role = Role::Layer;
-        let output = output
-            .and_then(|output| output.data::<u32>().copied())
-            .or_else(|| {
-                state
-                    .output_at(state.seat.position)
-                    .map(|output| output.key())
-            });
+        let output = output.and_then(|output| output.data::<u32>().copied());
         let resource = data_init.init(id, surface.id());
         let requested = LayerState {
             layer,
@@ -91,6 +85,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             surface: surface.id(),
             resource,
             output,
+            roaming: output.is_none(),
             closed: false,
             requested,
             current: requested,

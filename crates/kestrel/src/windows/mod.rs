@@ -217,6 +217,7 @@ pub(crate) struct LayerSurface {
     pub(crate) surface: ObjectId,
     pub(crate) resource: ZwlrLayerSurfaceV1,
     pub(crate) output: Option<u32>,
+    pub(crate) roaming: bool,
     pub(crate) closed: bool,
     pub(crate) requested: LayerState,
     pub(crate) current: LayerState,
