@@ -23,7 +23,7 @@ use wayland_server::backend::ObjectId;
 pub(crate) use alive::{Alive, Pings};
 pub(crate) use decoration::Bar;
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
-pub(crate) use identity::{Class, DesktopEntries, identify};
+pub(crate) use identity::{Class, DesktopEntries, Identity, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY,
     LAYER_TOP, LayerState,

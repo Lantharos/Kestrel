@@ -223,7 +223,6 @@ impl State {
         else {
             return;
         };
-        let atoms = wm.atoms;
         let space = wm.space(id, self.xwayland.scale);
         wm.read(id, atom, &mut properties);
         let window = wm.windows.get_mut(&id).expect("found above");
