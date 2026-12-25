@@ -109,7 +109,10 @@ impl State {
     }
 
     fn candidate<'a>(&'a self, output: &Output, element: &Element) -> Option<Candidate<'a>> {
-        let surface = self.surfaces.get(&element.surface)?;
+        let surface = self
+            .surfaces
+            .get(&element.surface)
+            .filter(|surface| surface.transform == Transform::Normal)?;
         let (Some(content), Some(Attached::Dmabuf { buffer, .. })) =
             (surface.content, &surface.attached)
         else {

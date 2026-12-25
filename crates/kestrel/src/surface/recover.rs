@@ -55,6 +55,11 @@ impl State {
                 }
                 _ => {}
             }
+            if let Some(content) = surface.content {
+                self.renderer
+                    .textures
+                    .orient(content.texture, surface.transform);
+            }
         }
         self.forget_countdown();
         self.upload_software_cursor_again();

@@ -1,4 +1,5 @@
 use ash::vk;
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::gpu::{Gpu, Staging};
@@ -188,6 +189,7 @@ fn owned_texture(
         size,
         format,
         source,
+        transform: Transform::Normal,
         layout: Layout::Fresh,
         last_used: 0,
         revision: 0,

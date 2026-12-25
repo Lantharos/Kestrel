@@ -15,6 +15,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
+use wayland_server::protocol::wl_output::Transform;
 use wayland_server::protocol::wl_surface::WlSurface;
 
 pub(crate) use crate::wayland::Committed;
@@ -28,6 +29,7 @@ pub(crate) use state::{
 };
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
+use crate::output::oriented;
 use crate::rect::Rect;
 use crate::render::TextureId;
 
@@ -89,6 +91,7 @@ pub(crate) struct Surface {
     pub(crate) shm_texture: Option<TextureId>,
     pub(crate) upload: Vec<Rect>,
     pub(crate) scale: i32,
+    pub(crate) transform: Transform,
     pub(crate) viewport_source: Option<ViewportSource>,
     pub(crate) viewport_destination: Option<(i32, i32)>,
     pub(crate) shows: Shows,
@@ -135,6 +138,7 @@ impl Surface {
             shm_texture: None,
             upload: Vec::new(),
             scale: 1,
+            transform: Transform::Normal,
             viewport_source: None,
             viewport_destination: None,
             shows: Shows::Unknown,
@@ -175,10 +179,8 @@ impl Surface {
             return Some((source.width as i32, source.height as i32));
         }
         let scale = self.scale.max(1) as u32;
-        Some((
-            (content.buffer_size.0 / scale) as i32,
-            (content.buffer_size.1 / scale) as i32,
-        ))
+        let (width, height) = oriented(self.transform, content.buffer_size);
+        Some(((width / scale) as i32, (height / scale) as i32))
     }
 
     pub(crate) fn source(&self) -> [f32; 4] {
@@ -189,10 +191,8 @@ impl Surface {
             return [0.0, 0.0, 1.0, 1.0];
         };
         let scale = f64::from(self.scale.max(1));
-        let (width, height) = (
-            f64::from(content.buffer_size.0),
-            f64::from(content.buffer_size.1),
-        );
+        let (width, height) = oriented(self.transform, content.buffer_size);
+        let (width, height) = (f64::from(width), f64::from(height));
         [
             (source.x * scale / width) as f32,
             (source.y * scale / height) as f32,

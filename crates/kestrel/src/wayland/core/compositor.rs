@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 
 use wayland_server::protocol::{wl_callback, wl_compositor, wl_region, wl_surface};
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -168,6 +170,13 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 }
                 pending.scale = Some(scale);
             }
+            wl_surface::Request::SetBufferTransform { transform } => match transform {
+                WEnum::Value(transform) => pending.transform = Some(transform),
+                WEnum::Unknown(_) => resource.post_error(
+                    wl_surface::Error::InvalidTransform,
+                    "unknown buffer transform",
+                ),
+            },
             wl_surface::Request::Offset { x, y } => {
                 pending.offset.0 = pending.offset.0.saturating_add(x);
                 pending.offset.1 = pending.offset.1.saturating_add(y);

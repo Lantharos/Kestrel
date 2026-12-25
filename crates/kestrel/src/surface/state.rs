@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
+use wayland_server::protocol::{
+    wl_buffer::WlBuffer, wl_callback::WlCallback, wl_output::Transform,
+};
 
 use crate::gpu::Timeline;
 use crate::rect::Rect;
@@ -94,6 +96,7 @@ pub(crate) struct Pending {
     pub(crate) drop: Option<Option<DropSpec>>,
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
+    pub(crate) transform: Option<Transform>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
     pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
@@ -143,6 +146,7 @@ impl Pending {
         if newer.scale.is_some() {
             self.scale = newer.scale;
         }
+        self.transform = newer.transform.or(self.transform);
         self.callbacks.extend(newer.callbacks);
         if newer.viewport_source.is_some() {
             self.viewport_source = newer.viewport_source;

@@ -33,16 +33,16 @@ struct SurfaceOut {
     @location(1) @interpolate(flat) background: vec3<f32>,
 }
 
-fn turned(corner: vec2<f32>) -> vec2<f32> {
+fn turned(point: vec2<f32>) -> vec2<f32> {
     switch draw.turn {
-        case 1u: { return vec2<f32>(1.0 - corner.y, corner.x); }
-        case 2u: { return 1.0 - corner; }
-        case 3u: { return vec2<f32>(corner.y, 1.0 - corner.x); }
-        case 4u: { return vec2<f32>(1.0 - corner.x, corner.y); }
-        case 5u: { return corner.yx; }
-        case 6u: { return vec2<f32>(corner.x, 1.0 - corner.y); }
-        case 7u: { return 1.0 - corner.yx; }
-        default: { return corner; }
+        case 1u: { return vec2<f32>(1.0 - point.y, point.x); }
+        case 2u: { return 1.0 - point; }
+        case 3u: { return vec2<f32>(point.y, 1.0 - point.x); }
+        case 4u: { return vec2<f32>(1.0 - point.x, point.y); }
+        case 5u: { return point.yx; }
+        case 6u: { return vec2<f32>(point.x, 1.0 - point.y); }
+        case 7u: { return 1.0 - point.yx; }
+        default: { return point; }
     }
 }
 
@@ -69,7 +69,7 @@ fn surface_vertex(index: u32) -> SurfaceOut {
     let point = center() + spun(flat - center(), draw.spin);
     var out: SurfaceOut;
     out.position = vec4<f32>(point / draw.output * 2.0 - 1.0, 0.0, 1.0);
-    out.uv = draw.source.xy + turned(corner) * draw.source.zw;
+    out.uv = turned(draw.source.xy + corner * draw.source.zw);
     return out;
 }
 
@@ -88,7 +88,7 @@ fn unpremultiplied(color: vec4<f32>) -> vec3<f32> {
 }
 
 fn sampled(position: vec2<f32>) -> vec3<f32> {
-    return unpremultiplied(textureSampleLevel(surface, surface_sampler, position, 0.0));
+    return unpremultiplied(textureSampleLevel(surface, surface_sampler, turned(position), 0.0));
 }
 
 fn see_through_background() -> vec3<f32> {
