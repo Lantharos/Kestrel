@@ -28,38 +28,67 @@ impl Injected {
 
 #[derive(Default)]
 pub(crate) struct Held {
-    keys: Vec<u32>,
-    buttons: Vec<u32>,
-    touches: Vec<u32>,
+    keys: Vec<(u32, ())>,
+    buttons: Vec<(u32, Device)>,
+    touches: Vec<(u32, Device)>,
 }
 
 impl Held {
     pub(super) fn release_all(&mut self) -> Vec<Injected> {
-        let keys = self.keys.drain(..).map(|key| Injected::Key {
-            time: 0,
-            key,
-            pressed: false,
-        });
-        let buttons = self.buttons.drain(..).flat_map(|button| {
-            [
-                Injected::event(Event::PointerButton {
-                    time: 0,
-                    button,
-                    pressed: false,
-                }),
-                Injected::event(Event::PointerFrame),
-            ]
-        });
-        let touches = self.touches.drain(..).map(|touch| {
-            Injected::event(Event::TouchAt(TouchEvent::Up {
-                time: 0,
-                slot: FIRST_SLOT + touch as i32,
-            }))
-        });
-        let mut released: Vec<Injected> = keys.chain(buttons).chain(touches).collect();
-        released.push(Injected::event(Event::TouchAt(TouchEvent::Frame)));
-        released
+        release(
+            std::mem::take(&mut self.keys),
+            std::mem::take(&mut self.buttons),
+            std::mem::take(&mut self.touches),
+        )
     }
+
+    fn release_device(&mut self, stopped: &Device) -> Vec<Injected> {
+        let keys = if stopped.has_capability(DeviceCapability::Keyboard) {
+            std::mem::take(&mut self.keys)
+        } else {
+            Vec::new()
+        };
+        release(
+            keys,
+            self.buttons
+                .extract_if(.., |(_, device)| device == stopped)
+                .collect(),
+            self.touches
+                .extract_if(.., |(_, device)| device == stopped)
+                .collect(),
+        )
+    }
+}
+
+fn release(
+    keys: Vec<(u32, ())>,
+    buttons: Vec<(u32, Device)>,
+    touches: Vec<(u32, Device)>,
+) -> Vec<Injected> {
+    let keys = keys.into_iter().map(|(key, ())| Injected::Key {
+        time: 0,
+        key,
+        pressed: false,
+    });
+    let buttons = buttons.into_iter().flat_map(|(button, _)| {
+        [
+            Injected::event(Event::PointerButton {
+                time: 0,
+                button,
+                pressed: false,
+            }),
+            Injected::event(Event::PointerFrame),
+        ]
+    });
+    let lifted = !touches.is_empty();
+    let touches = touches.into_iter().map(|(touch, _)| {
+        Injected::event(Event::TouchAt(TouchEvent::Up {
+            time: 0,
+            slot: FIRST_SLOT + touch as i32,
+        }))
+    });
+    let frame = lifted.then(|| Injected::event(Event::TouchAt(TouchEvent::Frame)));
+    keys.chain(buttons).chain(touches).chain(frame).collect()
 }
 
 fn stop_scrolling(time: u32, horizontal: bool, vertical: bool) -> Vec<Injected> {
@@ -70,15 +99,20 @@ fn stop_scrolling(time: u32, horizontal: bool, vertical: bool) -> Vec<Injected> 
         .collect()
 }
 
-fn track(held: &mut Vec<u32>, value: u32, pressed: bool) -> bool {
-    let known = held.contains(&value);
-    if pressed && !known {
-        held.push(value);
+fn track<T>(held: &mut Vec<(u32, T)>, code: u32, press: Option<T>) -> bool {
+    let known = held.iter().any(|&(kept, _)| kept == code);
+    match press {
+        Some(from) => {
+            if !known {
+                held.push((code, from));
+            }
+            !known
+        }
+        None => {
+            held.retain(|&(kept, _)| kept != code);
+            known
+        }
     }
-    if !pressed {
-        held.retain(|&kept| kept != value);
-    }
-    pressed != known
 }
 
 impl Connection {
@@ -116,7 +150,8 @@ impl Connection {
             }
             EisRequest::Button(button) => {
                 let pressed = button.state == ButtonState::Press;
-                if !track(&mut self.held.buttons, button.button, pressed) {
+                let from = pressed.then_some(button.device);
+                if !track(&mut self.held.buttons, button.button, from) {
                     return Vec::new();
                 }
                 event(Event::PointerButton {
@@ -167,7 +202,7 @@ impl Connection {
             }
             EisRequest::KeyboardKey(key) => {
                 let pressed = key.state == KeyState::Press;
-                if !track(&mut self.held.keys, key.key, pressed) {
+                if !track(&mut self.held.keys, key.key, pressed.then_some(())) {
                     return Vec::new();
                 }
                 vec![Injected::Key {
@@ -181,7 +216,7 @@ impl Connection {
                 let Some((x, y)) = self.placed(&touch.device, at, aims, places) else {
                     return Vec::new();
                 };
-                track(&mut self.held.touches, touch.touch_id, true);
+                track(&mut self.held.touches, touch.touch_id, Some(touch.device));
                 let slot = FIRST_SLOT + touch.touch_id as i32;
                 event(Event::TouchAt(TouchEvent::Down {
                     device: 0,
@@ -207,13 +242,13 @@ impl Connection {
             }
             EisRequest::TouchUp(touch) => self.lift(touch.touch_id, time),
             EisRequest::TouchCancel(touch) => self.lift(touch.touch_id, time),
-            EisRequest::DeviceStopEmulating(_) => self.held.release_all(),
+            EisRequest::DeviceStopEmulating(stop) => self.held.release_device(&stop.device),
             _ => Vec::new(),
         }
     }
 
     fn lift(&mut self, touch: u32, time: u32) -> Vec<Injected> {
-        if !track(&mut self.held.touches, touch, false) {
+        if !track(&mut self.held.touches, touch, None) {
             return Vec::new();
         }
         vec![Injected::event(Event::TouchAt(TouchEvent::Up {
