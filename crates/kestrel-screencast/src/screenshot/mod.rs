@@ -33,7 +33,14 @@ impl Image {
     }
 }
 
-pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), Error> {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Shot {
+    Kept,
+    Settled,
+    Passing,
+}
+
+pub(crate) fn save(subject: &Subject, path: &Path, kind: Shot) -> Result<(), Error> {
     let paints_cursor = subject.cursor == CursorMode::Embedded;
     if path.is_dir() {
         return save_each(&subject.targets, paints_cursor, path);
@@ -41,7 +48,7 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
     let image = match subject.targets.as_slice() {
         [target] => {
             let mut capture = Capture::new(target, paints_cursor)?;
-            let (constraints, bgra) = if settled {
+            let (constraints, bgra) = if kind == Shot::Settled {
                 capture.settled_shot()?
             } else {
                 capture.shot()?
@@ -60,7 +67,11 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
         }
         _ => return Err(Error::Usage),
     };
-    write_png(path, &image, png::Compression::Balanced)
+    let compression = match kind {
+        Shot::Passing => png::Compression::Fastest,
+        Shot::Kept | Shot::Settled => png::Compression::Balanced,
+    };
+    write_png(path, &image, compression)
 }
 
 fn save_each(targets: &[Target], paints_cursor: bool, folder: &Path) -> Result<(), Error> {

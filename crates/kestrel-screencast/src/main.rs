@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use screenshot::Shot;
 use wayland::source::Subject;
 
 #[derive(Debug)]
@@ -32,7 +33,7 @@ impl fmt::Display for Error {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot [--settled] <file.png | folder> | stream | record | remote [--confined]"
+                "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier> | --app-window <app id> <title>]... [--cursor | --cursor-metadata] screenshot [--settled | --quick] <file.png | folder> | stream | record | remote [--confined]"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
             Self::Refused => write!(formatter, "the display could not be captured"),
@@ -82,10 +83,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match Subject::parse(&args) {
         Some((subject, [mode, path])) if mode == "screenshot" => {
-            screenshot::save(&subject, &PathBuf::from(path), false)
+            screenshot::save(&subject, &PathBuf::from(path), Shot::Kept)
         }
         Some((subject, [mode, flag, path])) if mode == "screenshot" && flag == "--settled" => {
-            screenshot::save(&subject, &PathBuf::from(path), true)
+            screenshot::save(&subject, &PathBuf::from(path), Shot::Settled)
+        }
+        Some((subject, [mode, flag, path])) if mode == "screenshot" && flag == "--quick" => {
+            screenshot::save(&subject, &PathBuf::from(path), Shot::Passing)
         }
         Some((subject, [mode])) if mode == "stream" => stream::run(&subject, true),
         Some((subject, [mode])) if mode == "record" => stream::run(&subject, false),
