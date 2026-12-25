@@ -32,7 +32,8 @@ pub(crate) const TANDEM_LABELS: u64 = RELIGHT + 1;
 pub(crate) const TANDEM_INK: u64 = TANDEM_LABELS + 1;
 pub(crate) const TANDEM_TIMER: u64 = TANDEM_INK + 1;
 pub(crate) const WALLPAPER: u64 = TANDEM_TIMER + 1;
-const FIRST_DYNAMIC: u64 = WALLPAPER + 1;
+pub(crate) const CUSTOM_LAYOUTS: u64 = WALLPAPER + 1;
+const FIRST_DYNAMIC: u64 = CUSTOM_LAYOUTS + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

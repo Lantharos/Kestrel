@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::os::fd::BorrowedFd;
 
 use kestrel_protocols::input_sources::server::kestrel_input_sources_v1::{
     Checked, KestrelInputSourcesV1,
@@ -8,10 +9,12 @@ use wayland_server::backend::ObjectId;
 use crate::backend::Xkb;
 use crate::settings::{Source, SourceKind, Sources};
 use crate::state::State;
+pub(crate) use custom::CustomLayouts;
 pub(crate) use ibus::Ibus;
 use ibus::{Engine, Property, Update, Wanted};
 use keymaps::Keymap;
 
+mod custom;
 mod ibus;
 mod keymaps;
 mod withhold;
@@ -41,12 +44,13 @@ pub(crate) struct InputSources {
     withheld_from: Option<usize>,
     windows: HashMap<ObjectId, usize>,
     ibus: Ibus,
+    custom: CustomLayouts,
     pub(crate) listeners: Vec<KestrelInputSourcesV1>,
     pub(crate) requests: Vec<KeyboardRequest>,
 }
 
 impl InputSources {
-    pub(crate) fn new(settings: Sources, ibus: Ibus) -> Self {
+    pub(crate) fn new(settings: Sources, ibus: Ibus, custom: CustomLayouts) -> Self {
         let mut sources = Self {
             settings: Sources::default(),
             engines: HashMap::new(),
@@ -62,6 +66,7 @@ impl InputSources {
             withheld_from: None,
             windows: HashMap::new(),
             ibus,
+            custom,
             listeners: Vec::new(),
             requests: Vec::new(),
         };
@@ -79,6 +84,23 @@ impl InputSources {
 
     pub(crate) fn ibus(&self) -> &Ibus {
         &self.ibus
+    }
+
+    pub(crate) fn custom_layouts_fd(&self) -> BorrowedFd<'_> {
+        self.custom.fd()
+    }
+
+    pub(crate) fn custom_layouts_changed(&mut self) {
+        let changed = self.custom.changed();
+        let file = |layout: &str| {
+            layout
+                .split('+')
+                .next()
+                .is_some_and(|file| changed.contains(file))
+        };
+        if self.typed().iter().any(|(_, layout)| file(layout)) {
+            self.build_keymaps();
+        }
     }
 
     pub(crate) fn reload(&mut self, settings: Sources) {

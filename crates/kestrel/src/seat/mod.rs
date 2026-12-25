@@ -20,7 +20,7 @@ pub(crate) use drag::{Drag, DragSource, Target};
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
-pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
+pub(crate) use sources::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
 pub(crate) use swipe::ShellSwipe;
 pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;

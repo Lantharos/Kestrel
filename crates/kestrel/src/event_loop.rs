@@ -11,14 +11,14 @@ use crate::gpu::is_device_lost;
 use crate::options::Options;
 use crate::output::Handoff;
 use crate::poller::{
-    ACCESS, BACKEND, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER, ORIENTATION, PALETTE,
-    PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS,
-    WORKSPACES, XWAYLAND,
+    ACCESS, BACKEND, CUSTOM_LAYOUTS, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER,
+    ORIENTATION, PALETTE, PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS,
+    SHORTCUT_REPEAT, VISUALS, WORKSPACES, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::{Delivery, Injected};
 use crate::render::Renderer;
-use crate::seat::{AxisEvent, Ibus, InputSources, KeyboardRequest, Keymap};
+use crate::seat::{AxisEvent, CustomLayouts, Ibus, InputSources, KeyboardRequest, Keymap};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::trust::{Permitted, Trust};
@@ -37,7 +37,11 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let listener = Listener::open(socket)?;
     let socket = listener.name()?.to_owned();
     let settings = Settings::new()?;
-    let input_sources = InputSources::new(settings.sources(), Ibus::start(&socket)?);
+    let input_sources = InputSources::new(
+        settings.sources(),
+        Ibus::start(&socket)?,
+        CustomLayouts::watch()?,
+    );
     let (xkb, group) = input_sources.initial();
     let mut backend = Backend::open(choice, &xkb, group, &settings)?;
     let renderer = Renderer::new(backend.main_device()?)?;
@@ -96,6 +100,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         .poller
         .watch(state.idle.session_fd(), SESSION_INHIBITORS)?;
     state.poller.watch(state.input_sources.ibus().fd(), IBUS)?;
+    state
+        .poller
+        .watch(state.input_sources.custom_layouts_fd(), CUSTOM_LAYOUTS)?;
     state.poller.watch(state.orientation.fd(), ORIENTATION)?;
     state
         .poller
@@ -272,6 +279,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 VISUALS => state.update_visuals()?,
                 WORKSPACES => state.workspaces_timer(),
                 IBUS => state.input_sources.ibus_changed(),
+                CUSTOM_LAYOUTS => state.input_sources.custom_layouts_changed(),
                 ORIENTATION => state.orientation_sensed(),
                 crate::poller::WALLPAPER => state.handoff.expire(&mut state.outputs),
                 PROFILES => state.color.profiles_changed(),
