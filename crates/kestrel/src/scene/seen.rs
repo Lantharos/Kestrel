@@ -180,7 +180,7 @@ impl State {
         else {
             return buried;
         };
-        let blended = i32::from(self.outputs.iter().any(|o| o.scale.fract() != 0.0));
+        let blended = self.zoom().is_some() || self.outputs.iter().any(|o| o.scale.fract() != 0.0);
         let mut covered = Region::default();
         for (index, element) in elements.iter().enumerate().skip(wallpaper + lowest).rev() {
             if changed(element) && covered.covers(element.shown().bounds()) {
@@ -193,7 +193,7 @@ impl State {
                 }
                 None => {
                     for rect in self.opaque_part(element) {
-                        covered.add(rect.inset(blended));
+                        covered.add(rect.inset(i32::from(blended)));
                     }
                 }
             }
