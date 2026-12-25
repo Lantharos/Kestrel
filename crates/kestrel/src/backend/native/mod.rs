@@ -204,9 +204,9 @@ impl Native {
         self.drm.scan_out(output, buffer, params)
     }
 
-    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Placed {
         if !self.session.borrow().active() {
-            return Ok(Placed::none(placements.len()));
+            return Placed::none(placements.len());
         }
         self.drm.place(output, placements)
     }

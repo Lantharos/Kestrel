@@ -156,7 +156,7 @@ impl State {
                 destination: candidate.destination,
             })
             .collect();
-        let placed = backend.place(key, &placements)?;
+        let placed = backend.place(key, &placements);
         let lifted: Vec<Lifted> = candidates
             .into_iter()
             .zip(placed.accepted)

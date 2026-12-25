@@ -124,9 +124,9 @@ impl Backend {
         }
     }
 
-    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Placed {
         match self {
-            Self::Host(_) | Self::Headless(_) => Ok(Placed::none(placements.len())),
+            Self::Host(_) | Self::Headless(_) => Placed::none(placements.len()),
             Self::Native(native) => native.place(output, placements),
         }
     }

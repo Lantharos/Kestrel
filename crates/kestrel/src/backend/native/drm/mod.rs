@@ -263,11 +263,11 @@ impl Drm {
         }
     }
 
-    pub(crate) fn place(&mut self, key: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, key: u32, placements: &[Placement]) -> Placed {
         let card = &self.card;
         match self.heads.iter_mut().find(|head| head.key() == key) {
             Some(head) => head.place(card, placements),
-            None => Ok(Placed::none(placements.len())),
+            None => Placed::none(placements.len()),
         }
     }
 

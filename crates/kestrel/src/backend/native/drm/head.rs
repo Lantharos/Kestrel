@@ -10,7 +10,7 @@ use crate::backend::native::cursor::CursorPlane;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::gamma::Gamma;
 use crate::backend::native::drm::mode::display_mode;
-use crate::backend::native::drm::overlay::OverlayPlane;
+use crate::backend::native::drm::overlay::{Geometry, OverlayPlane};
 use crate::backend::native::drm::present::{Waiting, Work};
 use crate::backend::native::drm::scanout::ClientFramebuffer;
 use crate::backend::native::drm::vblank::Vblank;
@@ -51,6 +51,7 @@ pub(crate) struct Head {
     pub(super) primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
     pub(super) overlays: Vec<OverlayPlane>,
+    pub(super) placed: Vec<Geometry>,
     pub(super) mode: Mode,
     pub(super) wanted: DisplayMode,
     pub(super) fallback: Option<Mode>,
@@ -114,6 +115,7 @@ impl Head {
             primary: assignment.primary,
             cursor,
             overlays: assignment.overlays,
+            placed: Vec::new(),
             mode: assignment.mode,
             wanted: display_mode(&assignment.mode),
             fallback: None,
@@ -257,11 +259,15 @@ impl Head {
         let Some(cursor) = &mut self.cursor else {
             return Ok(());
         };
+        let visible = cursor.visible();
         if let Some(picture) = picture {
             cursor.draw(card, picture)?;
             self.cursor_dirty = true;
         }
         self.cursor_dirty |= cursor.place(position);
+        if cursor.visible() != visible {
+            self.retest_overlays();
+        }
         Ok(())
     }
 
