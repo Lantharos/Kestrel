@@ -69,7 +69,7 @@ impl State {
             return Ok(());
         };
         self.finish_turning()?;
-        let turned = (quarters(from) - quarters(to)).rem_euclid(4);
+        let turned = (quarters(to) - quarters(from)).rem_euclid(4);
         let turned = if turned > 2 { turned - 4 } else { turned };
         self.orientation.turning = Some(Turning {
             output: key,

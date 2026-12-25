@@ -35,13 +35,13 @@ struct SurfaceOut {
 
 fn turned(corner: vec2<f32>) -> vec2<f32> {
     switch draw.turn {
-        case 1u: { return vec2<f32>(corner.y, 1.0 - corner.x); }
+        case 1u: { return vec2<f32>(1.0 - corner.y, corner.x); }
         case 2u: { return 1.0 - corner; }
-        case 3u: { return vec2<f32>(1.0 - corner.y, corner.x); }
+        case 3u: { return vec2<f32>(corner.y, 1.0 - corner.x); }
         case 4u: { return vec2<f32>(1.0 - corner.x, corner.y); }
-        case 5u: { return 1.0 - corner.yx; }
+        case 5u: { return corner.yx; }
         case 6u: { return vec2<f32>(corner.x, 1.0 - corner.y); }
-        case 7u: { return corner.yx; }
+        case 7u: { return 1.0 - corner.yx; }
         default: { return corner; }
     }
 }
