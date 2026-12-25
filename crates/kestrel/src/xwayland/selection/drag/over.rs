@@ -31,9 +31,9 @@ impl Wm {
             .map(|version| version.min(VERSION))
     }
 
-    fn enter_window(&mut self, window: u32, source: &DragSource) -> bool {
+    fn enter_window(&mut self, window: u32, source: &DragSource) {
         let Some(version) = self.drag_version(window) else {
-            return false;
+            return;
         };
         let types: Vec<u32> = source
             .offer()
@@ -90,7 +90,6 @@ impl Wm {
             next: None,
             dropped: false,
         });
-        true
     }
 
     pub(super) fn leave_window(&mut self) {
@@ -124,9 +123,10 @@ impl State {
             .iter()
             .find(|(_, window)| window.surface.as_ref() == Some(surface))
             .map(|(&id, _)| id);
-        if window.is_some_and(|window| wm.enter_window(window, source)) {
-            drag.target = Some(Target::new(surface.clone(), Vec::new(), Vec::new()));
+        if let Some(window) = window {
+            wm.enter_window(window, source);
         }
+        drag.target = Some(Target::new(surface.clone(), Vec::new(), Vec::new()));
         true
     }
 
