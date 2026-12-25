@@ -546,7 +546,7 @@ impl State {
 
     fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {
         let token = self.poller.own(fence.try_clone()?)?;
-        self.frame_tokens.insert(token);
+        self.frame_tokens.insert(token, self.renderer.serial());
         self.visuals.monitor.submitted(token);
         self.frame_fences.push_back((self.renderer.serial(), fence));
         while self.frame_fences.len() > KEPT_FENCES {
@@ -556,9 +556,10 @@ impl State {
     }
 
     pub(crate) fn frame_finished(&mut self, token: u64) -> bool {
-        if !self.frame_tokens.remove(&token) {
+        let Some(serial) = self.frame_tokens.remove(&token) else {
             return false;
-        }
+        };
+        self.renderer.finish(serial);
         self.check_effects(token);
         self.poller.forget(token);
         self.release_finished();

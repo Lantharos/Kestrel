@@ -304,6 +304,16 @@ impl Renderer {
         self.completed
     }
 
+    pub(crate) fn finish(&mut self, serial: u64) {
+        let submitted = self
+            .frames
+            .iter()
+            .find(|frame| frame.serial == serial && serial > self.completed);
+        if submitted.is_some_and(|frame| frame.wait(&self.gpu).is_ok()) {
+            self.completed = serial;
+        }
+    }
+
     pub(crate) fn serial(&self) -> u64 {
         self.serial
     }
