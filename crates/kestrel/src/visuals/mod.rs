@@ -233,7 +233,13 @@ impl State {
                 continue;
             }
             fullscreen |= window.fullscreen;
-            let dialog = window.parent.is_some() || window.x11_dialog;
+            let kind = if window.x11_utility {
+                "utility"
+            } else if window.parent.is_some() || window.x11_dialog {
+                "dialog"
+            } else {
+                "normal"
+            };
             let mut item = geometry(rect, output);
             item["id"] = json!(window.listing.identifier);
             item["info"] = json!({
@@ -241,7 +247,7 @@ impl State {
                 "maximized": window.maximized,
                 "fullscreen": window.fullscreen,
                 "focused": window.activated,
-                "kind": if dialog { "dialog" } else { "normal" }
+                "kind": kind
             });
             item["radii"] = json!(self.window_look(window, rect).radii());
             windows.push(item);

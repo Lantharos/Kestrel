@@ -52,6 +52,7 @@ impl State {
         window.listing.title = properties.title.clone();
         window.pid = properties.pid;
         window.x11_dialog = properties.dialog;
+        window.x11_utility = properties.utility;
         let class = properties.class.clone();
         let (maximized, fullscreen) = (
             x11.wants_maximized,
