@@ -96,13 +96,18 @@ impl LayerState {
 impl State {
     pub(crate) fn arrange(&mut self) {
         let fallback = self.outputs.first().map(|output| output.key());
+        for layer in &mut self.windows.layers {
+            layer.output = layer.output.or(fallback);
+        }
         let mut placements = Vec::with_capacity(self.windows.layers.len());
         let mut usable_areas = Vec::with_capacity(self.outputs.len());
         for output in &self.outputs {
             let key = Some(output.key());
-            let on_output = self.windows.layers.iter().filter(|layer| {
-                layer.committed && !layer.closed && layer.output.or(fallback) == key
-            });
+            let on_output = self
+                .windows
+                .layers
+                .iter()
+                .filter(|layer| layer.committed && !layer.closed && layer.output == key);
             let bounds = output.rect();
             let mut usable = bounds;
             let mut reserving: Vec<_> = on_output
@@ -151,9 +156,14 @@ impl State {
         self.damaged = true;
     }
 
-    pub(crate) fn close_layers_on(&mut self, key: u32) {
+    pub(crate) fn clear_layers_from(&mut self, key: u32) {
         for layer in &mut self.windows.layers {
-            if layer.output == Some(key) && !layer.closed {
+            if layer.output != Some(key) || layer.closed {
+                continue;
+            }
+            if layer.follows_outputs {
+                layer.output = None;
+            } else {
                 layer.closed = true;
                 layer.mapped = false;
                 layer.resource.closed();
