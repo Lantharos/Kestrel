@@ -1,5 +1,7 @@
 mod configuration;
+mod hold;
 
+use kestrel_protocols::display_hold::server::kestrel_display_hold_manager_v1::KestrelDisplayHoldManagerV1;
 use wayland_protocols_wlr::output_management::v1::server::{
     zwlr_output_head_v1::{self, AdaptiveSyncState, ZwlrOutputHeadV1},
     zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
@@ -7,6 +9,8 @@ use wayland_protocols_wlr::output_management::v1::server::{
 };
 use wayland_server::backend::ClientId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+pub(crate) use hold::Hold;
 
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::Output;
@@ -23,6 +27,7 @@ pub(crate) struct DisplayManager {
 
 pub(crate) fn create_global(display: &DisplayHandle) {
     display.create_global::<State, ZwlrOutputManagerV1, ()>(VERSION, ());
+    display.create_global::<State, KestrelDisplayHoldManagerV1, ()>(1, ());
 }
 
 impl State {

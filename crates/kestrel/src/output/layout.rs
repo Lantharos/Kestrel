@@ -6,6 +6,7 @@ use wayland_server::protocol::wl_output::Transform;
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::from_wire;
 use crate::settings::config_dir;
+use crate::wayland::Hold;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Placement {
@@ -17,7 +18,8 @@ pub(crate) struct Placement {
     pub(crate) adaptive_sync: bool,
 }
 
-struct Saved {
+#[derive(Clone, PartialEq)]
+pub(crate) struct Saved {
     set: String,
     identity: String,
     placement: Placement,
@@ -25,8 +27,9 @@ struct Saved {
 
 pub(crate) struct Layouts {
     path: Option<PathBuf>,
-    saved: Vec<Saved>,
+    pub(crate) saved: Vec<Saved>,
     pub(super) primary: Option<u32>,
+    pub(crate) hold: Option<Hold>,
 }
 
 impl Layouts {
@@ -43,6 +46,7 @@ impl Layouts {
             path,
             saved,
             primary: None,
+            hold: None,
         }
     }
 
@@ -68,7 +72,11 @@ impl Layouts {
                 identity,
                 placement,
             }));
-        let Some(path) = &self.path else {
+        self.save();
+    }
+
+    pub(crate) fn save(&self) {
+        let Some(path) = self.path.as_ref().filter(|_| self.hold.is_none()) else {
             return;
         };
         let text: String = self.saved.iter().map(format).collect();

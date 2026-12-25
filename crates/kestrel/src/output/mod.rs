@@ -19,7 +19,7 @@ use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use crossing::travel;
 pub(crate) use global::VERSION;
-pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
+pub(crate) use layout::{Layouts, Placement, Saved, identity, monitor_set};
 pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
 pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
