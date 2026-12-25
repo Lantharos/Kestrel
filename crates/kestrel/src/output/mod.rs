@@ -20,7 +20,7 @@ use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use crossing::travel;
-pub(crate) use global::VERSION;
+pub(crate) use global::{VERSION, Withdrawn};
 pub(crate) use layout::{Layouts, Placement, Saved, identity, monitor_set};
 pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
@@ -293,7 +293,7 @@ impl State {
         for feedback in output.presenting {
             feedback.discarded();
         }
-        self.display.remove_global::<State>(output.global);
+        self.withdraw_output(output.global);
         self.visuals.windows.drop_display(&mut self.renderer, key);
         for surface in self.surfaces.values_mut() {
             surface.outputs.retain(|&entered| entered != key);

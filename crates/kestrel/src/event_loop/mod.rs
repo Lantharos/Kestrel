@@ -100,6 +100,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         .watch(state.trials.timer.fd(), crate::poller::DISPLAY_TRIAL)?;
     state
         .poller
+        .watch(state.withdrawn.timer.fd(), crate::poller::WITHDRAWN)?;
+    state
+        .poller
         .watch(state.cursor_animation.fd(), crate::poller::CURSOR)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
@@ -240,6 +243,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 crate::poller::RELIGHT => state.restore_monitors(),
                 crate::poller::DISPLAY_TRIAL => state.abandon_trial(),
                 crate::poller::CURSOR => state.cursor_frame_due(),
+                crate::poller::WITHDRAWN => state.remove_withdrawn(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();
