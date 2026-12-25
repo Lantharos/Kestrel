@@ -127,7 +127,7 @@ impl State {
                 scale_120: info.scale_120,
                 mode: info.preferred,
                 custom_mode: false,
-                transform: Transform::Normal,
+                transform: info.mounted,
                 enabled: false,
                 adaptive_sync: true,
             }),
