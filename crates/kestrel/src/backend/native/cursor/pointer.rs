@@ -15,11 +15,20 @@ enum Image {
     Surface(u64),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    image: Image,
+    frame: usize,
+    scale_120: u32,
+    transform: Transform,
+    serial: u32,
+}
+
 pub(crate) struct Pointer {
     painter: CursorPainter,
     image: Option<Image>,
     generation: u64,
-    drawn: HashMap<u32, (Image, u32, Transform, u32)>,
+    drawn: HashMap<u32, Drawn>,
 }
 
 impl Pointer {
@@ -80,22 +89,26 @@ impl Pointer {
                 continue;
             };
             let inside = output.rect().contains(x, y);
-            let (scale, transform) = (output.scale, output.transform);
+            let (scale, scale_120) = (output.scale, output.scale_120());
+            let transform = output.transform;
+            let fits = oriented(transform, fits);
             let position = plane_position(output, (x, y));
-            let wanted = self.image.filter(|_| inside).map(|image| {
-                (
-                    image,
-                    output.scale_120(),
-                    transform,
-                    state.cursor_theme.serial(),
-                )
+            let wanted = self.image.filter(|_| inside).map(|image| Drawn {
+                image,
+                frame: match image {
+                    Image::Shape(shape) => state.cursor_frame(shape, scale, fits),
+                    Image::Surface(_) => 0,
+                },
+                scale_120,
+                transform,
+                serial: state.cursor_theme.serial(),
             });
             let mut picture = None;
             if let Some(wanted) = wanted
                 && self.drawn.get(&key) != Some(&wanted)
             {
                 picture = self
-                    .picture(state, wanted.0, scale, oriented(transform, fits))
+                    .picture(state, wanted, scale, fits)
                     .map(|picture| picture.turned(transform));
                 match picture {
                     Some(_) => self.drawn.insert(key, wanted),
@@ -120,12 +133,12 @@ impl Pointer {
     fn picture(
         &mut self,
         state: &mut State,
-        image: Image,
+        wanted: Drawn,
         scale: f64,
         fits: (u32, u32),
     ) -> Option<Picture> {
-        match image {
-            Image::Shape(shape) => state.cursor_theme.picture(shape, scale, fits),
+        match wanted.image {
+            Image::Shape(shape) => state.cursor_theme.picture(shape, scale, fits, wanted.frame),
             Image::Surface(_) => surface_picture(state, scale, fits),
         }
     }

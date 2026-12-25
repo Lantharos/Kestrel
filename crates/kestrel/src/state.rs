@@ -1,6 +1,6 @@
 use crate::access::Access;
 use crate::activation::Activation;
-use crate::backend::cursor::Theme;
+use crate::backend::cursor::{Animation, Theme};
 use crate::capture::Captures;
 use crate::color::Color;
 use crate::event_loop::Faults;
@@ -99,6 +99,7 @@ pub(crate) struct State {
     pub(crate) cursor_on_plane: bool,
     pub(crate) software_cursor: Option<SoftwareCursor>,
     pub(crate) cursor_theme: Theme,
+    pub(crate) cursor_animation: Animation,
     pub(crate) access: Access,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
@@ -210,6 +211,7 @@ impl State {
             cursor_on_plane: false,
             software_cursor: None,
             cursor_theme: Theme::load(&desktop.cursor_theme, desktop.cursor_size as u32),
+            cursor_animation: Animation::new()?,
             access: Access::new(settings.access())?,
             running: true,
             scheme: settings.scheme(),
@@ -321,6 +323,7 @@ impl State {
                 output.damage_all();
             }
             self.damaged = true;
+            self.cursor_moved = true;
             self.retry_displays();
         }
     }

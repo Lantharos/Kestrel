@@ -29,6 +29,7 @@ struct Picture {
     shape: u32,
     scale: f64,
     serial: u32,
+    frame: usize,
     factor: f64,
     size: (u32, u32),
     hotspot: (u32, u32),
@@ -261,27 +262,28 @@ impl State {
     }
 
     fn refresh_picture(&mut self, index: usize) {
-        let pointer = &self.captures.pointers[index];
-        let wanted = match (&self.seat.cursor, self.source_place(&pointer.source)) {
-            (Cursor::Shape(shape), Some((_, scale))) => {
-                Some((*shape, scale, self.cursor_theme.serial()))
+        let place = self.source_place(&self.captures.pointers[index].source);
+        let wanted = match (&self.seat.cursor, place) {
+            (&Cursor::Shape(shape), Some((_, scale))) => {
+                let frame = self.cursor_frame(shape, scale, LIMIT);
+                Some((shape, scale, self.cursor_theme.serial(), frame))
             }
             _ => None,
         };
-        let known = pointer
+        let known = self.captures.pointers[index]
             .picture
             .as_ref()
-            .map(|picture| (picture.shape, picture.scale, picture.serial));
+            .map(|picture| (picture.shape, picture.scale, picture.serial, picture.frame));
         if known == wanted {
             return;
         }
         if let Some(old) = self.captures.pointers[index].picture.take() {
             self.renderer.textures.remove(old.texture);
         }
-        let Some((shape, scale, serial)) = wanted else {
+        let Some((shape, scale, serial, frame)) = wanted else {
             return;
         };
-        let Some(image) = self.cursor_theme.picture(shape, scale, LIMIT) else {
+        let Some(image) = self.cursor_theme.picture(shape, scale, LIMIT, frame) else {
             return;
         };
         let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
@@ -293,6 +295,7 @@ impl State {
             shape,
             scale,
             serial,
+            frame,
             factor: f64::from(self.cursor_theme.size()) / f64::from(image.nominal),
             size: image.size,
             hotspot: image.hotspot,

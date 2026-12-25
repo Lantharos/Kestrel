@@ -40,6 +40,7 @@ impl State {
         self.damaged = true;
         self.display_requests.push(DisplayRequest::Asleep(!on));
         if on {
+            self.cursor_moved = true;
             self.wake_monitors(None);
             for output in &mut self.outputs {
                 output.damage_all();
