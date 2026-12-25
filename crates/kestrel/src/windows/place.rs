@@ -9,7 +9,7 @@ use crate::windows::grab::scaled;
 const CASCADE_FUZZ: i32 = 15;
 const CASCADE_INTERVAL: i32 = 50;
 const CASCADE_STEP: i32 = 50;
-const AUTO_MAXIMIZE_SHARE: f64 = 0.8;
+const ROOMY_SHARE: f64 = 0.8;
 
 fn fits(area: Rect, rect: Rect) -> bool {
     rect.x0 >= area.x0 && rect.y0 >= area.y0 && rect.x1 <= area.x1 && rect.y1 <= area.y1
@@ -233,14 +233,23 @@ impl State {
         Some(Rect::new(x, y, width, height))
     }
 
-    pub(crate) fn place_new(&self, id: &ObjectId, outer: (i32, i32)) -> (i32, i32) {
-        let usable = self.pointer_output_rects().1;
-        if let Some(parent) = self
-            .windows
-            .window(id)
-            .and_then(|window| window.parent.as_ref())
-            .and_then(|parent| self.window_frame(parent))
-        {
+    fn owner_frame(&self, window: &Window) -> Option<Rect> {
+        self.window_frame(window.parent.as_ref()?)
+    }
+
+    pub(super) fn opening_area(&self, window: &Window, (width, height): (i32, i32)) -> Rect {
+        let near = window
+            .requested
+            .map(|(x, y)| Rect::new(x, y, width, height))
+            .or_else(|| self.owner_frame(window));
+        match near {
+            Some(near) => self.output_rects_for(near).1,
+            None => self.pointer_output_rects().1,
+        }
+    }
+
+    pub(super) fn place_new(&self, new: &Window, outer: (i32, i32), usable: Rect) -> (i32, i32) {
+        if let Some(parent) = self.owner_frame(new) {
             let x = parent.x0 + parent.width() / 2 - outer.0 / 2;
             let y = parent.y0 + (parent.height() - outer.1) / 3;
             return fit_position(usable, (x, y), outer, 0);
@@ -249,7 +258,7 @@ impl State {
             .windows
             .stack
             .iter()
-            .filter(|window| window.surface != *id && window.visible() && !window.dialog())
+            .filter(|window| window.surface != new.surface && window.visible() && !window.dialog())
             .filter_map(|window| self.window_frame(&window.surface))
             .collect();
         if self.center_new_windows {
@@ -259,11 +268,12 @@ impl State {
             .unwrap_or_else(|| next_cascade(usable, &others, outer, false))
     }
 
-    pub(crate) fn wants_auto_maximize(&self, id: &ObjectId, outer: (i32, i32)) -> bool {
-        let usable = self.pointer_output_rects().1;
-        let Some(window) = self.windows.window(id) else {
-            return false;
-        };
+    pub(super) fn wants_auto_maximize(
+        &self,
+        window: &Window,
+        outer: (i32, i32),
+        usable: Rect,
+    ) -> bool {
         let resizable = window.max_size.0 <= 0
             || window.max_size.1 <= 0
             || window.max_size.0 > window.min_size.0
@@ -273,6 +283,25 @@ impl State {
             && resizable
             && window.parent.is_none()
             && f64::from(outer.0) * f64::from(outer.1)
-                > f64::from(usable.width()) * f64::from(usable.height()) * AUTO_MAXIMIZE_SHARE
+                > f64::from(usable.width()) * f64::from(usable.height()) * ROOMY_SHARE
+    }
+
+    pub(super) fn open_maximized(&mut self, id: &ObjectId, usable: Rect) {
+        self.set_maximized(id, true);
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let Some(asked) = window.restore.filter(|_| window.maximized) else {
+            return;
+        };
+        let bar = window.bar_height();
+        let share = |length: i32| (f64::from(length) * ROOMY_SHARE) as i32;
+        let (width, height) = window.constrained(
+            asked.width().min(share(usable.width())),
+            asked.height().min(share(usable.height()) - bar),
+        );
+        let (x, y) = centered_corner(usable, (width, height + bar));
+        let (x, y) = fit_position(usable, (x, y + bar), (width, height), bar);
+        window.restore = Some(Rect::new(x, y, width, height));
     }
 }

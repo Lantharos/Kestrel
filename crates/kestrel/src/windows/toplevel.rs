@@ -82,24 +82,15 @@ impl State {
     }
 
     fn map_window(&mut self, id: &ObjectId, size: (i32, i32)) {
-        let (_, usable) = self.pointer_output_rects();
-        let Some((output, bar)) = self
-            .windows
-            .window(id)
-            .map(|window| (self.window_rects(window).0, window.bar_height()))
-        else {
+        let Some(window) = self.windows.window(id) else {
             return;
         };
-        let usable = self
-            .windows
-            .window(id)
-            .and_then(|window| window.requested)
-            .map_or(usable, |(x, y)| {
-                self.output_rects_for(Rect::new(x, y, size.0, size.1)).1
-            });
+        let bar = window.bar_height();
         let outer = (size.0, size.1 + bar);
-        let placed = self.place_new(id, outer);
-        let maximize = self.wants_auto_maximize(id, outer);
+        let (output, covered) = self.window_rects(window);
+        let usable = self.opening_area(window, size);
+        let placed = self.place_new(window, outer, usable);
+        let maximize = self.wants_auto_maximize(window, outer, usable);
         let Some(index) = self
             .windows
             .stack
@@ -114,7 +105,7 @@ impl State {
         window.position = if window.fullscreen {
             (output.x0, output.y0)
         } else if window.maximized {
-            (usable.x0, usable.y0 + bar)
+            (covered.x0, covered.y0 + bar)
         } else if let Some(position) = window.requested.take() {
             super::place::fit_position(usable, position, size, bar)
         } else {
@@ -126,7 +117,7 @@ impl State {
         self.animate(id, Kind::Open);
         self.dim_parent_of(id);
         if maximize {
-            self.set_maximized(id, true);
+            self.open_maximized(id, usable);
         }
         let away = self.windows.window(id).is_some_and(|window| window.away);
         if !away && self.may_focus_new(id) {
