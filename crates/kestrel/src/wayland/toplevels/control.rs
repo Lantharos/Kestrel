@@ -397,6 +397,9 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
             kestrel_toplevel_control_v1::Request::SetAlwaysOnTop { on } => {
                 state.set_always_on_top(surface, on != 0);
             }
+            kestrel_toplevel_control_v1::Request::SetMaximized { on } => {
+                state.set_maximized(surface, on != 0);
+            }
             kestrel_toplevel_control_v1::Request::Close => state.close_window(surface),
             kestrel_toplevel_control_v1::Request::Wait => state.keep_waiting(surface),
             kestrel_toplevel_control_v1::Request::ForceQuit => state.force_quit(surface),
