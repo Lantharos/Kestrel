@@ -29,19 +29,12 @@ impl Detect {
 impl Drm {
     pub(crate) fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
         self.set_asleep(false);
-        self.follow_monitors(&Detect::Every, events)?;
+        self.probe(&Detect::Every, events)?;
         self.disable_unused();
         Ok(())
     }
 
     pub(crate) fn probe(&mut self, detect: &Detect, events: &mut Vec<Event>) -> Result<(), Error> {
-        if self.follow_monitors(detect, events)? {
-            self.disable_unused();
-        }
-        Ok(())
-    }
-
-    fn follow_monitors(&mut self, detect: &Detect, events: &mut Vec<Event>) -> Result<bool, Error> {
         let resources = self.card.resource_handles()?;
         let mut monitors: Vec<Monitor> = resources
             .connectors()
@@ -62,7 +55,7 @@ impl Drm {
             plugged
         });
         monitors.retain(|monitor| !self.disabled.contains(&monitor.info.handle()));
-        let mut replugged = false;
+        let lit = self.heads.len();
         for mut head in std::mem::take(&mut self.heads) {
             let same = monitors
                 .iter()
@@ -72,7 +65,6 @@ impl Drm {
                 events.push(Event::OutputRemoved(head.key()));
                 self.log.note(&head.info.name, || "unplugged".to_owned());
                 head.destroy(&self.card);
-                replugged = true;
                 continue;
             };
             if head.follow_monitor(&self.card, monitor) {
@@ -80,6 +72,9 @@ impl Drm {
                 stop_waiting(&mut head, events);
             }
             self.heads.push(head);
+        }
+        if self.heads.len() < lit {
+            self.disable_unused();
         }
         for monitor in monitors {
             let name = monitor.name();
@@ -102,9 +97,8 @@ impl Drm {
             );
             events.push(Event::OutputAdded(head.info.clone()));
             self.heads.push(head);
-            replugged = true;
         }
-        Ok(replugged)
+        Ok(())
     }
 
     fn light(&self, monitor: Monitor) -> Result<Head, Error> {
