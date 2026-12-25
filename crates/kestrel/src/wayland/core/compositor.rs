@@ -150,9 +150,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
             }
             wl_surface::Request::Frame { callback } => {
                 let callback = data_init.init(callback, ());
-                if pending.callbacks.len() < 64 {
-                    pending.callbacks.push(callback);
-                }
+                pending.callbacks.push(callback);
             }
             wl_surface::Request::SetInputRegion { region } => {
                 pending.input = Some(region.as_ref().map(region_snapshot));
