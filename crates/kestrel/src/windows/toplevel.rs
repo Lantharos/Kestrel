@@ -6,6 +6,7 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::decoration::without_bar;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {
@@ -368,14 +369,11 @@ impl State {
         {
             return (output.rect(), output.usable);
         }
-        let rect = match window.restore {
-            Some(restore) if window.maximized || window.fullscreen => restore,
-            _ => Rect::new(
-                window.position.0,
-                window.position.1,
-                window.size.0,
-                window.size.1,
-            ),
+        let covering = window.maximized || window.fullscreen;
+        let rect = match (window.snapped, window.restore) {
+            (Some(snapped), _) => snapped.tile,
+            (None, Some(restore)) if covering => restore,
+            _ => self.target_frame(&window.surface).unwrap_or_default(),
         };
         self.output_rects_for(rect)
     }
@@ -387,30 +385,35 @@ impl State {
             .iter()
             .map(|window| self.window_rects(window))
             .collect();
-        let resized: Vec<ObjectId> = self
-            .windows
-            .stack
-            .iter_mut()
-            .zip(rects)
-            .filter_map(|(window, (output, usable))| {
-                let bar = window.bar_height();
-                let target = if window.fullscreen {
-                    output
-                } else if window.maximized {
-                    Rect::new(
-                        usable.x0,
-                        usable.y0 + bar,
-                        usable.width(),
-                        usable.height() - bar,
-                    )
-                } else {
-                    return None;
-                };
-                window.position = (target.x0, target.y0);
-                window.size = (target.width(), target.height());
-                Some(window.surface.clone())
-            })
-            .collect();
+        let mut resized = Vec::new();
+        for (window, (output, usable)) in self.windows.stack.iter_mut().zip(rects) {
+            let bar = window.framed_bar_height();
+            let covering = window.maximized || window.fullscreen;
+            let tile = window.snapped.as_mut().and_then(|snapped| {
+                let before = snapped.tile;
+                snapped.refit(usable);
+                (snapped.tile != before).then(|| without_bar(snapped.tile, bar))
+            });
+            if let Some(tile) = tile.filter(|_| covering) {
+                window.restore = Some(tile);
+            }
+            let target = if window.fullscreen {
+                output
+            } else if window.maximized {
+                without_bar(usable, bar)
+            } else if let Some(tile) = tile {
+                tile
+            } else {
+                continue;
+            };
+            let (position, size) = ((target.x0, target.y0), (target.width(), target.height()));
+            if window.position == position && window.size == size {
+                continue;
+            }
+            window.position = position;
+            window.size = size;
+            resized.push(window.surface.clone());
+        }
         for id in resized {
             self.configure_window(&id);
         }

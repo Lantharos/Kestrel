@@ -2,6 +2,8 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::Window;
+use crate::windows::decoration::{with_bar, without_bar};
 
 const CASCADE_FUZZ: i32 = 15;
 const CASCADE_INTERVAL: i32 = 50;
@@ -106,43 +108,37 @@ impl State {
         let mut changed = false;
         for index in 0..self.windows.stack.len() {
             let window = &self.windows.stack[index];
-            if !window.mapped
-                || window.maximized
-                || window.fullscreen
-                || window.resizing
-                || window.tile_output.is_some()
-                || window.snapped.is_some()
-                || !window.listed()
-            {
+            if !window.mapped || window.resizing || !window.listed() {
                 continue;
             }
-            let Some(frame) = self.windows.frame(window, &self.surfaces) else {
-                continue;
-            };
-            let outer = window.outer(frame);
-            let Some(output) = self.output_for(outer) else {
-                continue;
-            };
-            let area = output.usable;
-            if area.is_empty()
-                || fits(area, outer)
-                || self.outputs.iter().any(|other| {
-                    other.key() != output.key() && !outer.intersect(other.rect()).is_empty()
-                })
-            {
+            if let Some(floating) = window.floating {
+                let bar = window.framed_bar_height();
+                if let Some(fitted) = self.fitted(window, without_bar(floating, bar)) {
+                    self.windows.stack[index].floating = Some(with_bar(fitted, bar));
+                    changed = true;
+                }
+            }
+            let window = &self.windows.stack[index];
+            if window.tile_output.is_some() || window.snapped.is_some() {
                 continue;
             }
-            let bar = window.bar_height();
-            let size = if outer.width() > area.width() || outer.height() > area.height() {
-                window.constrained(
-                    frame.width().min(area.width()),
-                    frame.height().min(area.height() - bar),
-                )
-            } else {
-                window.committed_size
+            if window.maximized || window.fullscreen {
+                if let Some(fitted) = window.restore.and_then(|rect| self.fitted(window, rect)) {
+                    self.windows.stack[index].restore = Some(fitted);
+                    changed = true;
+                }
+                continue;
+            }
+            let Some(fitted) = self
+                .windows
+                .frame(window, &self.surfaces)
+                .and_then(|frame| self.fitted(window, frame))
+            else {
+                continue;
             };
-            let position = fit_position(area, window.position, size, bar);
             let window = &mut self.windows.stack[index];
+            let position = (fitted.x0, fitted.y0);
+            let size = (fitted.width(), fitted.height());
             changed |= window.position != position;
             window.position = position;
             if size != window.committed_size && size != window.size {
@@ -154,6 +150,31 @@ impl State {
         if changed {
             self.recovery.windows_changed();
         }
+    }
+
+    fn fitted(&self, window: &Window, frame: Rect) -> Option<Rect> {
+        let bar = window.framed_bar_height();
+        let outer = with_bar(frame, bar);
+        let output = self.output_for(outer)?;
+        let area = output.usable;
+        if area.is_empty()
+            || fits(area, outer)
+            || self.outputs.iter().any(|other| {
+                other.key() != output.key() && !outer.intersect(other.rect()).is_empty()
+            })
+        {
+            return None;
+        }
+        let (width, height) = if outer.width() > area.width() || outer.height() > area.height() {
+            window.constrained(
+                frame.width().min(area.width()),
+                frame.height().min(area.height() - bar),
+            )
+        } else {
+            (frame.width(), frame.height())
+        };
+        let (x, y) = fit_position(area, (frame.x0, frame.y0), (width, height), bar);
+        Some(Rect::new(x, y, width, height))
     }
 
     pub(crate) fn place_new(&self, id: &ObjectId, outer: (i32, i32)) -> (i32, i32) {

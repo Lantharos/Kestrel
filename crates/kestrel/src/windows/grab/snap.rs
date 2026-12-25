@@ -10,8 +10,31 @@ const EDGE_REACH: i32 = 4;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Snapped {
     pub(crate) tile: Rect,
+    pub(crate) area: Rect,
     pub(crate) edges: u32,
     pub(crate) restore: (i32, i32),
+}
+
+impl Snapped {
+    pub(crate) fn refit(&mut self, area: Rect) {
+        let from = self.area;
+        if from == area || from.is_empty() || area.is_empty() {
+            return;
+        }
+        let x = |x: i32| area.x0 + scaled(x - from.x0, from.width(), area.width());
+        let y = |y: i32| area.y0 + scaled(y - from.y0, from.height(), area.height());
+        self.tile = Rect {
+            x0: x(self.tile.x0),
+            y0: y(self.tile.y0),
+            x1: x(self.tile.x1),
+            y1: y(self.tile.y1),
+        };
+        self.area = area;
+    }
+}
+
+pub(crate) fn scaled(at: i32, from: i32, to: i32) -> i32 {
+    (f64::from(at) * f64::from(to) / f64::from(from)).round() as i32
 }
 
 fn zone_at((x, y): (i32, i32), output: Rect, usable: Rect) -> Option<Rect> {
@@ -99,6 +122,7 @@ impl State {
         let bar = window.bar_height();
         window.snapped = Some(Snapped {
             tile,
+            area: usable,
             edges: edges_against(tile, usable),
             restore,
         });

@@ -19,24 +19,27 @@ const DRAFT: &str = "windows.json.part";
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct SavedSnap {
     tile: [i32; 4],
+    area: [i32; 4],
     edges: u32,
     restore: (i32, i32),
 }
 
 impl SavedSnap {
     fn of(snapped: &Snapped) -> Self {
-        let tile = snapped.tile;
+        let sides = |rect: Rect| [rect.x0, rect.y0, rect.width(), rect.height()];
         Self {
-            tile: [tile.x0, tile.y0, tile.width(), tile.height()],
+            tile: sides(snapped.tile),
+            area: sides(snapped.area),
             edges: snapped.edges,
             restore: snapped.restore,
         }
     }
 
     pub(crate) fn snapped(&self) -> Snapped {
-        let [x, y, width, height] = self.tile;
+        let rect = |[x, y, width, height]: [i32; 4]| Rect::new(x, y, width, height);
         Snapped {
-            tile: Rect::new(x, y, width, height),
+            tile: rect(self.tile),
+            area: rect(self.area),
             edges: self.edges,
             restore: self.restore,
         }

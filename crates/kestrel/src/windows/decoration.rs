@@ -14,23 +14,32 @@ pub(crate) struct Bar {
     pub(crate) sent: Option<(u32, u32, kestrel_decoration_v1::State)>,
 }
 
+pub(super) fn with_bar(frame: Rect, bar: i32) -> Rect {
+    Rect {
+        y0: frame.y0 - bar,
+        ..frame
+    }
+}
+
+pub(super) fn without_bar(outer: Rect, bar: i32) -> Rect {
+    with_bar(outer, -bar)
+}
+
 impl Window {
     pub(crate) fn bar_height(&self) -> i32 {
-        if self.decorated && !self.fullscreen {
-            TITLEBAR
-        } else {
+        if self.fullscreen {
             0
+        } else {
+            self.framed_bar_height()
         }
     }
 
+    pub(super) fn framed_bar_height(&self) -> i32 {
+        if self.decorated { TITLEBAR } else { 0 }
+    }
+
     pub(crate) fn outer(&self, frame: Rect) -> Rect {
-        let bar = self.bar_height();
-        Rect::new(
-            frame.x0,
-            frame.y0 - bar,
-            frame.width(),
-            frame.height() + bar,
-        )
+        with_bar(frame, self.bar_height())
     }
 
     fn bar_state(&self) -> kestrel_decoration_v1::State {
