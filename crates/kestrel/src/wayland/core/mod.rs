@@ -22,6 +22,7 @@ use wayland_server::protocol::{
 };
 
 pub(crate) use feedback::DmabufFeedback;
+pub(crate) use viewporter::Committed;
 
 use crate::state::State;
 

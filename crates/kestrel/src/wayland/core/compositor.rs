@@ -104,7 +104,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
     ) {
         let id = resource.id();
         if let wl_surface::Request::Commit = request {
-            if state.validate_sync(resource) {
+            if state.validate_sync(resource) && state.validate_size(resource) {
                 state.commit(&id);
             }
             return;

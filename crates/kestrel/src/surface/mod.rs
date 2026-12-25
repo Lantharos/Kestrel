@@ -10,12 +10,14 @@ mod timing;
 use std::collections::VecDeque;
 
 use wayland_protocols::wp::fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1;
+use wayland_protocols::wp::viewporter::server::wp_viewport::WpViewport;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
 use wayland_server::protocol::wl_surface::WlSurface;
 
+pub(crate) use crate::wayland::Committed;
 pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
@@ -76,6 +78,8 @@ pub(crate) enum Shows {
 
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
+    pub(crate) viewport: Option<WpViewport>,
+    pub(crate) committed: Committed,
     pub(crate) pending: Pending,
     pub(crate) cached: Option<Pending>,
     pub(crate) queue: VecDeque<Queued>,
@@ -120,6 +124,8 @@ impl Surface {
         let id = resource.id();
         Self {
             resource,
+            viewport: None,
+            committed: Committed::default(),
             pending: Pending::default(),
             cached: None,
             queue: VecDeque::new(),

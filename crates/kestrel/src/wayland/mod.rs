@@ -22,7 +22,7 @@ pub(crate) mod xwayland;
 use wayland_server::backend::ClientData;
 use wayland_server::{Client, DisplayHandle};
 
-pub(crate) use core::DmabufFeedback;
+pub(crate) use core::{Committed, DmabufFeedback};
 pub(crate) use display::DisplayPower;
 pub(crate) use displays::DisplayManager;
 pub(crate) use socket::Listener;

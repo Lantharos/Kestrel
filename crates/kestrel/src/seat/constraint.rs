@@ -165,7 +165,7 @@ impl State {
                         |point: &(f64, f64)| (point.0 - local.0).hypot(point.1 - local.1);
                     distance(a).total_cmp(&distance(b))
                 }),
-            None => Some(clamp_to(surface)),
+            None => (!surface.is_empty()).then(|| clamp_to(surface)),
         };
         nearest.map_or((x, y), |point| {
             (point.0 + f64::from(origin.0), point.1 + f64::from(origin.1))

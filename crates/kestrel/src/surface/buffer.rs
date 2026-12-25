@@ -184,6 +184,15 @@ pub(crate) enum BufferData {
     Dmabuf(DmabufBuffer),
 }
 
+impl BufferData {
+    pub(crate) fn size(&self) -> (u32, u32) {
+        match self {
+            BufferData::Shm(shm) => shm.size,
+            BufferData::Dmabuf(dmabuf) => dmabuf.params.size,
+        }
+    }
+}
+
 impl Surface {
     pub(super) fn queue_upload(&mut self, damage: Vec<Rect>) {
         if self.upload.is_empty() {
