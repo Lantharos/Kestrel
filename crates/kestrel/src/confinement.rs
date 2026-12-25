@@ -157,8 +157,9 @@ impl State {
                 } else {
                     f64::from(rect.x0)
                 };
-                let top = f64::from(rect.y0);
-                if !(left..left + CORNER).contains(&x) || !(top..top + CORNER).contains(&y) {
+                let (left, top) = self.beneath_zoom(rect, (left, f64::from(rect.y0)));
+                let size = CORNER / self.zoom_factor();
+                if !(left..left + size).contains(&x) || !(top..top + size).contains(&y) {
                     return;
                 }
                 Some(Hold {

@@ -68,7 +68,7 @@ impl State {
             let Some(output) = self.touchscreen_output(*device) else {
                 return;
             };
-            (*x, *y) = on_output(output, (*x, *y));
+            (*x, *y) = self.beneath_zoom(output.rect(), on_output(output, (*x, *y)));
         }
         self.touch_at(event);
     }

@@ -97,6 +97,11 @@ impl State {
     }
 
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
+        self.zoom_follows(position);
+        self.pointer_placed(time, position);
+    }
+
+    pub(super) fn pointer_placed(&mut self, time: u32, position: (f64, f64)) {
         self.move_held_click(position);
         let from = std::mem::replace(&mut self.seat.position, position);
         self.access_pointer_moved(time, from);

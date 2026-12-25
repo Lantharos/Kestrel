@@ -93,13 +93,16 @@ impl State {
         let (Some(tool), Some(near)) = (self.tablets.tool(id), self.tablets.near(id)) else {
             return;
         };
-        let Some(position) = self.tool_position(near.device, tool.info.kind, &axes) else {
+        let Some(aim) = self.tool_aim(near.device, tool.info.kind, &axes) else {
             return;
         };
         if let Some(near) = self.tablets.near_mut(id) {
             near.axes = merged(near.axes, &axes);
         }
-        self.seat.position = position;
+        if !aim.on_screen {
+            self.zoom_follows(aim.position);
+        }
+        self.seat.position = aim.position;
         self.seat.moved_at = time;
         self.cursor_moved = true;
         self.cursor_over_captures();
@@ -144,7 +147,7 @@ impl State {
             return;
         };
         if near.emulating {
-            self.pointer_moved(time, self.seat.position);
+            self.pointer_placed(time, self.seat.position);
             self.pointer_frame();
         } else if let (Some(focus), Some(axes)) = (near.focus.clone(), changed) {
             self.send_axes(id, &focus, &axes);
