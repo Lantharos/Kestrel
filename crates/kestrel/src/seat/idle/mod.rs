@@ -231,6 +231,21 @@ impl State {
         self.idle.session_changed();
     }
 
+    pub(crate) fn remove_idle_inhibitor(&mut self, inhibitor: &ObjectId) {
+        let Some(index) = self
+            .idle
+            .inhibitors
+            .iter()
+            .position(|(id, _)| id == inhibitor)
+        else {
+            return;
+        };
+        let (_, surface) = self.idle.inhibitors.remove(index);
+        if !self.surfaces.contains_key(&surface) || self.surface_shown(&surface) {
+            self.idle.restart_inhibitable();
+        }
+    }
+
     fn idle_inhibited(&self) -> bool {
         self.idle.session_inhibited
             || self
