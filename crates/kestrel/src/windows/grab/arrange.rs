@@ -25,7 +25,7 @@ impl Grid {
 }
 
 impl Window {
-    fn can_tile(&self) -> bool {
+    pub(super) fn can_tile(&self) -> bool {
         self.listed()
             && !self.modal
             && !self.dialog()
@@ -162,7 +162,7 @@ impl State {
             (0, split)
         };
         let tile = Rect::new(usable.x0 + left, usable.y0, width, usable.height());
-        if !window.maximized && window.snapped.is_some_and(|snap| snap.tile == tile) {
+        if !window.maximized && window.snapped.is_some_and(|snap| snap.zone == tile) {
             self.unsnap(id);
         } else {
             self.arrange_toplevel(
@@ -233,7 +233,7 @@ impl State {
             return;
         };
         let (output, usable, key) = (display.rect(), display.usable, display.key());
-        let mut tile = match mode {
+        let tile = match mode {
             Arrangement::KeyboardMove | Arrangement::KeyboardResize => {
                 return self.start_window_keys(id, mode == Arrangement::KeyboardResize);
             }
@@ -293,7 +293,6 @@ impl State {
         };
         let bar = window.bar_height();
         let size = window.constrained(tile.width(), tile.height() - bar);
-        tile = Rect::new(tile.x0, tile.y0, size.0, size.1 + bar);
         let restore = window.snapped.map_or_else(
             || {
                 if window.size.0 > 0 && window.size.1 > 0 {

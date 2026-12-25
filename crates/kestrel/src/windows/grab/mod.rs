@@ -83,7 +83,7 @@ impl State {
         if window.fullscreen {
             return;
         }
-        self.loosen_for_move(id, pointer.0);
+        let loosened = self.loosen_for_move(id, pointer.0);
         self.let_go_of_lift(id);
         let Some(window) = self.windows.window(id) else {
             return;
@@ -91,10 +91,12 @@ impl State {
         let start = self
             .board_box(id)
             .map_or(window.position, |(r, _)| (r.x0, r.y0));
-        let size = self
-            .windows
-            .frame(window, &self.surfaces)
-            .map_or(window.size, |frame| (frame.width(), frame.height()));
+        let size = loosened
+            .or_else(|| {
+                let frame = self.windows.frame(window, &self.surfaces)?;
+                Some((frame.width(), frame.height()))
+            })
+            .unwrap_or(window.size);
         self.windows.grab = Some(Grab::Move {
             window: id.clone(),
             pointer,
@@ -196,16 +198,12 @@ impl State {
                     window.tile_output = None;
                     self.damaged = true;
                 }
-                let wanted = if keyboard.is_some()
-                    || self
+                let snaps = keyboard.is_none()
+                    && self
                         .windows
                         .window(&id)
-                        .is_some_and(|window| window.floating.is_some())
-                {
-                    None
-                } else {
-                    self.snap_zone((x, y))
-                };
+                        .is_some_and(|window| window.floating.is_none() && window.can_tile());
+                let wanted = if snaps { self.snap_zone((x, y)) } else { None };
                 if wanted != shown {
                     if let Some(Grab::Move { zone, .. }) = &mut self.windows.grab {
                         *zone = wanted;

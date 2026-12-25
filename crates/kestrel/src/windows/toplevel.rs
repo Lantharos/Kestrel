@@ -373,11 +373,11 @@ impl State {
         for (window, (output, usable)) in self.windows.stack.iter_mut().zip(rects) {
             let bar = window.framed_bar_height();
             let covering = window.maximized || window.fullscreen;
-            let tile = window.snapped.as_mut().and_then(|snapped| {
-                let before = snapped.tile;
-                snapped.refit(usable);
-                (snapped.tile != before).then(|| without_bar(snapped.tile, bar))
-            });
+            let refitted = window.refit_snap(usable);
+            let tile = window
+                .snapped
+                .filter(|_| refitted)
+                .map(|snapped| without_bar(snapped.tile, bar));
             if let Some(tile) = tile.filter(|_| covering) {
                 window.restore = Some(tile);
             }

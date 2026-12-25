@@ -129,10 +129,10 @@ impl Window {
             .floating
             .map(|outer| with_bar(self.carried(without_bar(outer, bar), from, to), bar));
         self.tile_output = None;
-        let Some(snapped) = &mut self.snapped else {
+        self.refit_snap(to);
+        let Some(snapped) = self.snapped else {
             return;
         };
-        snapped.refit(to);
         let tile = without_bar(snapped.tile, bar);
         if self.maximized || self.fullscreen {
             self.restore = Some(tile);

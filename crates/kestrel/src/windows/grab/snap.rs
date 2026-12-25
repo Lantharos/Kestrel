@@ -2,6 +2,8 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::Window;
+use crate::windows::decoration::without_bar;
 use crate::windows::grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
 
 const CORNER_REACH: i32 = 96;
@@ -9,28 +11,61 @@ const EDGE_REACH: i32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Snapped {
+    pub(crate) zone: Rect,
     pub(crate) tile: Rect,
     pub(crate) area: Rect,
     pub(crate) edges: u32,
     pub(crate) restore: (i32, i32),
 }
 
-impl Snapped {
-    pub(crate) fn refit(&mut self, area: Rect) {
-        let from = self.area;
+impl Window {
+    fn snapped_to(&self, zone: Rect, area: Rect, restore: (i32, i32)) -> Snapped {
+        let bar = self.framed_bar_height();
+        let (width, height) = self.constrained(zone.width(), zone.height() - bar);
+        let height = height + bar;
+        let tile = Rect::new(
+            tile_start((zone.x0, zone.x1), width, (area.x0, area.x1)),
+            tile_start((zone.y0, zone.y1), height, (area.y0, area.y1)),
+            width,
+            height,
+        );
+        Snapped {
+            zone,
+            tile,
+            area,
+            edges: edges_against(tile, area),
+            restore,
+        }
+    }
+
+    pub(in crate::windows) fn refit_snap(&mut self, area: Rect) -> bool {
+        let Some(snapped) = self.snapped else {
+            return false;
+        };
+        let from = snapped.area;
         if from == area || from.is_empty() || area.is_empty() {
-            return;
+            return false;
         }
         let x = |x: i32| area.x0 + scaled(x - from.x0, from.width(), area.width());
         let y = |y: i32| area.y0 + scaled(y - from.y0, from.height(), area.height());
-        self.tile = Rect {
-            x0: x(self.tile.x0),
-            y0: y(self.tile.y0),
-            x1: x(self.tile.x1),
-            y1: y(self.tile.y1),
+        let zone = Rect {
+            x0: x(snapped.zone.x0),
+            y0: y(snapped.zone.y0),
+            x1: x(snapped.zone.x1),
+            y1: y(snapped.zone.y1),
         };
-        self.area = area;
+        self.snapped = Some(self.snapped_to(zone, area, snapped.restore));
+        true
     }
+}
+
+fn tile_start((start, end): (i32, i32), length: i32, (first, last): (i32, i32)) -> i32 {
+    let start = if end == last && start != first {
+        last - length
+    } else {
+        start
+    };
+    start.min(last - length).max(first)
 }
 
 pub(crate) fn scaled(at: i32, from: i32, to: i32) -> i32 {
@@ -105,38 +140,40 @@ impl State {
     pub(super) fn snap(
         &mut self,
         id: &ObjectId,
-        tile: Rect,
+        zone: Rect,
         restore: (i32, i32),
         thrown: Option<(f32, f32)>,
     ) {
-        let usable = self.output_rects_for(tile).1;
+        let usable = self.output_rects_for(zone).1;
         let start = self.begin_morph(id, thrown);
-        if tile == usable {
+        if zone == usable {
             self.set_maximized(id, true);
+            if let Some(window) = self.windows.window_mut(id)
+                && window.maximized
+                && window.snapped.is_none()
+            {
+                window.restore = window
+                    .restore
+                    .map(|rect| Rect::new(rect.x0, rect.y0, restore.0, restore.1));
+            }
             self.finish_morph(id, start);
             return;
         }
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
-        let bar = window.bar_height();
-        window.snapped = Some(Snapped {
-            tile,
-            area: usable,
-            edges: edges_against(tile, usable),
-            restore,
-        });
-        window.position = (tile.x0, tile.y0 + bar);
-        window.size = (tile.width(), tile.height() - bar);
+        let snapped = window.snapped_to(zone, usable, restore);
+        let frame = without_bar(snapped.tile, window.framed_bar_height());
+        window.snapped = Some(snapped);
+        window.position = (frame.x0, frame.y0);
+        window.size = (frame.width(), frame.height());
         self.damaged = true;
         self.configure_window(id);
         self.finish_morph(id, start);
     }
 
-    pub(super) fn loosen_for_move(&mut self, id: &ObjectId, pointer: f64) {
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
+    pub(super) fn loosen_for_move(&mut self, id: &ObjectId, pointer: f64) -> Option<(i32, i32)> {
+        let window = self.windows.window_mut(id)?;
         let bar = window.bar_height();
         let frame = Rect::new(
             window.position.0,
@@ -147,35 +184,33 @@ impl State {
         let snapped = window.snapped.take();
         let start;
         if window.maximized {
+            if let (Some(snapped), Some(rect)) = (snapped, &mut window.restore) {
+                *rect = Rect::new(rect.x0, rect.y0, snapped.restore.0, snapped.restore.1);
+            }
             start = self.begin_morph(id, None);
             self.set_maximized(id, false);
         } else if let Some(snapped) = snapped.filter(|snapped| snapped.tile == frame) {
-            start = self.begin_morph(id, None);
-            let Some(window) = self.windows.window_mut(id) else {
-                return;
-            };
             window.size = snapped.restore;
+            start = self.begin_morph(id, None);
             self.configure_window(id);
         } else {
             if snapped.is_some() {
                 self.configure_window(id);
             }
-            return;
+            return None;
         }
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
+        let window = self.windows.window_mut(id)?;
         let grabbed = (pointer - f64::from(frame.x0)) / f64::from(frame.width());
         window.position = (
             (pointer - grabbed * f64::from(window.size.0)).round() as i32,
             frame.y0 + bar,
         );
+        let size = window.size;
         self.damaged = true;
         self.finish_morph(id, start);
+        Some(size)
     }
-}
 
-impl State {
     pub(crate) fn raise_snap_group(&mut self, id: &ObjectId) {
         let Some(window) = self.windows.window(id) else {
             return;
@@ -186,7 +221,7 @@ impl State {
         else {
             return;
         };
-        let mut members = vec![snap.tile];
+        let mut members = vec![snap.zone];
         let mut ids = Vec::new();
         for other in self.windows.stack.iter().rev() {
             let Some(candidate) = other.snapped else {
@@ -199,11 +234,11 @@ impl State {
                 || other.listing.output != window.listing.output
                 || members
                     .iter()
-                    .any(|tile| !tile.intersect(candidate.tile).is_empty())
+                    .any(|zone| !zone.intersect(candidate.zone).is_empty())
             {
                 continue;
             }
-            members.push(candidate.tile);
+            members.push(candidate.zone);
             ids.push(other.surface.clone());
         }
         for member in ids.into_iter().rev() {

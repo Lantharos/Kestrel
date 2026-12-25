@@ -18,6 +18,7 @@ const DRAFT: &str = "windows.json.part";
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct SavedSnap {
+    zone: [i32; 4],
     tile: [i32; 4],
     area: [i32; 4],
     edges: u32,
@@ -28,6 +29,7 @@ impl SavedSnap {
     fn of(snapped: &Snapped) -> Self {
         let sides = |rect: Rect| [rect.x0, rect.y0, rect.width(), rect.height()];
         Self {
+            zone: sides(snapped.zone),
             tile: sides(snapped.tile),
             area: sides(snapped.area),
             edges: snapped.edges,
@@ -38,6 +40,7 @@ impl SavedSnap {
     pub(crate) fn snapped(&self) -> Snapped {
         let rect = |[x, y, width, height]: [i32; 4]| Rect::new(x, y, width, height);
         Snapped {
+            zone: rect(self.zone),
             tile: rect(self.tile),
             area: rect(self.area),
             edges: self.edges,
