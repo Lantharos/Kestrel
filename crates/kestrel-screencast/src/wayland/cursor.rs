@@ -70,9 +70,17 @@ impl CursorImage {
                 }
                 self.request(capture)?;
             }
+            Some(Outcome::Failed) if negotiation.refused() => {
+                if let Some(frame) = self.frame.take() {
+                    frame.destroy();
+                }
+            }
             Some(Outcome::Failed) => self.request(capture)?,
             Some(Outcome::Pending) => {}
-            None if self.frame.is_none() && negotiation.constraints.is_some() => {
+            None if self.frame.is_none()
+                && negotiation.constraints.is_some()
+                && !negotiation.refused() =>
+            {
                 self.request(capture)?;
             }
             None => {}

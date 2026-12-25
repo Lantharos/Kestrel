@@ -13,6 +13,7 @@ use wayland::source::Subject;
 enum Error {
     Usage,
     Stopped,
+    Refused,
     Format,
     NoWindow,
     NoOutput,
@@ -34,6 +35,7 @@ impl fmt::Display for Error {
                 "usage: kestrel-screencast [--output <name> | --area <name> <x> <y> <width> <height> | --region <x> <y> <width> <height> | --window <identifier>]... [--cursor | --cursor-metadata] screenshot [--settled] <file.png | folder> | stream | record | remote [--confined]"
             ),
             Self::Stopped => write!(formatter, "the display stopped being captured"),
+            Self::Refused => write!(formatter, "the display could not be captured"),
             Self::Format => write!(formatter, "the display offers no supported pixel format"),
             Self::NoWindow => write!(formatter, "no open window has that identifier"),
             Self::NoOutput => write!(formatter, "no display has that name"),
