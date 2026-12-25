@@ -100,7 +100,7 @@ impl TilePreview {
             moved: now,
             opacity_from,
             opacity_to: 1.0,
-            faded: visible.map_or(now, |shown| shown.faded),
+            faded: now,
         });
     }
 
