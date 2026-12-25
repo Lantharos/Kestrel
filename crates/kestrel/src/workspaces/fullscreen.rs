@@ -2,6 +2,7 @@ use wayland_server::backend::ObjectId;
 
 use super::Workspaces;
 use crate::state::State;
+use crate::windows::Window;
 
 pub(super) struct Fullscreen {
     pub(super) workspace: u64,
@@ -32,6 +33,35 @@ impl Workspaces {
 }
 
 impl State {
+    pub(crate) fn fullscreen_outputs(&self) -> Vec<u32> {
+        let mut decided = Vec::new();
+        let mut covered = Vec::new();
+        for window in self.windows.stack.iter().rev() {
+            let passed_over =
+                !window.fullscreen && (window.always_on_top || self.belongs_to_fullscreen(window));
+            if passed_over || !window.visible() {
+                continue;
+            }
+            let Some(output) = self
+                .window_output(window)
+                .filter(|output| !decided.contains(output))
+            else {
+                continue;
+            };
+            decided.push(output);
+            if window.fullscreen {
+                covered.push(output);
+            }
+        }
+        covered
+    }
+
+    fn belongs_to_fullscreen(&self, window: &Window) -> bool {
+        let above = |window: &Window| self.windows.window(window.parent.as_ref()?);
+        std::iter::successors(above(window), |parent| above(parent))
+            .any(|parent| parent.fullscreen && parent.visible())
+    }
+
     pub(crate) fn sync_fullscreen_workspace(&mut self, id: &ObjectId) {
         let Some(window) = self.windows.window(id) else {
             return;

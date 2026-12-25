@@ -216,16 +216,23 @@ impl State {
         let shifts = lanes.as_ref().map(|l| l.shifts.as_slice());
         self.push_board_grid(elements, shifts);
         self.push_board_notes(elements, shifts);
-        if self.fullscreen_in_front() {
-            for root in layers(LAYER_TOP) {
-                self.push_root(&root, elements);
-            }
-            self.push_windows(elements);
-        } else {
-            self.push_windows(elements);
-            for root in layers(LAYER_TOP) {
-                self.push_root(&root, elements);
-            }
+        let covered = self.fullscreen_outputs();
+        let first = self.outputs.first().map(|output| output.key());
+        let top = |beneath: bool| {
+            let covered = &covered;
+            self.windows.layers.iter().filter(move |layer| {
+                let output = layer.output.or(first);
+                layer.mapped
+                    && layer.current.layer == LAYER_TOP
+                    && output.is_some_and(|key| covered.contains(&key)) == beneath
+            })
+        };
+        for layer in top(true) {
+            self.push_root(&layer.surface, elements);
+        }
+        self.push_windows(elements);
+        for layer in top(false) {
+            self.push_root(&layer.surface, elements);
         }
         for unmanaged in &self.windows.unmanaged {
             let start = elements.len();
@@ -290,13 +297,6 @@ impl State {
             self.grow_with_pointer(&mut elements[start..]);
         }
         elements.extend(self.software_cursor_element());
-    }
-
-    fn fullscreen_in_front(&self) -> bool {
-        self.windows
-            .stack
-            .last()
-            .is_some_and(|window| window.fullscreen && window.activated && window.visible())
     }
 
     fn push_windows(&self, elements: &mut Vec<Element>) {
