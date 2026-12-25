@@ -34,7 +34,7 @@ impl State {
             Event::CreateNotify(event)
                 if ![wm.window, wm.settings_window].contains(&event.window) =>
             {
-                wm.client_seen(event.window);
+                wm.client_seen(event.window, self.activation.inputs);
                 wm.windows.insert(
                     event.window,
                     X11Window::new(
@@ -200,6 +200,9 @@ impl State {
         let title = (window.properties.title != properties.title).then(|| properties.title.clone());
         let class = (window.properties.class != properties.class).then(|| properties.class.clone());
         let urgent = (window.properties.urgent != properties.urgent).then_some(properties.urgent);
+        let startup = (window.properties.startup != properties.startup)
+            .then(|| properties.startup.clone())
+            .flatten();
         let framed = properties.framed();
         let logical = properties.logical(window.geometry, space);
         window.properties = properties;
@@ -225,6 +228,9 @@ impl State {
             }
         }
         self.set_decorated(&surface, decorations && framed);
+        if let Some(token) = startup {
+            self.activate_with_token(&token, &surface, false);
+        }
         if atom == u32::from(AtomEnum::WM_CLASS) || atom == atoms._GTK_APPLICATION_ID {
             self.x11_upscaling_changed();
         }
@@ -262,8 +268,14 @@ impl State {
                     .as_ref()
                     .and_then(|focused| self.windows.window(focused))
                     .is_none_or(|window| matches!(window.shell, Shell::X11(_)));
+            let launch = self
+                .windows
+                .window(&surface)
+                .and_then(|window| self.launch_token(&window.listing.app_id));
             if focused_x11 {
                 self.activate_window(&surface);
+            } else if let Some(token) = launch {
+                self.activate_with_token(&token, &surface, false);
             } else {
                 self.set_urgent(&surface, true);
             }

@@ -51,7 +51,9 @@ impl State {
         window.decorated = decorations && properties.framed();
         window.listing.title = properties.title.clone();
         window.pid = wm.process_of(id).map(|process| process.pid);
+        window.launched = wm.inputs_of(id);
         window.x11_dialog = properties.dialog;
+        let startup = properties.startup.clone();
         let class = properties.class.clone();
         let (maximized, fullscreen) = (
             x11.wants_maximized,
@@ -60,6 +62,9 @@ impl State {
         self.set_role(&surface, Role::Toplevel);
         self.windows.stack.insert(0, window);
         self.describe_window(&surface, None, Some(class));
+        if let Some(token) = startup {
+            self.activate_with_token(&token, &surface, false);
+        }
         if maximized {
             self.set_maximized(&surface, true);
         }

@@ -7,6 +7,7 @@ use crate::trust::Sandbox;
 use crate::xwayland::wm::Wm;
 
 pub(crate) struct Client {
+    pub(crate) inputs: u64,
     pub(crate) process: Option<ClientProcess>,
 }
 
@@ -33,6 +34,12 @@ impl Wm {
         window & !self.resource_mask
     }
 
+    pub(crate) fn inputs_of(&self, window: u32) -> Option<u64> {
+        self.clients
+            .get(&self.client_of(window))
+            .map(|client| client.inputs)
+    }
+
     pub(crate) fn process_of(&self, window: u32) -> Option<&ClientProcess> {
         self.clients.get(&self.client_of(window))?.process.as_ref()
     }
@@ -42,13 +49,13 @@ impl Wm {
             .map_or_else(Sandbox::unknown, |process| process.sandbox.clone())
     }
 
-    pub(super) fn client_seen(&mut self, window: u32) {
+    pub(super) fn client_seen(&mut self, window: u32, inputs: u64) {
         let client = self.client_of(window);
         if self.clients.contains_key(&client) {
             return;
         }
         let process = self.client_pid(client).and_then(ClientProcess::open);
-        self.clients.insert(client, Client { process });
+        self.clients.insert(client, Client { inputs, process });
     }
 
     pub(super) fn window_gone(&mut self, window: u32) {

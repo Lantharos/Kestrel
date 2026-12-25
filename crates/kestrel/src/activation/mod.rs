@@ -124,7 +124,7 @@ impl State {
             return;
         };
         if !window.mapped {
-            window.launched = launched;
+            window.launched = launched.or(window.launched);
             return;
         }
         if window.activated {

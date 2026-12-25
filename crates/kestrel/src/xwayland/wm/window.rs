@@ -66,6 +66,8 @@ pub(crate) struct Properties {
     pub(crate) max_size: (i32, i32),
     pub(crate) positioned: bool,
     pub(crate) margins: [i32; 4],
+    pub(crate) group: Option<u32>,
+    pub(crate) startup: Option<String>,
 }
 
 impl Properties {
@@ -149,6 +151,7 @@ impl Wm {
             self.atoms._NET_WM_WINDOW_TYPE,
             self.atoms._GTK_FRAME_EXTENTS,
             self.atoms._GTK_APPLICATION_ID,
+            self.atoms._NET_STARTUP_ID,
         ] {
             self.read(window, atom, &mut properties);
         }
@@ -187,6 +190,7 @@ impl Wm {
                 {
                     properties.input = hints.input.unwrap_or(true);
                     properties.urgent = hints.urgent;
+                    properties.group = hints.window_group;
                 }
             }
             atom if atom == u32::from(AtomEnum::WM_NORMAL_HINTS) => {
@@ -240,6 +244,13 @@ impl Wm {
             atom if atom == atoms._GTK_APPLICATION_ID => {
                 properties.class.application =
                     self.property(window, atom).map(|reply| text(&reply.value));
+            }
+            atom if atom == atoms._NET_STARTUP_ID => {
+                properties.startup = [Some(window), properties.group]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|window| self.property(window, atom))
+                    .map(|reply| text(&reply.value));
             }
             _ => {}
         }

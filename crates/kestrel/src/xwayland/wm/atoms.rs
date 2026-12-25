@@ -12,6 +12,7 @@ x11rb::atom_manager! {
         _NET_SUPPORTING_WM_CHECK,
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_STARTUP_ID,
         _NET_WM_NAME,
         _NET_WM_PING,
         _NET_WM_STATE,
