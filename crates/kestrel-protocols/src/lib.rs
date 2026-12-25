@@ -490,10 +490,8 @@ pub mod color {
     pub mod client {
         #[allow(clippy::single_component_path_imports)]
         use wayland_client;
-        use wayland_client::protocol::*;
 
         pub mod __interfaces {
-            use wayland_client::protocol::__interfaces::*;
             wayland_scanner::generate_interfaces!("../../protocols/kestrel-color-v1.xml");
         }
         use self::__interfaces::*;
@@ -505,10 +503,8 @@ pub mod color {
     pub mod server {
         #[allow(clippy::single_component_path_imports)]
         use wayland_server;
-        use wayland_server::protocol::*;
 
         pub mod __interfaces {
-            use wayland_server::protocol::__interfaces::*;
             wayland_scanner::generate_interfaces!("../../protocols/kestrel-color-v1.xml");
         }
         use self::__interfaces::*;
