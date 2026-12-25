@@ -47,10 +47,13 @@ impl State {
     }
 
     pub(crate) fn captures_due(&self) -> bool {
-        self.captures
-            .sessions
-            .iter()
-            .any(|session| drawn(session) && session.dirty && waiting(session))
+        !self.lock.locked
+            && self.captures.sessions.iter().any(|session| {
+                drawn(session)
+                    && session.dirty
+                    && waiting(session)
+                    && self.capture_size(session).is_some()
+            })
     }
 
     pub(crate) fn output_readbacks(&mut self, key: u32) -> Result<Vec<Readback>, Error> {
