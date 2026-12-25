@@ -2,7 +2,7 @@ use wayland_server::backend::ObjectId;
 
 use crate::motion::Kind;
 use crate::state::State;
-use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
+use crate::windows::{KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_TOP, Windows};
 
 impl Windows {
     pub(crate) fn exclusive_focus(&self) -> Option<&ObjectId> {
@@ -163,10 +163,14 @@ impl State {
         let windows = &self.windows;
         let chosen_layer = || {
             windows.focused_layer.clone().filter(|id| {
-                windows
-                    .layers
-                    .iter()
-                    .any(|layer| layer.surface == *id && layer.mapped)
+                windows.layers.iter().any(|layer| {
+                    layer.surface == *id
+                        && layer.mapped
+                        && matches!(
+                            layer.current.keyboard,
+                            KEYBOARD_ON_DEMAND | KEYBOARD_EXCLUSIVE
+                        )
+                })
             })
         };
         let window = || {
