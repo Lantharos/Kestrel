@@ -188,11 +188,16 @@ impl State {
         let start = self.begin_morph(id, None);
         let window = self.windows.window_mut(id).expect("window is present");
         window.snapped = None;
-        window.size = snap.restore;
-        window.position = (
-            snap.tile.x0 + (snap.tile.width() - window.size.0) / 2,
-            snap.tile.y0 + ((snap.tile.height() - window.size.1) / 2).max(window.bar_height()),
+        let (width, height) = snap.restore;
+        let centered = Rect::new(
+            snap.tile.x0 + (snap.tile.width() - width) / 2,
+            snap.tile.y0 + (snap.tile.height() - height) / 2,
+            width,
+            height,
         );
+        let frame = window.carried(centered, snap.area, snap.area);
+        window.size = (frame.width(), frame.height());
+        window.position = (frame.x0, frame.y0);
         self.configure_window(id);
         self.finish_morph(id, start);
         self.recovery.windows_changed();

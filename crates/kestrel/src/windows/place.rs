@@ -4,6 +4,7 @@ use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::Window;
 use crate::windows::decoration::{with_bar, without_bar};
+use crate::windows::grab::scaled;
 
 const CASCADE_FUZZ: i32 = 15;
 const CASCADE_INTERVAL: i32 = 50;
@@ -103,6 +104,68 @@ fn first_fit(area: Rect, others: &[Rect], size: (i32, i32)) -> Option<(i32, i32)
         .map(|found| (found.x0, found.y0))
 }
 
+impl Window {
+    fn size_within(&self, frame: Rect, area: Rect) -> (i32, i32) {
+        let bar = self.framed_bar_height();
+        if frame.width() > area.width() || frame.height() + bar > area.height() {
+            self.constrained(
+                frame.width().min(area.width()),
+                frame.height().min(area.height() - bar),
+            )
+        } else {
+            (frame.width(), frame.height())
+        }
+    }
+
+    pub(crate) fn carry(&mut self, frame: Rect, from: Rect, to: Rect) {
+        let bar = self.framed_bar_height();
+        let moved = self.carried(frame, from, to);
+        self.position = (moved.x0, moved.y0);
+        if (moved.width(), moved.height()) != (frame.width(), frame.height()) {
+            self.size = (moved.width(), moved.height());
+        }
+        self.restore = self.restore.map(|rect| self.carried(rect, from, to));
+        self.floating = self
+            .floating
+            .map(|outer| with_bar(self.carried(without_bar(outer, bar), from, to), bar));
+        self.tile_output = None;
+        let Some(snapped) = &mut self.snapped else {
+            return;
+        };
+        snapped.refit(to);
+        let tile = without_bar(snapped.tile, bar);
+        if self.maximized || self.fullscreen {
+            self.restore = Some(tile);
+        } else {
+            self.position = (tile.x0, tile.y0);
+            self.size = (tile.width(), tile.height());
+        }
+    }
+
+    pub(in crate::windows) fn carried(&self, frame: Rect, from: Rect, to: Rect) -> Rect {
+        let bar = self.framed_bar_height();
+        let (width, height) = self.size_within(frame, to);
+        let along = |at: i32, free: i32, next: i32| {
+            if free > 0 {
+                scaled(at.clamp(0, free), free, next.max(0))
+            } else {
+                next.max(0) / 2
+            }
+        };
+        let x = along(
+            frame.x0 - from.x0,
+            from.width() - frame.width(),
+            to.width() - width,
+        );
+        let y = along(
+            frame.y0 - bar - from.y0,
+            from.height() - frame.height() - bar,
+            to.height() - height - bar,
+        );
+        Rect::new(to.x0 + x, to.y0 + bar + y, width, height)
+    }
+}
+
 impl State {
     pub(crate) fn fit_floating_windows(&mut self) {
         let mut changed = false;
@@ -165,14 +228,7 @@ impl State {
         {
             return None;
         }
-        let (width, height) = if outer.width() > area.width() || outer.height() > area.height() {
-            window.constrained(
-                frame.width().min(area.width()),
-                frame.height().min(area.height() - bar),
-            )
-        } else {
-            (frame.width(), frame.height())
-        };
+        let (width, height) = window.size_within(frame, area);
         let (x, y) = fit_position(area, (frame.x0, frame.y0), (width, height), bar);
         Some(Rect::new(x, y, width, height))
     }

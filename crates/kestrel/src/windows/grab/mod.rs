@@ -15,6 +15,7 @@ use crate::state::State;
 
 pub(crate) use edges::Edge;
 pub(crate) use snap::Snapped;
+pub(super) use snap::scaled;
 use throw::Throw;
 
 pub(crate) const EDGE_TOP: u32 = 1;
