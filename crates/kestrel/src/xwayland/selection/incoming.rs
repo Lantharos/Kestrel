@@ -20,6 +20,7 @@ use crate::xwayland::wm::Wm;
 const MAX_READERS: usize = 8;
 
 pub(super) struct Incoming {
+    selection: u32,
     received: Vec<Arc<Vec<u8>>>,
     writers: Vec<Sender<Arc<Vec<u8>>>>,
     incremental: bool,
@@ -27,8 +28,9 @@ pub(super) struct Incoming {
 }
 
 impl Incoming {
-    fn new(fd: OwnedFd) -> Self {
+    fn new(selection: u32, fd: OwnedFd) -> Self {
         let mut incoming = Self {
+            selection,
             received: Vec::new(),
             writers: Vec::new(),
             incremental: false,
@@ -69,6 +71,30 @@ impl Incoming {
 }
 
 impl Wm {
+    pub(super) fn request(&mut self, selection: u32, target: u32, fd: OwnedFd) {
+        let Some(property) = self.property_for(selection, target) else {
+            return;
+        };
+        if let Some(incoming) = self.selections.incoming.get_mut(&property) {
+            if incoming.writers.len() < MAX_READERS {
+                incoming.add_reader(fd);
+            }
+            return;
+        }
+        self.selections
+            .incoming
+            .insert(property, Incoming::new(selection, fd));
+        self.arm_transfers();
+        let _ = self.connection.convert_selection(
+            self.window,
+            selection,
+            target,
+            property,
+            CURRENT_TIME,
+        );
+        let _ = self.connection.flush();
+    }
+
     fn take_property(&self, property: u32) -> Option<GetPropertyReply> {
         self.connection
             .get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -91,33 +117,23 @@ impl State {
         else {
             return;
         };
-        let selection = wm.atoms.CLIPBOARD;
-        let Some(property) = wm.property_for(selection, target) else {
-            return;
-        };
-        if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
-            if incoming.writers.len() < MAX_READERS {
-                incoming.add_reader(fd);
-            }
-            return;
-        }
-        wm.selections.incoming.insert(property, Incoming::new(fd));
-        wm.arm_transfers();
-        let _ =
-            wm.connection
-                .convert_selection(wm.window, selection, target, property, CURRENT_TIME);
-        let _ = wm.connection.flush();
+        wm.request(wm.atoms.CLIPBOARD, target, fd);
     }
 
     pub(crate) fn x11_selection_owner(&mut self, event: OwnerEvent) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
+        if event.selection == wm.atoms.XdndSelection {
+            return self.x11_drag_owner(event.owner);
+        }
         if event.selection != wm.atoms.CLIPBOARD {
             return;
         };
         wm.selections.generation = wm.selections.generation.wrapping_add(1);
-        wm.selections.incoming.clear();
+        wm.selections
+            .incoming
+            .retain(|_, incoming| incoming.selection != event.selection);
         wm.arm_transfers();
         wm.selections.offered.clear();
         wm.selections.owned = event.owner == wm.window;
@@ -125,7 +141,7 @@ impl State {
             return;
         }
         if event.owner == NONE {
-            self.forget_x11_selections();
+            self.forget_x11_clipboard();
             self.claim_x11_selection();
             return;
         }
@@ -161,7 +177,7 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        if event.selection != wm.atoms.CLIPBOARD {
+        if ![wm.atoms.CLIPBOARD, wm.atoms.XdndSelection].contains(&event.selection) {
             return;
         };
         let Some(property) = wm.property_for(event.selection, event.target) else {

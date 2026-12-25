@@ -8,21 +8,24 @@ use super::Tablet;
 
 const BISECTIONS: u32 = 24;
 
+pub(super) struct Aim {
+    pub(super) position: (f64, f64),
+    pub(super) on_screen: bool,
+}
+
 enum Area<'a> {
     Output(&'a Output),
     Layout,
 }
 
 impl State {
-    pub(super) fn tool_position(
-        &self,
-        device: u64,
-        kind: ToolKind,
-        axes: &Axes,
-    ) -> Option<(f64, f64)> {
+    pub(super) fn tool_aim(&self, device: u64, kind: ToolKind, axes: &Axes) -> Option<Aim> {
         let tablet = self.tablets.tablet(device)?;
         if tablet.settings.relative || matches!(kind, ToolKind::Mouse | ToolKind::Lens) {
-            return self.moved_by(axes.delta);
+            return Some(Aim {
+                position: self.moved_by(axes.delta)?,
+                on_screen: false,
+            });
         }
         let area = self.area_of(tablet)?;
         let (width, height) = match area {
@@ -33,7 +36,11 @@ impl State {
             }
         };
         let (x, y) = kept_in_aspect(tablet, axes.position, f64::from(width) / f64::from(height));
-        Some(match area {
+        let on_screen = tablet.info.screen;
+        let position = match area {
+            Area::Output(output) if on_screen => {
+                self.beneath_zoom(output.rect(), on_output(output, (x, y)))
+            }
             Area::Output(output) => on_output(output, (x, y)),
             Area::Layout => {
                 let bounds = self.layout_bounds();
@@ -42,6 +49,10 @@ impl State {
                     f64::from(bounds.y0) + y * f64::from(bounds.height()),
                 )
             }
+        };
+        Some(Aim {
+            position,
+            on_screen,
         })
     }
 

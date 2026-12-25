@@ -1,20 +1,19 @@
-use std::os::fd::AsFd;
-
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
     zwp_virtual_keyboard_manager_v1::{self, ZwpVirtualKeyboardManagerV1},
     zwp_virtual_keyboard_v1::{self, Error, ZwpVirtualKeyboardV1},
 };
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard};
+use wayland_server::protocol::wl_keyboard::KeyState;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::seat::Keymap;
+use crate::seat::{Keymap, send_keymap};
 use crate::state::State;
 use crate::wayland::unconfined;
 
 pub(crate) struct VirtualKeyboard {
     id: ObjectId,
     keymap: Keymap,
+    pressed: Vec<u32>,
 }
 
 impl GlobalDispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
@@ -66,17 +65,21 @@ impl Dispatch<ZwpVirtualKeyboardV1, bool> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         let id = resource.id();
+        if let zwp_virtual_keyboard_v1::Request::Key {
+            key,
+            state: pressed,
+            ..
+        } = &request
+        {
+            state.note_virtual_key(&id, *key, *pressed == u32::from(KeyState::Pressed));
+        }
         if *agent {
             state.agent_virtual_key(request, id);
             return;
         }
         match request {
             zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
-                state.forget_virtual_keyboard(&id);
-                state.text.virtual_keyboards.push(VirtualKeyboard {
-                    id,
-                    keymap: Keymap { format, fd, size },
-                });
+                state.set_virtual_keymap(id, Keymap { format, fd, size });
             }
             zwp_virtual_keyboard_v1::Request::Key {
                 time,
@@ -102,7 +105,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, bool> for State {
                 }
                 state.virtual_modifiers([mods_depressed, mods_latched, mods_locked, group]);
             }
-            zwp_virtual_keyboard_v1::Request::Destroy => state.forget_virtual_keyboard(&id),
+            zwp_virtual_keyboard_v1::Request::Destroy => state.forget_virtual_keyboard(&id, false),
             _ => {}
         }
     }
@@ -111,9 +114,9 @@ impl Dispatch<ZwpVirtualKeyboardV1, bool> for State {
         state: &mut Self,
         _: wayland_server::backend::ClientId,
         resource: &ZwpVirtualKeyboardV1,
-        _: &bool,
+        agent: &bool,
     ) {
-        state.forget_virtual_keyboard(&resource.id());
+        state.forget_virtual_keyboard(&resource.id(), *agent);
     }
 }
 
@@ -121,13 +124,9 @@ impl State {
     fn agent_virtual_key(&mut self, request: zwp_virtual_keyboard_v1::Request, id: ObjectId) {
         match request {
             zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
-                self.forget_virtual_keyboard(&id);
-                self.text.virtual_keyboards.push(VirtualKeyboard {
-                    id,
-                    keymap: Keymap { format, fd, size },
-                });
+                self.set_virtual_keymap(id, Keymap { format, fd, size });
             }
-            zwp_virtual_keyboard_v1::Request::Destroy => self.forget_virtual_keyboard(&id),
+            zwp_virtual_keyboard_v1::Request::Destroy => self.forget_virtual_keyboard(&id, true),
             _ => {
                 let serial = self.next_serial();
                 let Some(focus) = self.remote.agent.keyboard.as_ref() else {
@@ -197,7 +196,56 @@ impl State {
         }
     }
 
-    fn forget_virtual_keyboard(&mut self, id: &ObjectId) {
+    fn set_virtual_keymap(&mut self, id: ObjectId, keymap: Keymap) {
+        let pressed = self
+            .virtual_keyboard(&id)
+            .map(|keyboard| std::mem::take(&mut keyboard.pressed))
+            .unwrap_or_default();
+        self.drop_virtual_keymap(&id);
+        self.text.virtual_keyboards.push(VirtualKeyboard {
+            id,
+            keymap,
+            pressed,
+        });
+    }
+
+    fn virtual_keyboard(&mut self, id: &ObjectId) -> Option<&mut VirtualKeyboard> {
+        self.text
+            .virtual_keyboards
+            .iter_mut()
+            .find(|keyboard| &keyboard.id == id)
+    }
+
+    fn note_virtual_key(&mut self, id: &ObjectId, key: u32, pressed: bool) {
+        if let Some(keyboard) = self.virtual_keyboard(id) {
+            keyboard.pressed.retain(|&held| held != key);
+            if pressed {
+                keyboard.pressed.push(key);
+            }
+        }
+    }
+
+    fn forget_virtual_keyboard(&mut self, id: &ObjectId, agent: bool) {
+        let held = self
+            .virtual_keyboard(id)
+            .map(|keyboard| std::mem::take(&mut keyboard.pressed))
+            .unwrap_or_default();
+        let time = self.now();
+        for key in held {
+            if agent {
+                let state = KeyState::Released.into();
+                self.agent_virtual_key(
+                    zwp_virtual_keyboard_v1::Request::Key { time, key, state },
+                    id.clone(),
+                );
+            } else if self.lend_keymap(id) {
+                self.virtual_key(time, key, false);
+            }
+        }
+        self.drop_virtual_keymap(id);
+    }
+
+    fn drop_virtual_keymap(&mut self, id: &ObjectId) {
         self.text
             .virtual_keyboards
             .retain(|keyboard| &keyboard.id != id);
@@ -236,6 +284,14 @@ impl State {
                 send_keymap(keyboard, keymap);
             }
         }
+        let serial = self.next_serial();
+        let Some(focus) = &self.seat.keyboard_focus else {
+            return;
+        };
+        let [depressed, latched, locked, group] = self.seat.modifiers;
+        for keyboard in self.seat.keyboards_for(focus) {
+            keyboard.modifiers(serial, depressed, latched, locked, group);
+        }
     }
 
     fn virtual_key(&mut self, time: u32, key: u32, pressed: bool) {
@@ -262,9 +318,4 @@ impl State {
             keyboard.modifiers(serial, depressed, latched, locked, group);
         }
     }
-}
-
-fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
-    let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
-    keyboard.keymap(format, keymap.fd.as_fd(), keymap.size);
 }

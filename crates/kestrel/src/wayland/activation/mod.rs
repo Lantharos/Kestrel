@@ -10,6 +10,7 @@ use wayland_server::backend::ObjectId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
+use crate::wayland::strings::{LONGEST_NAME, shortened};
 use crate::wayland::unconfined;
 
 #[derive(Default)]
@@ -76,7 +77,7 @@ impl Dispatch<XdgActivationTokenV1, Mutex<TokenRequest>> for State {
                 data.serial = Some(serial);
             }
             xdg_activation_token_v1::Request::SetAppId { app_id } => {
-                data.app_id = Some(app_id);
+                data.app_id = Some(shortened(app_id, LONGEST_NAME));
             }
             xdg_activation_token_v1::Request::Commit => {
                 if std::mem::replace(&mut data.committed, true) {

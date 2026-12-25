@@ -4,9 +4,17 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::gpu::dmabuf_sync;
+use crate::output::{inverse, map_rect, oriented};
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::{BufferData, Pending};
+
+const WHOLE: Rect = Rect {
+    x0: 0,
+    y0: 0,
+    x1: i32::MAX / 4,
+    y1: i32::MAX / 4,
+};
 
 pub(crate) struct Queued {
     pending: Pending,
@@ -167,6 +175,12 @@ impl State {
         if let Some(scale) = pending.scale {
             surface.scale = scale;
         }
+        if let Some(transform) = pending.transform
+            && transform != surface.transform
+        {
+            surface.transform = transform;
+            surface.damage.push(WHOLE);
+        }
         if let Some(source) = pending.viewport_source {
             surface.viewport_source = source;
         }
@@ -210,7 +224,6 @@ impl State {
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);
-        surface.acked = pending.acked;
         surface
             .timing
             .apply(pending.timing, pending.buffer.is_some());
@@ -218,17 +231,35 @@ impl State {
         let scale = surface.scale.max(1);
         let viewported =
             surface.viewport_source.is_some() || surface.viewport_destination.is_some();
-        let whole = Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4);
+        let transform = surface.transform;
+        let (width, height) = match &pending.buffer {
+            Some(buffer) => buffer
+                .as_ref()
+                .and_then(|buffer| buffer.data::<BufferData>())
+                .map(BufferData::size),
+            None => surface.content.map(|content| content.buffer_size),
+        }
+        .unwrap_or_default();
+        let laid = (width as i32, height as i32);
+        let upright = oriented(transform, laid);
+        let map = |transform, rect: Rect, size: (i32, i32)| {
+            let rect = rect.intersect(Rect::new(0, 0, size.0, size.1));
+            if rect.is_empty() {
+                rect
+            } else {
+                map_rect(transform, rect, size)
+            }
+        };
         let surface_damage =
             pending
                 .damage
                 .iter()
                 .copied()
-                .chain(pending.buffer_damage.iter().map(|rect| {
+                .chain(pending.buffer_damage.iter().map(|&rect| {
                     if viewported {
-                        whole
+                        WHOLE
                     } else {
-                        rect.scale_down(scale)
+                        map(inverse(transform), rect, laid).scale_down(scale)
                     }
                 }));
         surface.damage.extend(surface_damage);
@@ -236,12 +267,13 @@ impl State {
             .buffer_damage
             .iter()
             .copied()
-            .chain(
-                pending
-                    .damage
-                    .iter()
-                    .map(|rect| if viewported { whole } else { rect.scale(scale) }),
-            )
+            .chain(pending.damage.iter().map(|rect| {
+                if viewported {
+                    WHOLE
+                } else {
+                    map(transform, rect.scale(scale), upright)
+                }
+            }))
             .collect();
 
         let detached = matches!(pending.buffer, Some(None));
@@ -252,8 +284,11 @@ impl State {
         {
             surface.queue_upload(buffer_damage);
         }
+        if let Some(content) = self.surfaces.get(id).and_then(|surface| surface.content) {
+            self.renderer.textures.orient(content.texture, transform);
+        }
         self.apply_children(id);
-        self.role_committed(id, detached);
+        self.role_committed(id, pending.role, detached);
         if shows_changed {
             self.window_state_changed(id);
         }

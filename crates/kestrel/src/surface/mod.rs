@@ -10,22 +10,26 @@ mod timing;
 use std::collections::VecDeque;
 
 use wayland_protocols::wp::fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1;
+use wayland_protocols::wp::viewporter::server::wp_viewport::WpViewport;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
+use wayland_server::protocol::wl_output::Transform;
 use wayland_server::protocol::wl_surface::WlSurface;
 
+pub(crate) use crate::wayland::Committed;
 pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
 pub(crate) use commit::Queued;
 pub(crate) use preview::WindowPreview;
 pub(crate) use region::Region;
 pub(crate) use state::{
-    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, SyncPoint, ViewportSource,
+    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, RoleChange, SyncPoint, ViewportSource,
 };
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
+use crate::output::oriented;
 use crate::rect::Rect;
 use crate::render::TextureId;
 
@@ -76,6 +80,8 @@ pub(crate) enum Shows {
 
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
+    pub(crate) viewport: Option<WpViewport>,
+    pub(crate) committed: Committed,
     pub(crate) pending: Pending,
     pub(crate) cached: Option<Pending>,
     pub(crate) queue: VecDeque<Queued>,
@@ -85,6 +91,7 @@ pub(crate) struct Surface {
     pub(crate) shm_texture: Option<TextureId>,
     pub(crate) upload: Vec<Rect>,
     pub(crate) scale: i32,
+    pub(crate) transform: Transform,
     pub(crate) viewport_source: Option<ViewportSource>,
     pub(crate) viewport_destination: Option<(i32, i32)>,
     pub(crate) shows: Shows,
@@ -104,7 +111,6 @@ pub(crate) struct Surface {
     pub(crate) glass: Option<Glass>,
     pub(crate) damage: Vec<Rect>,
     pub(crate) callbacks: Vec<WlCallback>,
-    pub(crate) acked: Option<u32>,
     pub(crate) offset: (i32, i32),
     pub(crate) subsurface: Option<Subsurface>,
     pub(crate) stack: Vec<ObjectId>,
@@ -123,6 +129,8 @@ impl Surface {
         let id = resource.id();
         Self {
             resource,
+            viewport: None,
+            committed: Committed::default(),
             pending: Pending::default(),
             cached: None,
             queue: VecDeque::new(),
@@ -132,6 +140,7 @@ impl Surface {
             shm_texture: None,
             upload: Vec::new(),
             scale: 1,
+            transform: Transform::Normal,
             viewport_source: None,
             viewport_destination: None,
             shows: Shows::Unknown,
@@ -151,7 +160,6 @@ impl Surface {
             glass: None,
             damage: Vec::new(),
             callbacks: Vec::new(),
-            acked: None,
             offset: (0, 0),
             subsurface: None,
             stack: vec![id],
@@ -175,10 +183,8 @@ impl Surface {
             return Some((source.width as i32, source.height as i32));
         }
         let scale = self.scale.max(1) as u32;
-        Some((
-            (content.buffer_size.0 / scale) as i32,
-            (content.buffer_size.1 / scale) as i32,
-        ))
+        let (width, height) = oriented(self.transform, content.buffer_size);
+        Some(((width / scale) as i32, (height / scale) as i32))
     }
 
     pub(crate) fn source(&self) -> [f32; 4] {
@@ -189,10 +195,8 @@ impl Surface {
             return [0.0, 0.0, 1.0, 1.0];
         };
         let scale = f64::from(self.scale.max(1));
-        let (width, height) = (
-            f64::from(content.buffer_size.0),
-            f64::from(content.buffer_size.1),
-        );
+        let (width, height) = oriented(self.transform, content.buffer_size);
+        let (width, height) = (f64::from(width), f64::from(height));
         [
             (source.x * scale / width) as f32,
             (source.y * scale / height) as f32,

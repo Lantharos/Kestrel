@@ -4,6 +4,7 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::output::Output;
 use crate::state::State;
+use crate::windows::LayerSurface;
 
 const FIELD_CLEARANCE: i32 = 16;
 
@@ -72,12 +73,6 @@ impl State {
 
     fn input_method_top(&self, output: u32) -> Option<i32> {
         let fallback = self.outputs.first().map(Output::key);
-        let owner = |client: wayland_server::Client| {
-            client
-                .get_credentials(&self.display)
-                .ok()
-                .map(|owner| owner.pid)
-        };
         self.windows
             .layers
             .iter()
@@ -86,15 +81,23 @@ impl State {
                     && layer.current.reserves_bottom_overlay()
                     && layer.output.or(fallback) == Some(output)
             })
-            .filter(|layer| {
-                layer.resource.client().and_then(owner).is_some_and(|pid| {
-                    self.text
-                        .methods
-                        .iter()
-                        .any(|method| method.resource.client().and_then(owner) == Some(pid))
-                })
-            })
+            .filter(|layer| self.types_text(layer))
             .map(|layer| layer.rect.y0)
             .min()
+    }
+
+    pub(super) fn types_text(&self, layer: &LayerSurface) -> bool {
+        let owner = |client: wayland_server::Client| {
+            client
+                .get_credentials(&self.display)
+                .ok()
+                .map(|owner| owner.pid)
+        };
+        layer.resource.client().and_then(owner).is_some_and(|pid| {
+            self.text
+                .methods
+                .iter()
+                .any(|method| method.resource.client().and_then(owner) == Some(pid))
+        })
     }
 }

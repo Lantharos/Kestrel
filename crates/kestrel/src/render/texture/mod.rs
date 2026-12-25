@@ -5,6 +5,7 @@ mod shm;
 use std::collections::HashSet;
 
 use ash::vk;
+use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import_capture_target};
 use format::CAPTURE_USAGE;
@@ -45,6 +46,7 @@ pub(crate) struct Texture {
     pub(crate) size: (u32, u32),
     pub(crate) format: ClientFormat,
     pub(crate) source: Source,
+    pub(crate) transform: Transform,
     pub(crate) layout: Layout,
     pub(crate) last_used: u64,
     pub(super) revision: u64,
@@ -97,6 +99,13 @@ impl Textures {
     pub(crate) fn changed(&mut self, id: TextureId) {
         self.revision += 1;
         self.get_mut(id).revision = self.revision;
+    }
+
+    pub(crate) fn orient(&mut self, id: TextureId, transform: Transform) {
+        if self.get(id).transform != transform {
+            self.get_mut(id).transform = transform;
+            self.changed(id);
+        }
     }
 
     fn insert(&mut self, mut texture: Texture) -> TextureId {

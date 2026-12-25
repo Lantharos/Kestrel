@@ -1,5 +1,6 @@
 mod decoration;
 mod dialog;
+mod foreign;
 mod layer;
 mod popup;
 mod swipes;
@@ -21,11 +22,14 @@ use crate::surface::Role;
 use crate::trust::Permitted;
 use crate::windows::Positioner;
 
+pub(crate) use foreign::Foreign;
+
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
     display.create_global::<State, ZwlrLayerShellV1, _>(5, permitted.clone());
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
     swipes::create_global(display);
+    foreign::create_globals(display);
     display.create_global::<State, wayland_protocols::xdg::dialog::v1::server::xdg_wm_dialog_v1::XdgWmDialogV1, ()>(1, ());
 }
 
@@ -180,21 +184,21 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for State {
                     );
                     return;
                 }
-                let geometry = Some(Rect::new(x, y, width, height));
-                if let Some(window) = state.windows.window_mut(surface) {
-                    window.pending_geometry = geometry;
-                } else if let Some(popup) = state.windows.popup_mut(surface) {
-                    popup.pending_geometry = geometry;
-                } else {
+                if state.windows.window(surface).is_none() && state.windows.popup(surface).is_none()
+                {
                     resource.post_error(
                         xdg_surface::Error::NotConstructed,
                         "the surface has no role",
                     );
+                    return;
+                }
+                if let Some(surface) = state.surfaces.get_mut(surface) {
+                    surface.pending.role.geometry = Some(Rect::new(x, y, width, height));
                 }
             }
             xdg_surface::Request::AckConfigure { serial } => {
                 if let Some(surface) = state.surfaces.get_mut(surface) {
-                    surface.pending.acked = Some(serial);
+                    surface.pending.role.acked = Some(serial);
                 }
             }
             _ => {}

@@ -171,8 +171,12 @@ impl State {
         }
     }
 
-    pub(in crate::windows) fn follow_resize(&mut self, id: &ObjectId, size: (i32, i32)) {
-        let acked = self.surfaces.get(id).and_then(|surface| surface.acked);
+    pub(in crate::windows) fn follow_resize(
+        &mut self,
+        id: &ObjectId,
+        size: (i32, i32),
+        acked: Option<u32>,
+    ) {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };

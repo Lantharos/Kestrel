@@ -16,11 +16,12 @@ mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
 pub(crate) use corners::Corners;
-pub(crate) use drag::Drag;
+pub(crate) use drag::{Drag, DragSource, Target};
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
+pub(crate) use keyboard::send_keymap;
 pub(crate) use pointer::AxisEvent;
-pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
+pub(crate) use sources::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
 pub(crate) use swipe::ShellSwipe;
 pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;
@@ -37,8 +38,11 @@ use wayland_protocols::ext::data_control::v1::server::{
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::{
-    wl_data_device::WlDataDevice, wl_data_source::WlDataSource, wl_keyboard::WlKeyboard,
-    wl_pointer::WlPointer, wl_seat::WlSeat,
+    wl_data_device::WlDataDevice,
+    wl_data_source::WlDataSource,
+    wl_keyboard::{KeymapFormat, WlKeyboard},
+    wl_pointer::WlPointer,
+    wl_seat::WlSeat,
 };
 
 use crate::state::{CursorRequest, State};
@@ -65,6 +69,7 @@ pub(crate) enum Selection {
     Client(WlDataSource),
     Control(ExtDataControlSourceV1),
     X11(u64, Vec<String>),
+    X11Drag(Vec<String>),
 }
 
 impl Selection {
@@ -73,7 +78,7 @@ impl Selection {
             Self::Client(source) => source.cancelled(),
             Self::Control(source) => source.cancelled(),
             Self::Saved(data) => data.retire(),
-            Self::X11(..) => {}
+            Self::X11(..) | Self::X11Drag(_) => {}
         }
     }
 
@@ -89,7 +94,7 @@ impl Selection {
                         .clone()
                 }),
             Self::Control(source) => Self::offered(source),
-            Self::X11(_, mime_types) => mime_types.clone(),
+            Self::X11(_, mime_types) | Self::X11Drag(mime_types) => mime_types.clone(),
         }
     }
 
@@ -118,6 +123,12 @@ pub(crate) struct Keymap {
     pub(crate) format: u32,
     pub(crate) fd: OwnedFd,
     pub(crate) size: u32,
+}
+
+impl Keymap {
+    pub(crate) fn known_format(&self) -> KeymapFormat {
+        KeymapFormat::try_from(self.format).unwrap_or(KeymapFormat::XkbV1)
+    }
 }
 
 pub(crate) struct Seat {
@@ -213,6 +224,14 @@ impl Seat {
 impl State {
     pub(crate) fn dragging(&self) -> bool {
         self.seat.drag.as_ref().is_some_and(|drag| !drag.dropped)
+    }
+
+    pub(crate) fn touch_drag(&self) -> Option<i32> {
+        self.seat.drag.as_ref().filter(|drag| !drag.dropped)?.slot
+    }
+
+    pub(crate) fn pointer_dragging(&self) -> bool {
+        self.dragging() && self.touch_drag().is_none()
     }
 
     pub(crate) fn seat_cursor_request(&self) -> CursorRequest {

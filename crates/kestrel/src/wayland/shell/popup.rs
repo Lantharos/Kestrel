@@ -65,7 +65,6 @@ impl State {
             placement: Rect::default(),
             pending_placements: Vec::new(),
             geometry: None,
-            pending_geometry: None,
             configured: false,
             mapped: false,
             grabbed: false,
@@ -80,7 +79,7 @@ impl State {
 impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &xdg_popup::XdgPopup,
         request: xdg_popup::Request,
         surface: &ObjectId,
@@ -110,18 +109,19 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
                 if state.lock.locked {
                     return;
                 }
-                let focused = state
-                    .seat
-                    .keyboard_focus
-                    .as_ref()
-                    .is_some_and(|focus| focus.same_client_as(surface))
+                let allowed = state.activation.answers_input(serial, &client.id())
+                    || state
+                        .seat
+                        .keyboard_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.same_client_as(surface))
                     || state
                         .seat
                         .pointer_focus
                         .as_ref()
                         .is_some_and(|focus| focus.same_client_as(surface))
                     || state.windows.focused.as_ref() == Some(&root);
-                if focused && let Some(popup) = state.windows.popup_mut(surface) {
+                if allowed && let Some(popup) = state.windows.popup_mut(surface) {
                     popup.grabbed = true;
                 }
             }

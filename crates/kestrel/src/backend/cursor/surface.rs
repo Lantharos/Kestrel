@@ -1,4 +1,5 @@
 use wayland_server::Resource;
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::backend::cursor::Picture;
 use crate::seat::Cursor;
@@ -18,7 +19,10 @@ pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Op
         return None;
     };
     let cursor = state.surfaces.get(surface)?;
-    if cursor.stack.len() > 1 || cursor.viewport_source.is_some() {
+    if cursor.stack.len() > 1
+        || cursor.viewport_source.is_some()
+        || cursor.transform != Transform::Normal
+    {
         return None;
     }
     let (Some(Attached::Shm(buffer)), Some((width, height))) = (&cursor.attached, cursor.size())

@@ -6,11 +6,12 @@ use wayland_server::backend::ObjectId;
 use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
+use crate::surface::RoleChange;
 use crate::windows::decoration::without_bar;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {
-    pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
+    pub(crate) fn toplevel_committed(&mut self, id: &ObjectId, change: RoleChange) {
         let Some(surface) = self.surfaces.get(id) else {
             return;
         };
@@ -20,6 +21,7 @@ impl State {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
+        window.geometry = change.geometry.or(window.geometry);
         if !window.configured {
             if has_content && let Shell::Xdg { xdg_surface, .. } = &window.shell {
                 xdg_surface.post_error(
@@ -37,9 +39,6 @@ impl State {
             }
             self.configure_window(id);
             return;
-        }
-        if let Some(geometry) = window.pending_geometry.take() {
-            window.geometry = Some(geometry);
         }
         if let (Shell::X11(x11), Some(drawn)) = (&window.shell, drawn) {
             window.geometry = self.xwayland.drawn_geometry(*x11, drawn);
@@ -74,7 +73,7 @@ impl State {
                     window.configured = false;
                 }
             }
-            (true, true) => self.follow_resize(id, size.unwrap_or((0, 0))),
+            (true, true) => self.follow_resize(id, size.unwrap_or((0, 0)), change.acked),
             (false, false) => {}
         }
         self.configure_bar(id);

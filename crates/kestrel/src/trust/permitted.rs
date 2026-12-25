@@ -43,17 +43,36 @@ impl Permitted {
         let connection = Connection::session().await?;
         let mut changes = pin!(permissions::changes(&connection).await?);
         for permission in FOLLOWED {
-            self.load(&connection, permission).await?;
+            self.reload(&connection, permission).await;
         }
         while let Some(table) = changes.next().await {
-            if let Some(permission) = FOLLOWED
-                .into_iter()
-                .find(|followed| followed.table == table)
-            {
-                self.load(&connection, permission).await?;
+            for permission in FOLLOWED {
+                if permission.table == table || !self.loaded(permission) {
+                    self.reload(&connection, permission).await;
+                }
             }
         }
         Ok(())
+    }
+
+    fn loaded(&self, permission: &Permission) -> bool {
+        self.0
+            .read()
+            .expect("the permission store follower never panics while writing")
+            .contains_key(permission.table)
+    }
+
+    async fn reload(&self, connection: &Connection, permission: &Permission) {
+        if let Err(error) = self.load(connection, permission).await {
+            eprintln!(
+                "kestrel: reading the {} permissions: {error}",
+                permission.table
+            );
+            self.0
+                .write()
+                .expect("readers never panic")
+                .remove(permission.table);
+        }
     }
 
     async fn load(&self, connection: &Connection, permission: &Permission) -> zbus::Result<()> {

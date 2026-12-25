@@ -119,14 +119,7 @@ impl Dispatch<wl_subsurface::WlSubsurface, ObjectId> for State {
                 {
                     subsurface.synchronized = false;
                 }
-                if !state.is_synchronized(child)
-                    && let Some(cached) = state
-                        .surfaces
-                        .get_mut(child)
-                        .and_then(|surface| surface.cached.take())
-                {
-                    state.apply_state(child, cached);
-                }
+                state.release_cached(child);
             }
             _ => {}
         }
@@ -143,6 +136,31 @@ impl Dispatch<wl_subsurface::WlSubsurface, ObjectId> for State {
 }
 
 impl State {
+    fn release_cached(&mut self, id: &ObjectId) {
+        if self.is_synchronized(id) {
+            return;
+        }
+        if let Some(cached) = self
+            .surfaces
+            .get_mut(id)
+            .and_then(|surface| surface.cached.take())
+        {
+            self.apply_state(id, cached);
+        }
+        let Some(surface) = self.surfaces.get(id) else {
+            return;
+        };
+        let children: Vec<ObjectId> = surface
+            .stack
+            .iter()
+            .filter(|child| *child != id)
+            .cloned()
+            .collect();
+        for child in children {
+            self.release_cached(&child);
+        }
+    }
+
     fn restack(
         &mut self,
         resource: &wl_subsurface::WlSubsurface,

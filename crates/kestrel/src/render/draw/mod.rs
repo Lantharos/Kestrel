@@ -15,6 +15,7 @@ pub(crate) use turn::Turn;
 use ash::vk;
 
 use crate::gpu::color_range;
+use crate::output::inverse;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
 use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
@@ -593,6 +594,12 @@ impl<'a> Draw<'a> {
         effect: Option<&crate::render::Effect>,
     ) {
         let (shape, see_through) = (item.shape, item.see_through);
+        let texture = self.renderer.textures.get(item.texture);
+        let turn = if view == texture.view {
+            inverse(texture.transform).into()
+        } else {
+            0
+        };
         let size = self.output;
         let edge = item.edge.filter(|_| effect.is_none());
         let pipeline = effect.map_or(self.renderer.pipelines.surface, |effect| effect.pipeline);
@@ -691,7 +698,7 @@ impl<'a> Draw<'a> {
             radius: shape.map_or(-1.0, |shape| shape.radius),
             outline: shape.map_or(0.0, |shape| shape.outline),
             round: shape.map_or(0., |shape| shape.profile),
-            turn: 0,
+            turn,
             spin: item.spin,
             clip: UNCLIPPED,
             see_through: see_through.map_or([0.0; 2], |see| {

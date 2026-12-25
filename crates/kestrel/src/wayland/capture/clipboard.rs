@@ -13,6 +13,7 @@ use crate::seat::Selection;
 use crate::state::State;
 use crate::trust::Permitted;
 use crate::wayland::ClientState;
+use crate::wayland::strings::add_mime_type;
 
 impl GlobalDispatch<ExtDataControlManagerV1, Permitted> for State {
     fn bind(
@@ -72,10 +73,10 @@ impl Dispatch<ExtDataControlSourceV1, Mutex<Vec<String>>> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         if let ext_data_control_source_v1::Request::Offer { mime_type } = request {
-            let mut list = mime_types.lock().expect("source locks are never poisoned");
-            if list.len() < 128 {
-                list.push(mime_type);
-            }
+            add_mime_type(
+                &mut mime_types.lock().expect("source locks are never poisoned"),
+                mime_type,
+            );
         }
     }
 

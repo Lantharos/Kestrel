@@ -32,6 +32,7 @@ use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DmabufFeedback;
 use crate::wayland::alerts::Alerts;
 use crate::wayland::capture::ScreenSharing;
+use crate::wayland::shell::Foreign;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
 use crate::wayland::{DisplayManager, DisplayPower, Trials};
@@ -70,6 +71,7 @@ pub(crate) struct State {
     pub(crate) windows: Windows,
     pub(crate) pings: Pings,
     pub(crate) alerts: Alerts,
+    pub(crate) foreign: Foreign,
     pub(crate) screen_sharing: ScreenSharing,
     pub(crate) lock: Lock,
     pub(crate) visitor: Option<crate::confinement::Visitor>,
@@ -181,6 +183,7 @@ impl State {
             windows: Windows::default(),
             pings: Pings::new()?,
             alerts: Alerts::default(),
+            foreign: Foreign::default(),
             screen_sharing: ScreenSharing::default(),
             lock: Lock::default(),
             visitor: crate::confinement::Visitor::new()?,

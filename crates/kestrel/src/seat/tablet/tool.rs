@@ -93,13 +93,16 @@ impl State {
         let (Some(tool), Some(near)) = (self.tablets.tool(id), self.tablets.near(id)) else {
             return;
         };
-        let Some(position) = self.tool_position(near.device, tool.info.kind, &axes) else {
+        let Some(aim) = self.tool_aim(near.device, tool.info.kind, &axes) else {
             return;
         };
         if let Some(near) = self.tablets.near_mut(id) {
             near.axes = merged(near.axes, &axes);
         }
-        self.seat.position = position;
+        if !aim.on_screen {
+            self.zoom_follows(aim.position);
+        }
+        self.seat.position = aim.position;
         self.seat.moved_at = time;
         self.cursor_moved = true;
         self.cursor_over_captures();
@@ -111,8 +114,8 @@ impl State {
             return;
         };
         if !near.emulating && near.tip {
-            if self.dragging() {
-                return self.drag_motion(time);
+            if self.pointer_dragging() {
+                return self.drag_motion(time, self.seat.position);
             }
             if self.windows.grab.is_some() {
                 self.update_grab();
@@ -144,7 +147,7 @@ impl State {
             return;
         };
         if near.emulating {
-            self.pointer_moved(time, self.seat.position);
+            self.pointer_placed(time, self.seat.position);
             self.pointer_frame();
         } else if let (Some(focus), Some(axes)) = (near.focus.clone(), changed) {
             self.send_axes(id, &focus, &axes);
@@ -258,7 +261,10 @@ impl State {
         if down {
             self.activation.pressed();
             self.cancel_held_shortcuts();
-            let swallowed = self.activate_under(focus.clone());
+            let popup = focus
+                .as_ref()
+                .and_then(|focus| self.popup_over_layer(focus));
+            let swallowed = popup.is_none() && self.activate_under(focus.clone());
             let serial = self.next_serial();
             if let Some(near) = self.tablets.near_mut(id) {
                 near.tip = true;
@@ -277,13 +283,16 @@ impl State {
                 }
             }
             self.tool_frame(id, &focus, time);
+            if let Some(popup) = popup {
+                self.popup_parent_pressed(&popup);
+            }
             return;
         }
         let swallowed = self.tablets.near_mut(id).is_some_and(|near| {
             near.tip = false;
             std::mem::take(&mut near.swallowed)
         });
-        if self.dragging() {
+        if self.pointer_dragging() {
             self.drop_drag();
         } else if !self.end_grab()
             && !swallowed

@@ -50,9 +50,6 @@ impl Dispatch<ZwpIdleInhibitorV1, ()> for State {
     }
 
     fn destroyed(state: &mut Self, _: ClientId, inhibitor: &ZwpIdleInhibitorV1, _: &()) {
-        state
-            .idle
-            .inhibitors
-            .retain(|(id, _)| *id != inhibitor.id());
+        state.remove_idle_inhibitor(&inhibitor.id());
     }
 }

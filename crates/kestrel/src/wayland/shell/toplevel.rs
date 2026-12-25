@@ -1,4 +1,5 @@
-use wayland_protocols::xdg::shell::server::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::server::xdg_toplevel::{self, WmCapabilities};
+use wayland_protocols::xdg::shell::server::{xdg_surface, xdg_wm_base};
 use wayland_server::backend::ObjectId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, New, Resource};
 
@@ -7,8 +8,14 @@ use crate::surface::Role;
 use crate::wayland::shell::raw;
 use crate::windows::{Class, Shell, Window};
 
-const CAPABILITY_MAXIMIZE: u32 = 2;
-const CAPABILITY_FULLSCREEN: u32 = 3;
+const CAPABILITIES: &[WmCapabilities] = &[
+    WmCapabilities::WindowMenu,
+    WmCapabilities::Maximize,
+    WmCapabilities::Fullscreen,
+    WmCapabilities::Minimize,
+];
+const KIOSK_CAPABILITIES: &[WmCapabilities] =
+    &[WmCapabilities::Maximize, WmCapabilities::Fullscreen];
 
 impl State {
     pub(super) fn create_toplevel(
@@ -31,10 +38,15 @@ impl State {
         wl_surface.role = Role::Toplevel;
         let toplevel = data_init.init(id, surface.clone());
         if toplevel.version() >= 5 {
+            let capabilities = if crate::confinement::kiosk() {
+                KIOSK_CAPABILITIES
+            } else {
+                CAPABILITIES
+            };
             toplevel.wm_capabilities(
-                [CAPABILITY_MAXIMIZE, CAPABILITY_FULLSCREEN]
+                capabilities
                     .iter()
-                    .flat_map(|capability| capability.to_ne_bytes())
+                    .flat_map(|&capability| u32::from(capability).to_ne_bytes())
                     .collect(),
             );
         }

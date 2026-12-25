@@ -39,7 +39,8 @@ pub(crate) const CURSOR: u64 = DISPLAY_TRIAL + 1;
 pub(crate) const WITHDRAWN: u64 = CURSOR + 1;
 pub(crate) const PACE: u64 = WITHDRAWN + 1;
 pub(crate) const CLIENT_READY: u64 = PACE + 1;
-const FIRST_DYNAMIC: u64 = CLIENT_READY + 1;
+pub(crate) const CUSTOM_LAYOUTS: u64 = CLIENT_READY + 1;
+const FIRST_DYNAMIC: u64 = CUSTOM_LAYOUTS + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

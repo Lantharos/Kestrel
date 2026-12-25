@@ -2,6 +2,7 @@ use std::os::fd::{AsFd, IntoRawFd, OwnedFd};
 
 use ash::vk;
 use ash::vk::TaggedStructure;
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::gpu::Gpu;
@@ -103,6 +104,7 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
         size: params.size,
         format,
         source: Source::Dmabuf,
+        transform: Transform::Normal,
         layout: Layout::Fresh,
         last_used: 0,
         revision: 0,

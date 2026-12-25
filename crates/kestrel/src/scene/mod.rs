@@ -232,7 +232,12 @@ impl State {
         }
         for unmanaged in &self.windows.unmanaged {
             let start = elements.len();
-            self.push_tree(&unmanaged.surface, unmanaged.position, elements, true);
+            self.push_tree(
+                &unmanaged.surface,
+                unmanaged.position,
+                elements,
+                !unmanaged.drag_icon,
+            );
             if self.boards.active
                 && let Some(motion) = self.board_popup(&unmanaged.surface, unmanaged.position)
             {
@@ -263,12 +268,13 @@ impl State {
                 self.push_tree(&popup.surface, origin, elements, false);
             }
         }
-        if let Some(icon) = self.seat.drag.as_ref().and_then(|drag| drag.icon.as_ref())
+        if let Some(drag) = &self.seat.drag
+            && let Some(icon) = &drag.icon
             && let Some(surface) = self.surfaces.get(icon)
         {
             let origin = (
-                self.seat.position.0.floor() as i32 + surface.offset.0,
-                self.seat.position.1.floor() as i32 + surface.offset.1,
+                drag.position.0.floor() as i32 + surface.offset.0,
+                drag.position.1.floor() as i32 + surface.offset.1,
             );
             self.push_tree(icon, origin, elements, false);
         }

@@ -15,6 +15,7 @@ use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_v1::Ke
 use crate::Error;
 use crate::state::State;
 use crate::surface::BufferData;
+use crate::wayland::strings::{LONGEST_NAME, shortened};
 
 const PREFERRED_SIZE: i32 = 48;
 const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
@@ -116,7 +117,7 @@ impl Dispatch<XdgToplevelIconV1, Shared> for State {
         }
         match request {
             xdg_toplevel_icon_v1::Request::SetName { icon_name } => {
-                draft.icon.name = Some(icon_name);
+                draft.icon.name = Some(shortened(icon_name, LONGEST_NAME));
             }
             xdg_toplevel_icon_v1::Request::AddBuffer { buffer, scale } => {
                 let Some(image) = copy_image(&buffer, scale) else {

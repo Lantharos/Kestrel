@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 
 use wayland_server::protocol::{wl_callback, wl_compositor, wl_region, wl_surface};
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -104,7 +106,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
     ) {
         let id = resource.id();
         if let wl_surface::Request::Commit = request {
-            if state.validate_sync(resource) {
+            if state.validate_sync(resource) && state.validate_size(resource) {
                 state.commit(&id);
             }
             return;
@@ -150,9 +152,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
             }
             wl_surface::Request::Frame { callback } => {
                 let callback = data_init.init(callback, ());
-                if pending.callbacks.len() < 64 {
-                    pending.callbacks.push(callback);
-                }
+                pending.callbacks.push(callback);
             }
             wl_surface::Request::SetInputRegion { region } => {
                 pending.input = Some(region.as_ref().map(region_snapshot));
@@ -170,6 +170,13 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 }
                 pending.scale = Some(scale);
             }
+            wl_surface::Request::SetBufferTransform { transform } => match transform {
+                WEnum::Value(transform) => pending.transform = Some(transform),
+                WEnum::Unknown(_) => resource.post_error(
+                    wl_surface::Error::InvalidTransform,
+                    "unknown buffer transform",
+                ),
+            },
             wl_surface::Request::Offset { x, y } => {
                 pending.offset.0 = pending.offset.0.saturating_add(x);
                 pending.offset.1 = pending.offset.1.saturating_add(y);

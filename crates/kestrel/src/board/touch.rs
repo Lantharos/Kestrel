@@ -45,6 +45,7 @@ impl State {
         if crate::confinement::kiosk() {
             return false;
         }
+        let magnified = self.zoom_factor();
         let t = &mut self.boards.touches;
         match event {
             TouchEvent::Down {
@@ -71,6 +72,9 @@ impl State {
                         self.boards.touches.taken = true;
                         self.cancel_client_touches();
                     }
+                    if self.touch_grab().is_some() {
+                        self.finish_grab(true);
+                    }
                     return true;
                 }
                 t.taken
@@ -92,8 +96,8 @@ impl State {
                 t.points[index] = (slot, x, y);
                 let (nx, ny, nr) = t.geometry();
                 let (dx, dy) = (nx - cx, ny - cy);
-                t.delta.0 += dx;
-                t.delta.1 += dy;
+                t.delta.0 += dx * magnified;
+                t.delta.1 += dy * magnified;
                 match t.fingers {
                     4 if self.boards.enabled => {
                         let initial = f64::from(t.started_on_board);
@@ -114,7 +118,7 @@ impl State {
                     }
                     3 if !t.started_on_board => {
                         if t.workspace {
-                            self.swipe_moved(time, -dx as f32, 400.)
+                            self.swipe_moved(time, (-dx * magnified) as f32, 400.)
                         } else if t.delta.0.abs() > 12. && t.delta.0.abs() > t.delta.1.abs() {
                             t.workspace = true;
                             let distance = -t.delta.0 as f32;

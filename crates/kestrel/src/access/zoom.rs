@@ -23,6 +23,14 @@ impl View {
         )
     }
 
+    pub(crate) fn beneath(&self, output: Rect, (x, y): (f64, f64)) -> (f64, f64) {
+        let origin = self.origin_for(output);
+        (
+            origin.0 + (x - f64::from(output.x0)) / self.factor,
+            origin.1 + (y - f64::from(output.y0)) / self.factor,
+        )
+    }
+
     pub(crate) fn shows(&self, output: Rect) -> Rect {
         let (x, y) = self.origin_for(output);
         let width = f64::from(output.width()) / self.factor;

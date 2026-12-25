@@ -23,9 +23,16 @@ struct Token {
     made: Instant,
 }
 
+struct Delivery {
+    serial: u32,
+    client: ClientId,
+    inputs: u64,
+    shortcut: bool,
+}
+
 pub(crate) struct Activation {
     pub(crate) inputs: u64,
-    recent: VecDeque<(u32, ClientId, u64)>,
+    recent: VecDeque<Delivery>,
     tokens: Vec<Token>,
     next: u64,
     previous: Option<(i32, Instant)>,
@@ -49,10 +56,36 @@ impl Activation {
     }
 
     pub(crate) fn delivered(&mut self, serial: u32, client: ClientId) {
+        self.remember(serial, client, false);
+    }
+
+    pub(crate) fn shortcut_delivered(&mut self, serial: u32, client: ClientId) {
+        self.remember(serial, client, true);
+    }
+
+    fn remember(&mut self, serial: u32, client: ClientId, shortcut: bool) {
         if self.recent.len() == RECENT_INPUTS {
             self.recent.pop_front();
         }
-        self.recent.push_back((serial, client, self.inputs));
+        self.recent.push_back(Delivery {
+            serial,
+            client,
+            inputs: self.inputs,
+            shortcut,
+        });
+    }
+
+    pub(crate) fn answers_input(&self, serial: u32, client: &ClientId) -> bool {
+        let mut latest_first = self
+            .recent
+            .iter()
+            .rev()
+            .filter(|delivery| delivery.client == *client)
+            .enumerate();
+        latest_first.any(|(age, delivery)| {
+            delivery.serial == serial
+                && (delivery.inputs == self.inputs || delivery.shortcut && age == 0)
+        })
     }
 
     pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
@@ -60,8 +93,8 @@ impl Activation {
         let inputs = serial.and_then(|(serial, client)| {
             self.recent
                 .iter()
-                .find(|(known, owner, _)| *known == serial && *owner == client)
-                .map(|(_, _, inputs)| *inputs)
+                .find(|delivery| delivery.serial == serial && delivery.client == client)
+                .map(|delivery| delivery.inputs)
                 .filter(|inputs| *inputs == self.inputs)
         });
         self.store_token(owner, inputs)
@@ -101,7 +134,7 @@ impl Activation {
     }
 }
 
-fn random_token(fallback: u64) -> String {
+pub(crate) fn random_token(fallback: u64) -> String {
     let mut bytes = [0u8; 16];
     let got = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     if got != bytes.len() as isize {

@@ -301,6 +301,9 @@ impl State {
             self.pong(data[1]);
             return;
         }
+        if self.x11_drag_message(event.type_, data) {
+            return;
+        }
         let Some(surface) = self.x11_surface(event.window) else {
             return;
         };

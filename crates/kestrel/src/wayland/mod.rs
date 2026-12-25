@@ -14,6 +14,7 @@ pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
 mod socket;
+pub(crate) mod strings;
 mod tablet;
 pub(crate) mod text;
 pub(crate) mod toplevels;
@@ -23,7 +24,7 @@ pub(crate) mod xwayland;
 use wayland_server::DisplayHandle;
 
 pub(crate) use clients::{ClientState, Flusher, MOST_UNSENT, unconfined};
-pub(crate) use core::DmabufFeedback;
+pub(crate) use core::{Committed, DmabufFeedback};
 pub(crate) use display::DisplayPower;
 pub(crate) use displays::{DisplayManager, Hold, Trials};
 pub(crate) use socket::Listener;

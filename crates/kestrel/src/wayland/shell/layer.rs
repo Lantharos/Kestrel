@@ -75,16 +75,9 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             return;
         }
         wl_surface.role = Role::Layer;
-        let follows_outputs = output.is_none();
-        let output = output
-            .and_then(|output| output.data::<u32>().copied())
-            .or_else(|| {
-                state
-                    .output_at(state.seat.position)
-                    .map(|output| output.key())
-            });
+        let output = output.and_then(|output| output.data::<u32>().copied());
         let resource = data_init.init(id, surface.id());
-        let pending = LayerState {
+        let requested = LayerState {
             layer,
             ..LayerState::default()
         };
@@ -92,10 +85,10 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             surface: surface.id(),
             resource,
             output,
-            follows_outputs,
+            roaming: output.is_none(),
             closed: false,
-            pending,
-            current: pending,
+            requested,
+            current: requested,
             rect: Rect::default(),
             configured_size: None,
             committed: false,
@@ -137,21 +130,24 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
             }
             return;
         }
-        let Some(layer) = state.windows.layer_mut(surface) else {
+        let (Some(layer), Some(known)) = (
+            state.windows.layer_mut(surface),
+            state.surfaces.get_mut(surface),
+        ) else {
             return;
         };
-        let pending = &mut layer.pending;
+        let requested = &mut layer.requested;
         match request {
-            Request::SetSize { width, height } => pending.size = (width as i32, height as i32),
+            Request::SetSize { width, height } => requested.size = (width as i32, height as i32),
             Request::SetAnchor { anchor } => {
-                pending.anchor = match anchor {
+                requested.anchor = match anchor {
                     WEnum::Value(anchor) => anchor.bits(),
                     WEnum::Unknown(bits) => bits,
                 }
             }
-            Request::SetExclusiveZone { zone } if !passive => pending.exclusive_zone = zone,
+            Request::SetExclusiveZone { zone } if !passive => requested.exclusive_zone = zone,
             Request::SetExclusiveEdge { edge } => {
-                pending.exclusive_edge = match edge {
+                requested.exclusive_edge = match edge {
                     WEnum::Value(edge) => edge.bits(),
                     WEnum::Unknown(bits) => bits,
                 }
@@ -161,20 +157,21 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
                 right,
                 bottom,
                 left,
-            } => pending.margin = [top, right, bottom, left],
+            } => requested.margin = [top, right, bottom, left],
             Request::SetKeyboardInteractivity {
                 keyboard_interactivity,
-            } if !passive => pending.keyboard = raw(keyboard_interactivity),
+            } if !passive => requested.keyboard = raw(keyboard_interactivity),
             Request::SetLayer { layer } => {
                 let layer = raw(layer);
                 if layer > LAYER_OVERLAY || (passive && layer != LAYER_OVERLAY) {
                     resource.post_error(zwlr_layer_shell_v1::Error::InvalidLayer, "unknown layer");
                     return;
                 }
-                pending.layer = layer;
+                requested.layer = layer;
             }
             _ => {}
         }
+        known.pending.role.layer = Some(*requested);
     }
 
     fn destroyed(

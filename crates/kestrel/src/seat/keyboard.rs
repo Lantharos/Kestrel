@@ -2,7 +2,7 @@ use std::os::fd::AsFd;
 
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard};
+use wayland_server::protocol::wl_keyboard::{KeyState, WlKeyboard};
 
 use crate::seat::Keymap;
 use crate::shortcuts::Symbols;
@@ -201,7 +201,6 @@ impl State {
     }
 }
 
-pub(super) fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
-    let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
-    keyboard.keymap(format, keymap.fd.as_fd(), keymap.size);
+pub(crate) fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
+    keyboard.keymap(keymap.known_format(), keymap.fd.as_fd(), keymap.size);
 }

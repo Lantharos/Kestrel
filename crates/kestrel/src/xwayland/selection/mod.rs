@@ -1,3 +1,4 @@
+mod drag;
 mod incoming;
 mod outgoing;
 mod targets;
@@ -8,17 +9,20 @@ use std::time::{Duration, Instant};
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ConnectionExt, PropertyNotifyEvent};
+use x11rb::rust_connection::RustConnection;
 
+use crate::Error;
 use crate::seat::Selection;
 use crate::state::State;
 use crate::xwayland::wm::Wm;
+use crate::xwayland::wm::atoms::Atoms;
+use drag::Drags;
 use incoming::Incoming;
 use outgoing::Outgoing;
 
 const NONE: u32 = 0;
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
 
-#[derive(Default)]
 pub(crate) struct Selections {
     owned: bool,
     generation: u64,
@@ -26,6 +30,25 @@ pub(crate) struct Selections {
     properties: HashMap<(u32, u32), u32>,
     incoming: HashMap<u32, Incoming>,
     outgoing: HashMap<u64, Outgoing>,
+    drags: Drags,
+}
+
+impl Selections {
+    pub(crate) fn open(
+        connection: &RustConnection,
+        root: u32,
+        atoms: &Atoms,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            owned: false,
+            generation: 0,
+            offered: Vec::new(),
+            properties: HashMap::new(),
+            incoming: HashMap::new(),
+            outgoing: HashMap::new(),
+            drags: Drags::open(connection, root, atoms)?,
+        })
+    }
 }
 
 impl Wm {
@@ -77,6 +100,7 @@ impl State {
         };
         match &self.seat.selection {
             Some(Selection::X11(_, _)) => wm.selections.owned = false,
+            Some(Selection::X11Drag(_)) => {}
             None if !wm.selections.owned => {}
             _ => self.replace_x11_selection(),
         }
@@ -97,15 +121,23 @@ impl State {
     }
 
     fn refuse_x11_selection(&mut self) {
-        self.forget_x11_selections();
+        self.forget_x11_clipboard();
         self.replace_x11_selection();
     }
 
-    pub(crate) fn forget_x11_selections(&mut self) {
+    fn forget_x11_clipboard(&mut self) {
         if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
             self.set_selection(None);
         }
     }
+
+    pub(crate) fn forget_x11_selections(&mut self) {
+        self.forget_x11_clipboard();
+        if self.dragging_from_x11() {
+            self.cancel_drag();
+        }
+    }
+
     pub(crate) fn x11_transfer_property(&mut self, event: &PropertyNotifyEvent) -> bool {
         self.x11_incoming_chunk(event) || self.x11_outgoing_chunk(event)
     }

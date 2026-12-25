@@ -34,7 +34,7 @@ pub(crate) use sheet::{Sheet, SheetColor};
 use crate::output::Home;
 use crate::rect::Rect;
 use crate::state::State;
-use crate::surface::Role;
+use crate::surface::{Role, RoleChange};
 use crate::wayland::toplevels::Listing;
 
 pub(crate) enum Shell {
@@ -50,7 +50,6 @@ pub(crate) struct Window {
     pub(crate) shell: Shell,
     pub(crate) position: (i32, i32),
     pub(crate) geometry: Option<Rect>,
-    pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) maximized: bool,
@@ -117,7 +116,6 @@ impl Window {
             shell,
             position: (0, 0),
             geometry: None,
-            pending_geometry: None,
             configured: false,
             mapped: false,
             maximized: false,
@@ -199,7 +197,6 @@ pub(crate) struct Popup {
     pub(crate) placement: Rect,
     pub(crate) pending_placements: Vec<(u32, Rect)>,
     pub(crate) geometry: Option<Rect>,
-    pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
@@ -210,11 +207,11 @@ pub(crate) struct Popup {
 }
 
 impl Popup {
-    pub(crate) fn apply_acked_placement(&mut self, acked: Option<u32>) -> bool {
+    pub(crate) fn apply_placement(&mut self, acked: u32) -> bool {
         let Some(index) = self
             .pending_placements
             .iter()
-            .rposition(|&(serial, _)| Some(serial) == acked)
+            .rposition(|&(serial, _)| serial == acked)
         else {
             return false;
         };
@@ -229,15 +226,16 @@ impl Popup {
 pub(crate) struct Unmanaged {
     pub(crate) surface: ObjectId,
     pub(crate) position: (i32, i32),
+    pub(crate) drag_icon: bool,
 }
 
 pub(crate) struct LayerSurface {
     pub(crate) surface: ObjectId,
     pub(crate) resource: ZwlrLayerSurfaceV1,
     pub(crate) output: Option<u32>,
-    pub(crate) follows_outputs: bool,
+    pub(crate) roaming: bool,
     pub(crate) closed: bool,
-    pub(crate) pending: LayerState,
+    pub(crate) requested: LayerState,
     pub(crate) current: LayerState,
     pub(crate) rect: Rect,
     pub(crate) configured_size: Option<(i32, i32)>,
@@ -382,14 +380,14 @@ impl Windows {
 }
 
 impl State {
-    pub(crate) fn role_committed(&mut self, id: &ObjectId, detached: bool) {
+    pub(crate) fn role_committed(&mut self, id: &ObjectId, change: RoleChange, detached: bool) {
         let Some(role) = self.surfaces.get(id).map(|surface| surface.role) else {
             return;
         };
         match role {
-            Role::Toplevel => self.toplevel_committed(id),
-            Role::Popup => self.popup_committed(id),
-            Role::Layer => self.layer_committed(id, detached),
+            Role::Toplevel => self.toplevel_committed(id, change),
+            Role::Popup => self.popup_committed(id, change),
+            Role::Layer => self.layer_committed(id, change.layer, detached),
             Role::Lock => self.lock_surface_committed(id),
             Role::Xwayland => self.xwayland_committed(id),
             Role::Sheet => {
@@ -412,6 +410,7 @@ impl State {
         if self.windows.window(id).is_some() {
             self.stop_captures(&crate::capture::Source::Window(id.clone()));
             self.input_sources.forget(id);
+            self.foreign_forget(id);
             self.unmap_window(id);
             self.windows.stack.retain(|window| window.surface != *id);
         }

@@ -1,7 +1,7 @@
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
-use crate::surface::Role;
+use crate::surface::{Role, RoleChange};
 use crate::windows::{Shell, Unmanaged, Window};
 use crate::xwayland::wm::Wants;
 
@@ -32,8 +32,13 @@ impl State {
         let x11 = &wm.windows[&id];
         if x11.override_redirect {
             let position = wm.unmanaged_position(id, geometry, scale);
+            let drag_icon = wm.is_drag_icon(id);
             self.set_role(&surface, Role::Unmanaged);
-            self.windows.unmanaged.push(Unmanaged { surface, position });
+            self.windows.unmanaged.push(Unmanaged {
+                surface,
+                position,
+                drag_icon,
+            });
             self.damaged = true;
             return;
         }
@@ -77,7 +82,7 @@ impl State {
             .get(&surface)
             .is_some_and(|surface| surface.content.is_some())
         {
-            self.toplevel_committed(&surface);
+            self.toplevel_committed(&surface, RoleChange::default());
         }
     }
 

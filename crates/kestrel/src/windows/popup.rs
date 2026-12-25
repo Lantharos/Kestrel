@@ -4,6 +4,7 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
+use crate::surface::RoleChange;
 
 const SCREEN_MARGIN: i32 = 8;
 const SLIDE_X: u32 = 1;
@@ -210,14 +211,15 @@ impl State {
         }
     }
 
-    pub(crate) fn popup_committed(&mut self, id: &ObjectId) {
-        let Some(surface) = self.surfaces.get(id) else {
+    pub(crate) fn popup_committed(&mut self, id: &ObjectId, change: RoleChange) {
+        let has_content = self
+            .surfaces
+            .get(id)
+            .is_some_and(|surface| surface.content.is_some());
+        let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
-        let (has_content, acked) = (surface.content.is_some(), surface.acked);
-        let Some(popup) = self.windows.popup(id) else {
-            return;
-        };
+        popup.geometry = change.geometry.or(popup.geometry);
         if !popup.configured {
             if has_content {
                 popup.xdg_surface.post_error(
@@ -229,17 +231,15 @@ impl State {
             self.configure_popup(id, None);
             return;
         }
-        let parent_mapped = popup
-            .parent
-            .as_ref()
-            .is_some_and(|parent| self.windows.geometry_origin(parent).is_some());
+        let parent = popup.parent.clone();
+        let parent_mapped =
+            parent.is_some_and(|parent| self.windows.geometry_origin(&parent).is_some());
         let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
-        if let Some(geometry) = popup.pending_geometry.take() {
-            popup.geometry = Some(geometry);
-        }
-        let moved = popup.apply_acked_placement(acked);
+        let moved = change
+            .acked
+            .is_some_and(|serial| popup.apply_placement(serial));
         if has_content && !popup.mapped && parent_mapped {
             popup.mapped = true;
             if popup.grabbed {
@@ -296,19 +296,38 @@ impl State {
         }
     }
 
-    pub(crate) fn popup_over_pointer_layer(&self) -> Option<&super::Popup> {
-        let focus = self.seat.pointer_focus.as_ref()?;
-        self.windows.popups.iter().rev().find(|popup| {
-            popup.grabbed
-                && popup.mapped
-                && popup.parent.as_ref() == Some(focus)
-                && popup.surface.same_client_as(focus)
-                && self
-                    .windows
-                    .layers
-                    .iter()
-                    .any(|layer| layer.surface == *focus)
-        })
+    pub(crate) fn popup_over_layer(&self, layer: &ObjectId) -> Option<ObjectId> {
+        if !self
+            .windows
+            .layers
+            .iter()
+            .any(|known| known.surface == *layer)
+        {
+            return None;
+        }
+        self.windows
+            .popups
+            .iter()
+            .rev()
+            .find(|popup| {
+                popup.grabbed
+                    && popup.mapped
+                    && popup.parent.as_ref() == Some(layer)
+                    && popup.surface.same_client_as(layer)
+            })
+            .map(|popup| popup.surface.clone())
+    }
+
+    pub(crate) fn popup_parent_pressed(&mut self, popup: &ObjectId) {
+        if self
+            .windows
+            .popup(popup)
+            .is_some_and(|popup| popup.handles_parent_press)
+        {
+            self.dismiss_popups_above(popup);
+        } else {
+            self.dismiss_grabbed_popups();
+        }
     }
 
     pub(crate) fn dismiss_grabbed_popups(&mut self) -> bool {

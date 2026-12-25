@@ -97,6 +97,11 @@ impl State {
     }
 
     pub(crate) fn pointer_moved(&mut self, time: u32, position: (f64, f64)) {
+        self.zoom_follows(position);
+        self.pointer_placed(time, position);
+    }
+
+    pub(super) fn pointer_placed(&mut self, time: u32, position: (f64, f64)) {
         self.move_held_click(position);
         let from = std::mem::replace(&mut self.seat.position, position);
         self.access_pointer_moved(time, from);
@@ -107,14 +112,18 @@ impl State {
             return;
         }
         self.update_constraints();
-        if matches!(self.seat.cursor, Cursor::Surface { .. }) {
+        if matches!(self.seat.cursor, Cursor::Surface { .. }) && !self.cursor_on_plane {
             self.damaged = true;
         }
         if self.update_selection() {
             return;
         }
-        if self.dragging() {
-            return self.drag_motion(time);
+        self.follow_x11_drag();
+        if self.pointer_dragging() {
+            self.drag_motion(time, position);
+            if !self.dragging_from_x11() {
+                return;
+            }
         }
         if self.update_grab() {
             return;
@@ -171,7 +180,7 @@ impl State {
         self.seat.outside_host = true;
         self.seat.host_position = None;
         if self.seat.buttons != 0 {
-            if self.dragging() {
+            if self.pointer_dragging() {
                 self.cancel_drag();
             }
             if self.touch_grab().is_none() && self.windows.keyboard_grab.is_none() {
@@ -268,6 +277,9 @@ impl State {
             return;
         }
         if pressed {
+            if self.seat.buttons == 0 {
+                self.abandon_x11_drag();
+            }
             self.corners.cancel();
             self.activation.pressed();
             self.access_button();
@@ -275,7 +287,7 @@ impl State {
                 self.seat.strikes.click();
             }
         }
-        if self.dragging() {
+        if self.pointer_dragging() && !self.dragging_from_x11() {
             if pressed {
                 self.seat.buttons += 1;
                 if self.windows.keyboard_grab.is_some() {
@@ -327,15 +339,11 @@ impl State {
                 return;
             }
             if button == 0x110
-                && let Some(popup) = self.popup_over_pointer_layer()
+                && let Some(focus) = &self.seat.pointer_focus
+                && let Some(popup) = self.popup_over_layer(focus)
             {
-                let keep = popup.handles_parent_press.then(|| popup.surface.clone());
                 self.send_pointer_button(time, button, true);
-                if let Some(id) = keep {
-                    self.dismiss_popups_above(&id);
-                } else {
-                    self.dismiss_grabbed_popups();
-                }
+                self.popup_parent_pressed(&popup);
                 return;
             }
             if self.activate_under(self.seat.pointer_focus.clone()) {
@@ -358,6 +366,7 @@ impl State {
         }
         self.send_pointer_button(time, button, pressed);
         if !pressed && self.seat.buttons == 0 {
+            self.follow_x11_drag();
             self.refocus_pointer();
         }
     }

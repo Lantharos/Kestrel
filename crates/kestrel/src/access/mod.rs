@@ -10,6 +10,7 @@ use kestrel_protocols::access::server::kestrel_access_v1::KestrelAccessV1;
 use xkbcommon::xkb::keysyms::KEY_Control_L;
 
 use crate::Error;
+use crate::rect::Rect;
 use crate::scene::{Element, Motion};
 use crate::seat::Cursor;
 use crate::settings::Access as Settings;
@@ -121,14 +122,18 @@ impl State {
         self.show_zoom();
     }
 
-    pub(crate) fn access_pointer_moved(&mut self, time: u32, from: (f64, f64)) {
-        if self
-            .access
-            .zoom
-            .pointer_moved(self.seat.position, Instant::now())
-        {
+    pub(crate) fn beneath_zoom(&self, output: Rect, position: (f64, f64)) -> (f64, f64) {
+        self.zoom()
+            .map_or(position, |view| view.beneath(output, position))
+    }
+
+    pub(crate) fn zoom_follows(&mut self, position: (f64, f64)) {
+        if self.access.zoom.pointer_moved(position, Instant::now()) {
             self.show_zoom();
         }
+    }
+
+    pub(crate) fn access_pointer_moved(&mut self, time: u32, from: (f64, f64)) {
         if !self.access.settings.shake_pointer {
             return;
         }
