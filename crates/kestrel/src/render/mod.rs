@@ -445,8 +445,8 @@ impl Renderer {
         self.recording == Recording::Drawing
     }
 
-    pub(crate) fn can_stage(&self) -> bool {
-        self.recording == Recording::Idle && self.frames[self.current].is_done(&self.gpu)
+    pub(crate) fn staged(&self) -> bool {
+        self.recording == Recording::Uploads
     }
 
     pub(crate) fn stage_for_next_frame(&mut self) {

@@ -30,7 +30,7 @@ fn move_to(surface: &mut Surface, entered: Vec<u32>, outputs: &[Output]) {
 }
 
 impl State {
-    pub(super) fn update_surface_outputs(&mut self) {
+    pub(crate) fn update_surface_outputs(&mut self) {
         let settled = !self.boards.moving && self.workspaces.board_scale.is_none();
         let mut entered: HashMap<ObjectId, (Vec<u32>, f32)> = HashMap::new();
         for element in &self.scene.elements {
@@ -211,12 +211,21 @@ impl State {
     }
 
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
+        if let Some(shown) = self.output_mut(output) {
+            shown.settled = false;
+        }
         if self.visual_frame_due(output) {
             self.visuals.tick(time, self.idle.effects_resting());
         }
         let time = time.as_millis() as u32;
+        let new = self
+            .surfaces
+            .iter()
+            .filter(|(id, surface)| surface.standing == Standing::New && self.shown_on(id, output))
+            .map(|(id, _)| id);
         let seen: Vec<ObjectId> = self
             .awaiting_frame(output)
+            .chain(new)
             .chain(self.tandem_frames(output))
             .cloned()
             .chain(self.cursor_surface_on(output))
@@ -238,9 +247,10 @@ impl State {
         {
             return false;
         }
-        self.visual_frame_due(output)
+        self.damaged
+            || self.visual_frame_due(output)
             || self.output(output).is_some_and(|output| {
-                output.starved && (!output.damage.is_empty() || output.recolored)
+                output.settled || output.starved && (!output.damage.is_empty() || output.recolored)
             })
             || self.animating()
             || self.color.transitioning()

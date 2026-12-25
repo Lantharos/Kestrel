@@ -135,7 +135,12 @@ impl State {
             .iter()
             .filter(shown)
             .map(|element| PendingPiece {
-                texture: element.texture,
+                texture: self
+                    .surfaces
+                    .get(&element.surface)
+                    .filter(|_| element.live())
+                    .and_then(|surface| surface.content)
+                    .map_or(element.texture, |content| content.texture),
                 edge: element.edge,
                 rect: element.rect,
                 source: element.source,

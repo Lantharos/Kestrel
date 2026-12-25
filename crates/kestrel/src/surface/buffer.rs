@@ -438,6 +438,8 @@ impl State {
             buffer.release();
             false
         });
-        self.renderer.collect();
+        if !self.damaged {
+            self.renderer.collect();
+        }
     }
 }

@@ -99,8 +99,19 @@ impl GlassDrop {
 impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
         self.health.frame_started();
+        self.forget_scanouts(backend);
+        if !self.display_power.on {
+            for output in &mut self.outputs {
+                output.damage.clear();
+            }
+            return Ok(());
+        }
         if self.damaged {
+            if !self.scene_due(backend) {
+                return self.stage_uploads();
+            }
             let layout_changed = self.update_scene()?;
+            self.renderer.collect();
             self.track_pointers();
             self.update_remote_devices();
             if layout_changed {
@@ -110,13 +121,6 @@ impl State {
             if layout_changed || self.needs_visual_layout() {
                 self.visual_layout();
             }
-        }
-        self.forget_scanouts(backend);
-        if !self.display_power.on {
-            for output in &mut self.outputs {
-                output.damage.clear();
-            }
-            return Ok(());
         }
         if self.turning_finished() {
             self.finish_turning()?;
@@ -151,25 +155,8 @@ impl State {
                 }
             }
         }
-        if ready.is_empty()
-            && !self.captures_due()
-            && !self.sheet_samples_due()
-            && !self.software_cursor_waiting()
-            && !self.renderer.drawing()
-            && !self.needs_initial_upload()
-        {
-            if self.outputs.iter().any(|o| !o.damage.is_empty())
-                && self
-                    .surfaces
-                    .values()
-                    .any(|surface| surface.upload_pending())
-                && self.renderer.can_stage()
-            {
-                self.renderer.begin()?;
-                self.upload_surfaces()?;
-                self.renderer.stage_for_next_frame();
-            }
-            return Ok(());
+        if ready.is_empty() && !self.drawing_due() {
+            return self.stage_uploads();
         }
         self.renderer.begin()?;
         self.upload_software_cursor()?;
@@ -205,6 +192,38 @@ impl State {
             if let Some(key) = self.output_of_view(presentation.view) {
                 backend.present(key, presentation)?;
             }
+        }
+        Ok(())
+    }
+
+    fn scene_due(&self, backend: &Backend) -> bool {
+        self.drawing_due()
+            || self
+                .outputs
+                .iter()
+                .any(|output| !output.settled && backend.ready(output.key()))
+    }
+
+    fn drawing_due(&self) -> bool {
+        self.captures_due()
+            || self.sheet_samples_due()
+            || self.software_cursor_waiting()
+            || self.renderer.drawing()
+    }
+
+    fn stage_uploads(&mut self) -> Result<(), Error> {
+        let changing = self.damaged || self.outputs.iter().any(|o| !o.damage.is_empty());
+        if self.needs_initial_upload()
+            || changing
+                && !self.renderer.staged()
+                && self
+                    .surfaces
+                    .values()
+                    .any(|surface| surface.upload_pending())
+        {
+            self.renderer.begin()?;
+            self.upload_surfaces()?;
+            self.renderer.stage_for_next_frame();
         }
         Ok(())
     }
@@ -313,6 +332,7 @@ impl State {
                 let compact: Damage = output.damage.drain(..).collect();
                 output.damage.extend_from_slice(compact.regions());
             }
+            output.settled = output.damage.is_empty();
         }
         Ok(layout_changed)
     }

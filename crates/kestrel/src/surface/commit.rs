@@ -2,6 +2,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::gpu::dmabuf_sync;
+use crate::render::Damage;
 use crate::state::State;
 use crate::surface::damage::Mapping;
 use crate::surface::queue::Child;
@@ -189,6 +190,10 @@ impl State {
                     .chain(pending.damage.iter().copied())
                     .filter(|rect| !rect.is_empty()),
             );
+            if surface.damage.len() > Damage::CAPACITY {
+                let compact: Damage = surface.damage.drain(..).collect();
+                surface.damage.extend_from_slice(compact.regions());
+            }
             buffer_damage.extend(pending.damage.iter().map(|&rect| mapping.to_buffer(rect)));
         }
 
@@ -223,7 +228,22 @@ impl State {
         if !self.captures.sessions.is_empty() {
             self.capture_committed(id);
         }
+        self.unsettle(id);
         self.damaged = true;
+    }
+
+    fn unsettle(&mut self, id: &ObjectId) {
+        let Some(surface) = self
+            .surfaces
+            .get(id)
+            .filter(|surface| surface.standing != Standing::Hidden)
+        else {
+            return;
+        };
+        for output in &mut self.outputs {
+            output.settled &=
+                !surface.outputs.is_empty() && !surface.outputs.contains(&output.key());
+        }
     }
 
     fn apply_children(
