@@ -1,4 +1,6 @@
-use drm::control::{Device as _, Mode, ModeTypeFlags, connector};
+use std::cmp::Reverse;
+
+use drm::control::{Device as _, Mode, ModeFlags, ModeTypeFlags, connector};
 
 use crate::Error;
 use crate::backend::DisplayMode;
@@ -76,10 +78,18 @@ impl Monitor {
 
     pub(crate) fn best_mode(&self) -> Mode {
         let modes = self.info.modes();
+        let flagged = |mode: &Mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED);
+        let preferred = modes.iter().find(|mode| flagged(mode)).unwrap_or(&modes[0]);
         *modes
             .iter()
-            .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .unwrap_or(&modes[0])
+            .filter(|mode| {
+                mode.size() == preferred.size() && !mode.flags().contains(ModeFlags::INTERLACE)
+            })
+            .max_by_key(|mode| {
+                let hertz = (display_mode(mode).refresh + 500) / 1000;
+                (hertz, flagged(mode), Reverse(mode.clock()))
+            })
+            .unwrap_or(preferred)
     }
 }
 
