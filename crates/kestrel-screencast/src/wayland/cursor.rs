@@ -25,6 +25,8 @@ pub(crate) struct Bitmap {
     pub(crate) pixels: Vec<u8>,
 }
 
+type Shot = (Constraints, Vec<u8>, (i32, i32));
+
 pub(crate) struct CursorImage {
     image: ExtImageCopyCaptureSessionV1,
     target: Option<(Constraints, Shm, WlBuffer)>,
@@ -78,6 +80,33 @@ impl CursorImage {
             None => {}
         }
         Ok(())
+    }
+
+    /// The pointer's picture and its top left corner, when it is over what's captured.
+    pub(crate) fn shot(mut self, capture: &mut Capture) -> Result<Option<Shot>, Error> {
+        loop {
+            let cursor = capture.events.cursor.as_ref().expect("started");
+            let Some((x, y)) = cursor.position else {
+                return Ok(None);
+            };
+            let corner = (
+                x - cursor.announced_hotspot.0,
+                y - cursor.announced_hotspot.1,
+            );
+            match capture.events.pointer.outcome.take() {
+                Some(Outcome::Ready) => {
+                    return Ok(self
+                        .target
+                        .map(|(constraints, shm, _)| (constraints, shm.bytes().to_vec(), corner)));
+                }
+                Some(Outcome::Failed) => return Ok(None),
+                Some(Outcome::Pending) | None => {}
+            }
+            if self.frame.is_none() {
+                self.request(capture)?;
+            }
+            capture.queue.blocking_dispatch(&mut capture.events)?;
+        }
     }
 
     fn request(&mut self, capture: &mut Capture) -> Result<(), Error> {

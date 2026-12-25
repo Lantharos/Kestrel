@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::Error;
 use crate::wayland::capture::{Capture, Constraints};
+use crate::wayland::cursor::CursorImage;
 use crate::wayland::source::{CursorMode, Subject, Target};
 
 pub(crate) struct Image {
@@ -22,6 +23,12 @@ impl Image {
             if !constraints.alpha {
                 pixel[3] = u8::MAX;
             }
+            let alpha = u16::from(pixel[3]);
+            if (1..255).contains(&alpha) {
+                for channel in &mut pixel[..3] {
+                    *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
         }
         Self {
             width: constraints.size.0,
@@ -34,7 +41,7 @@ impl Image {
 pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), Error> {
     let paints_cursor = subject.cursor == CursorMode::Embedded;
     if path.is_dir() {
-        return save_each(&subject.targets, paints_cursor, path);
+        return save_each(subject, path);
     }
     let image = match subject.targets.as_slice() {
         [target] => {
@@ -61,21 +68,56 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
     write_png(path, &image, png::Compression::Balanced)
 }
 
-fn save_each(targets: &[Target], paints_cursor: bool, folder: &Path) -> Result<(), Error> {
-    for (index, target) in targets.iter().enumerate() {
-        let shot = Capture::new(target, paints_cursor).and_then(|mut capture| capture.shot());
-        let Ok((constraints, bgra)) = shot else {
+fn save_each(subject: &Subject, folder: &Path) -> Result<(), Error> {
+    for (index, target) in subject.targets.iter().enumerate() {
+        let Ok((image, pointer)) = shot_with_pointer(target, subject.cursor) else {
             continue;
         };
-        let image = Image::from_capture(&constraints, bgra);
         write_png(
             &folder.join(format!("{index}.png")),
             &image,
             png::Compression::Fastest,
         )?;
-        println!("{index} {} {}", image.width, image.height);
+        print!("{index} {} {}", image.width, image.height);
+        if let Some(Pointer { image, x, y }) = pointer {
+            write_png(
+                &folder.join(format!("{index}-pointer.png")),
+                &image,
+                png::Compression::Fastest,
+            )?;
+            print!(" {x} {y} {} {}", image.width, image.height);
+        }
+        println!();
     }
     Ok(())
+}
+
+struct Pointer {
+    image: Image,
+    x: i32,
+    y: i32,
+}
+
+fn shot_with_pointer(
+    target: &Target,
+    cursor: CursorMode,
+) -> Result<(Image, Option<Pointer>), Error> {
+    let mut capture = Capture::new(target, cursor == CursorMode::Embedded)?;
+    let pointer = match cursor {
+        CursorMode::Metadata => Some(CursorImage::start(&mut capture)?),
+        CursorMode::Hidden | CursorMode::Embedded => None,
+    };
+    let (constraints, bgra) = capture.shot()?;
+    let seen = match pointer {
+        Some(pointer) => pointer.shot(&mut capture)?,
+        None => None,
+    };
+    let pointer = seen.map(|(constraints, bgra, (x, y))| Pointer {
+        image: Image::from_capture(&constraints, bgra),
+        x,
+        y,
+    });
+    Ok((Image::from_capture(&constraints, bgra), pointer))
 }
 
 fn write_png(path: &Path, image: &Image, compression: png::Compression) -> Result<(), Error> {
