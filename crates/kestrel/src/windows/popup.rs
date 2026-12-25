@@ -268,19 +268,38 @@ impl State {
         }
     }
 
-    pub(crate) fn popup_over_pointer_layer(&self) -> Option<&super::Popup> {
-        let focus = self.seat.pointer_focus.as_ref()?;
-        self.windows.popups.iter().rev().find(|popup| {
-            popup.grabbed
-                && popup.mapped
-                && popup.parent.as_ref() == Some(focus)
-                && popup.surface.same_client_as(focus)
-                && self
-                    .windows
-                    .layers
-                    .iter()
-                    .any(|layer| layer.surface == *focus)
-        })
+    pub(crate) fn popup_over_layer(&self, layer: &ObjectId) -> Option<ObjectId> {
+        if !self
+            .windows
+            .layers
+            .iter()
+            .any(|known| known.surface == *layer)
+        {
+            return None;
+        }
+        self.windows
+            .popups
+            .iter()
+            .rev()
+            .find(|popup| {
+                popup.grabbed
+                    && popup.mapped
+                    && popup.parent.as_ref() == Some(layer)
+                    && popup.surface.same_client_as(layer)
+            })
+            .map(|popup| popup.surface.clone())
+    }
+
+    pub(crate) fn popup_parent_pressed(&mut self, popup: &ObjectId) {
+        if self
+            .windows
+            .popup(popup)
+            .is_some_and(|popup| popup.handles_parent_press)
+        {
+            self.dismiss_popups_above(popup);
+        } else {
+            self.dismiss_grabbed_popups();
+        }
     }
 
     pub(crate) fn dismiss_grabbed_popups(&mut self) -> bool {

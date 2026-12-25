@@ -334,15 +334,11 @@ impl State {
                 return;
             }
             if button == 0x110
-                && let Some(popup) = self.popup_over_pointer_layer()
+                && let Some(focus) = &self.seat.pointer_focus
+                && let Some(popup) = self.popup_over_layer(focus)
             {
-                let keep = popup.handles_parent_press.then(|| popup.surface.clone());
                 self.send_pointer_button(time, button, true);
-                if let Some(id) = keep {
-                    self.dismiss_popups_above(&id);
-                } else {
-                    self.dismiss_grabbed_popups();
-                }
+                self.popup_parent_pressed(&popup);
                 return;
             }
             if self.activate_under(self.seat.pointer_focus.clone()) {

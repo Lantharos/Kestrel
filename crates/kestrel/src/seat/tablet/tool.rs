@@ -258,7 +258,10 @@ impl State {
         if down {
             self.activation.pressed();
             self.cancel_held_shortcuts();
-            let swallowed = self.activate_under(focus.clone());
+            let popup = focus
+                .as_ref()
+                .and_then(|focus| self.popup_over_layer(focus));
+            let swallowed = popup.is_none() && self.activate_under(focus.clone());
             let serial = self.next_serial();
             if let Some(near) = self.tablets.near_mut(id) {
                 near.tip = true;
@@ -277,6 +280,9 @@ impl State {
                 }
             }
             self.tool_frame(id, &focus, time);
+            if let Some(popup) = popup {
+                self.popup_parent_pressed(&popup);
+            }
             return;
         }
         let swallowed = self.tablets.near_mut(id).is_some_and(|near| {

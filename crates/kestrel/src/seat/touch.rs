@@ -66,6 +66,9 @@ impl State {
 
     pub(crate) fn touch_at(&mut self, event: TouchEvent) {
         self.admin_touch(&event);
+        if matches!(event, TouchEvent::Down { .. }) {
+            self.activation.pressed();
+        }
         if self.board_touch(event) {
             return;
         }
@@ -122,7 +125,7 @@ impl State {
                     return;
                 };
                 let surface = points.swap_remove(index).surface;
-                let serial = self.next_serial();
+                let serial = self.touch_serial(&surface);
                 for touch in self.seat.touch.for_surface(&surface) {
                     touch.up(serial, time, slot);
                 }
@@ -149,18 +152,33 @@ impl State {
             }
         }
     }
+
+    fn touch_serial(&mut self, surface: &ObjectId) -> u32 {
+        let serial = self.next_serial();
+        if let Ok(client) = self.display.get_client(surface.clone()) {
+            self.activation.delivered(serial, client.id());
+        }
+        serial
+    }
+
     fn touch_down(&mut self, time: u32, slot: i32, position: (f64, f64)) {
+        self.cancel_held_shortcuts();
+        let first = self.seat.touch.points.is_empty();
         let target = self.scene.hit(&self.surfaces, position);
         if !self.lock.locked
             && self.windows.grab.is_none()
-            && self.seat.touch.points.is_empty()
+            && first
             && let Some(edge) = self.resize_edge_at(target.as_ref(), position)
         {
             self.focus(Some(edge.window.clone()));
             self.resize_at(&edge.window, edge.edges, position, Some(slot));
             return;
         }
-        if self.seat.touch.points.is_empty() && self.activate_under(target.clone()) {
+        let popup = target
+            .as_ref()
+            .filter(|_| first)
+            .and_then(|surface| self.popup_over_layer(surface));
+        if first && popup.is_none() && self.activate_under(target.clone()) {
             return;
         }
         let Some(surface) = target else {
@@ -174,7 +192,7 @@ impl State {
         ) else {
             return;
         };
-        let serial = self.next_serial();
+        let serial = self.touch_serial(&surface);
         for touch in self.seat.touch.for_surface(&surface) {
             touch.down(serial, time, &resource, slot, x, y);
         }
@@ -186,6 +204,9 @@ impl State {
             slot,
             surface,
         });
+        if let Some(popup) = popup {
+            self.popup_parent_pressed(&popup);
+        }
     }
 
     pub(crate) fn grab_touch(

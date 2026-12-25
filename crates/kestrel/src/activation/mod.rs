@@ -74,12 +74,16 @@ impl Activation {
     }
 
     pub(crate) fn answers_input(&self, serial: u32, client: &ClientId) -> bool {
-        self.recent
+        let mut latest_first = self
+            .recent
             .iter()
-            .rfind(|delivery| delivery.client == *client)
-            .is_some_and(|delivery| {
-                delivery.serial == serial && (delivery.shortcut || delivery.inputs == self.inputs)
-            })
+            .rev()
+            .filter(|delivery| delivery.client == *client)
+            .enumerate();
+        latest_first.any(|(age, delivery)| {
+            delivery.serial == serial
+                && (delivery.inputs == self.inputs || delivery.shortcut && age == 0)
+        })
     }
 
     pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
