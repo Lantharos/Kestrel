@@ -1,5 +1,6 @@
 mod events;
 mod faults;
+mod pacing;
 mod session;
 
 use wayland_server::Display;
@@ -25,6 +26,7 @@ use crate::wayland::{self, ClientState, Flusher, Listener};
 use crate::xwayland::Xwayland;
 use events::handle_events;
 pub(crate) use faults::Faults;
+pub(crate) use pacing::{Pace, Pacing};
 use session::Session;
 
 pub(crate) fn run(options: Options) -> Result<(), Error> {
@@ -101,6 +103,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.withdrawn.timer.fd(), crate::poller::WITHDRAWN)?;
+    state
+        .poller
+        .watch(state.pacing.timer.fd(), crate::poller::PACE)?;
     state
         .poller
         .watch(state.cursor_animation.fd(), crate::poller::CURSOR)?;
@@ -189,20 +194,29 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         for &key in &keys {
             backend.set_variable_refresh(key, state.wants_variable_refresh(key));
         }
-        flusher.flush(&state.poller);
-        let started_over = state.draw(&mut backend)?;
-        if let Some(profile) = &mut state.health.profile {
+        let holds_back = state.holds_back(&backend);
+        if !holds_back {
+            flusher.flush(&state.poller);
+        }
+        let started_over = state.draw(&mut backend, holds_back)?;
+        if !holds_back && let Some(profile) = &mut state.health.profile {
             profile.defer_input(&state.outputs);
         }
-        backend.flush_updates();
+        backend.flush_updates(|key| state.output(key).is_some_and(|output| output.pace.held));
         let pending = backend.take_pending();
         let settled = pending.is_empty() && !started_over;
         handle_events(&mut state, pending);
         state.health.flushed();
         state.announce_lock();
         state.schedule_note();
+        for output in &mut state.outputs {
+            if !backend.ready(output.key()) {
+                output.pace.committed();
+            }
+        }
         for &key in &keys {
-            if backend.ready(key) && state.wants_frame(key) {
+            let held = state.output(key).is_some_and(|output| output.pace.held);
+            if !held && backend.ready(key) && state.wants_frame(key) {
                 backend.request_frame(key);
             }
         }
@@ -245,6 +259,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 crate::poller::DISPLAY_TRIAL => state.abandon_trial(),
                 crate::poller::CURSOR => state.cursor_frame_due(),
                 crate::poller::WITHDRAWN => state.remove_withdrawn(),
+                crate::poller::PACE => state.pacing.due(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();

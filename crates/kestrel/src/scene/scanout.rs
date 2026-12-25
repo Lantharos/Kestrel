@@ -88,9 +88,11 @@ impl State {
         }
         self.renderer.invalidate_view(view);
         self.queue_presentation(index, crate::health::FramePath::Scanout);
-        self.outputs[index].damage.clear();
-        self.outputs[index].recolored = false;
-        self.outputs[index].lifted.clear();
+        let output = &mut self.outputs[index];
+        output.damage.clear();
+        output.recolored = false;
+        output.lifted.clear();
+        output.pace.direct = true;
         Ok(true)
     }
 

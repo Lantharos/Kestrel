@@ -22,6 +22,18 @@ impl Vblank {
 }
 
 impl Head {
+    pub(super) fn blanking(&self) -> Option<Duration> {
+        if self.modeset || self.vrr {
+            return None;
+        }
+        let (_, _, columns) = self.mode.hsync();
+        let (_, _, lines) = self.mode.vsync();
+        let hidden = u64::from(columns) * u64::from(lines.saturating_sub(self.mode.size().1));
+        Some(Duration::from_micros(
+            hidden * 1000 / u64::from(self.mode.clock().max(1)),
+        ))
+    }
+
     pub(super) fn request_vblank(&mut self, card: &Card) {
         if self.busy() || self.modeset || self.asleep || self.vblank != Vblank::Unwanted {
             return;

@@ -2,8 +2,8 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use rustix::time::{
-    ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, clock_gettime,
-    timerfd_create, timerfd_settime,
+    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+    timerfd_settime,
 };
 use wayland_server::protocol::wl_output::Transform;
 
@@ -15,6 +15,7 @@ use crate::render::Presentation;
 use crate::seat::DEFAULT_SHAPE;
 use crate::state::{CursorRequest, State};
 use crate::surface::Shown;
+use crate::timer::monotonic;
 
 const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const REFRESH_MILLIHERTZ: u32 = 60_000;
@@ -24,7 +25,7 @@ pub(crate) struct Headless {
     size: (u32, u32),
     main_device: u64,
     timer: OwnedFd,
-    armed: bool,
+    tick: Option<Duration>,
     pending: Vec<Event>,
     waiting: Vec<Waiting>,
     sequence: u64,
@@ -35,7 +36,8 @@ pub(crate) struct Headless {
 
 #[derive(Clone, Copy, Default)]
 struct Waiting {
-    frame: bool,
+    vblank: bool,
+    flip: bool,
     released: Option<(u32, u64)>,
 }
 
@@ -53,7 +55,7 @@ impl Headless {
                 TimerfdClockId::Monotonic,
                 TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
             )?,
-            armed: false,
+            tick: None,
             pending: Vec::new(),
             waiting: vec![Waiting::default()],
             sequence: 0,
@@ -111,33 +113,40 @@ impl Headless {
     pub(crate) fn ready(&self, output: u32) -> bool {
         self.waiting
             .get(output as usize)
-            .is_some_and(|waiting| !waiting.frame)
+            .is_some_and(|waiting| !waiting.flip)
     }
 
     pub(crate) fn present(&mut self, output: u32, presentation: Presentation) {
         if let Some(waiting) = self.waiting.get_mut(output as usize) {
+            waiting.flip = true;
             waiting.released = Some((presentation.target, presentation.release));
+            self.arm();
         }
-        self.request_frame(output);
     }
 
     pub(crate) fn request_frame(&mut self, output: u32) {
-        let Some(waiting) = self.waiting.get_mut(output as usize) else {
-            return;
-        };
-        waiting.frame = true;
-        if !self.armed {
-            self.armed = true;
-            let spec = Itimerspec {
-                it_interval: Timespec {
-                    tv_sec: 0,
-                    tv_nsec: 0,
-                },
-                it_value: Timespec::try_from(FRAME).expect("a frame fits a timespec"),
-            };
-            timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-                .expect("the frame timer can always be armed");
+        if let Some(waiting) = self.waiting.get_mut(output as usize) {
+            waiting.vblank = true;
+            self.arm();
         }
+    }
+
+    fn arm(&mut self) {
+        if self.tick.is_some() {
+            return;
+        }
+        let passed = monotonic().as_nanos() / FRAME.as_nanos();
+        let tick = Duration::from_nanos((FRAME.as_nanos() * (passed + 1)) as u64);
+        self.tick = Some(tick);
+        let spec = Itimerspec {
+            it_interval: Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: Timespec::try_from(tick).expect("a tick fits a timespec"),
+        };
+        timerfd_settime(&self.timer, TimerfdTimerFlags::ABSTIME, &spec)
+            .expect("the frame timer can always be armed");
     }
 
     pub(crate) fn dispatch(&mut self) -> Result<Vec<Event>, Error> {
@@ -146,32 +155,32 @@ impl Headless {
         if rustix::io::read(&self.timer, &mut expirations).is_err() {
             return Ok(events);
         }
-        self.armed = false;
+        let Some(time) = self.tick.take() else {
+            return Ok(events);
+        };
         self.sequence += 1;
-        let time = now();
         let sequence = self.sequence;
-        events.extend(
-            self.waiting
-                .iter_mut()
-                .enumerate()
-                .filter(|(_, waiting)| waiting.frame)
-                .map(|(output, waiting)| {
-                    waiting.frame = false;
-                    Event::Frame {
-                        output: output as u32,
+        for (output, waiting) in self.waiting.iter_mut().enumerate() {
+            let output = output as u32;
+            let waited = std::mem::take(waiting);
+            if waited.flip {
+                events.push(Event::Frame {
+                    output,
+                    time,
+                    released: waited.released,
+                    left_screen: Vec::new(),
+                    shown: Some(Shown {
                         time,
-                        released: waiting.released.take(),
-                        left_screen: Vec::new(),
-                        shown: Some(Shown {
-                            time,
-                            sequence,
-                            hardware: false,
-                            zero_copy: false,
-                            torn: false,
-                        }),
-                    }
-                }),
-        );
+                        sequence,
+                        hardware: false,
+                        zero_copy: false,
+                        torn: false,
+                    }),
+                });
+            } else if waited.vblank {
+                events.push(Event::Vblank { output, time });
+            }
+        }
         Ok(events)
     }
 
@@ -209,9 +218,4 @@ fn render_node() -> Result<u64, Error> {
         .first()
         .ok_or("this computer has no GPU render node")?;
     Ok(rustix::fs::stat(node)?.st_rdev)
-}
-
-fn now() -> Duration {
-    let time = clock_gettime(ClockId::Monotonic);
-    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }

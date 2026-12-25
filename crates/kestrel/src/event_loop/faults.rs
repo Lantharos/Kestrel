@@ -25,8 +25,10 @@ impl State {
         }
     }
 
-    pub(super) fn draw(&mut self, backend: &mut Backend) -> Result<bool, Error> {
+    pub(super) fn draw(&mut self, backend: &mut Backend, holds_back: bool) -> Result<bool, Error> {
+        self.health.frame_started();
         if !self.faults.gpu_lost
+            && !holds_back
             && let Err(error) = self.render(backend)
         {
             self.faults.lost_frames += 1;

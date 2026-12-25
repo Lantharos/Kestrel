@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use rustix::time::{ClockId, clock_gettime};
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::{
     Kind, WpPresentationFeedback,
 };
@@ -8,6 +7,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
+use crate::timer::monotonic;
 
 #[derive(Default)]
 pub(crate) struct PendingTiming {
@@ -112,8 +112,7 @@ impl State {
     }
 
     pub(super) fn makes_next_refresh(&self, id: &ObjectId, target: Duration) -> bool {
-        let time = clock_gettime(ClockId::Monotonic);
-        let now = Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
+        let now = monotonic();
         self.outputs
             .iter()
             .any(|output| target <= output.next_refresh(now) && self.shown_on(id, output.key()))

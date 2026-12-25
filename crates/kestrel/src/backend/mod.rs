@@ -14,6 +14,8 @@ pub(crate) use planes::{Placed, Placement};
 pub(crate) use tablet::TabletEvent;
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
+use std::time::Duration;
+
 use crate::Error;
 use crate::color::Correction;
 use crate::poller::{BACKEND, KEYS, Poller};
@@ -341,9 +343,24 @@ impl Backend {
         }
     }
 
-    pub(crate) fn flush_updates(&mut self) {
+    pub(crate) fn blanking(&self, output: u32) -> Option<Duration> {
+        match self {
+            Self::Host(_) => None,
+            Self::Headless(_) => Some(Duration::ZERO),
+            Self::Native(native) => native.blanking(output),
+        }
+    }
+
+    pub(crate) fn updates_pending(&self, output: u32) -> bool {
+        match self {
+            Self::Host(_) | Self::Headless(_) => false,
+            Self::Native(native) => native.updates_pending(output),
+        }
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
         if let Self::Native(native) = self {
-            native.flush_updates();
+            native.flush_updates(held);
         }
     }
 

@@ -31,6 +31,7 @@ pub(crate) use xdg::create_global as create_xdg_global;
 
 use crate::Error;
 use crate::backend::OutputInfo;
+use crate::event_loop::Pace;
 use crate::rect::Rect;
 use crate::render::Renderer;
 use crate::scene::Lifted;
@@ -56,6 +57,7 @@ pub(crate) struct Output {
     pub(crate) recolored: bool,
     pub(crate) wallpaper_changed: bool,
     pub(crate) refreshed: Duration,
+    pub(crate) pace: Pace,
     default_scale_120: u32,
 }
 
@@ -89,6 +91,7 @@ impl Output {
             recolored: false,
             wallpaper_changed: true,
             refreshed: Duration::ZERO,
+            pace: Pace::default(),
             default_scale_120,
         };
         output.apply_scale();

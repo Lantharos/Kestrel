@@ -65,6 +65,9 @@ fn handle_event(state: &mut State, event: Event) -> Result<(), Error> {
             if let Some(shown) = shown {
                 state.presented(output, shown);
             }
+            if let Some(output) = state.output_mut(output) {
+                output.pace.refreshed(time, output.refresh_interval());
+            }
             state.release_barriers(output);
             state.release_timed(output, time);
             state.damaged |= state.animating();

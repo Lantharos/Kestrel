@@ -88,7 +88,7 @@ impl GlassDrop {
 
 impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
-        self.health.frame_started();
+        self.pacing.drawing();
         if self.damaged {
             let layout_changed = self.update_scene()?;
             self.track_pointers();
@@ -118,9 +118,11 @@ impl State {
         let mut ready = Vec::new();
         for index in 0..self.outputs.len() {
             let output = &mut self.outputs[index];
-            if output.damage.is_empty() && !output.recolored || !backend.ready(output.key()) {
+            let changed = !output.damage.is_empty() || output.recolored;
+            if !changed || output.pace.held || !backend.ready(output.key()) {
                 continue;
             }
+            output.pace.direct = false;
             let key = output.key();
             if self.handoff.hold(output, &self.lock, &self.scene) {
                 output.damage.clear();
@@ -495,7 +497,7 @@ impl State {
     pub(crate) fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {
         self.faults.frame_submitted();
         let token = self.poller.own(fence.try_clone()?)?;
-        self.frame_tokens.insert(token);
+        self.frame_tokens.insert(token, self.pacing.began);
         self.visuals.monitor.submitted(token);
         self.frame_fences.push_back((self.renderer.serial(), fence));
         while self.frame_fences.len() > KEPT_FENCES {
@@ -505,9 +507,10 @@ impl State {
     }
 
     pub(crate) fn frame_finished(&mut self, token: u64) -> bool {
-        if !self.frame_tokens.remove(&token) {
+        let Some(began) = self.frame_tokens.remove(&token) else {
             return false;
-        }
+        };
+        self.pacing.finished(began);
         self.check_effects(token);
         self.poller.forget(token);
         self.release_finished();

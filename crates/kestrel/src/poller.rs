@@ -37,7 +37,8 @@ pub(crate) const WALLPAPER: u64 = TANDEM_TIMER + 1;
 pub(crate) const DISPLAY_TRIAL: u64 = WALLPAPER + 1;
 pub(crate) const CURSOR: u64 = DISPLAY_TRIAL + 1;
 pub(crate) const WITHDRAWN: u64 = CURSOR + 1;
-pub(crate) const CLIENT_READY: u64 = WITHDRAWN + 1;
+pub(crate) const PACE: u64 = WITHDRAWN + 1;
+pub(crate) const CLIENT_READY: u64 = PACE + 1;
 const FIRST_DYNAMIC: u64 = CLIENT_READY + 1;
 
 pub(crate) struct Poller {

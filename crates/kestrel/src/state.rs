@@ -3,13 +3,13 @@ use crate::activation::Activation;
 use crate::backend::cursor::{Animation, Theme};
 use crate::capture::Captures;
 use crate::color::Color;
-use crate::event_loop::Faults;
+use crate::event_loop::{Faults, Pacing};
 use crate::motion::Motions;
 use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeThrough, Settings};
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1;
 
 use wayland_protocols::wp::linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1;
@@ -62,7 +62,7 @@ pub(crate) struct State {
     pub(crate) orphaned_textures: HashSet<TextureId>,
     pub(crate) dmabuf_feedback: DmabufFeedback,
     pub(crate) frame_fences: VecDeque<(u64, OwnedFd)>,
-    pub(crate) frame_tokens: HashSet<u64>,
+    pub(crate) frame_tokens: HashMap<u64, Duration>,
     pub(crate) releases: Vec<(u64, WlBuffer)>,
     pub(crate) blockers: HashMap<u64, ObjectId>,
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
@@ -126,6 +126,7 @@ pub(crate) struct State {
     pub(crate) visuals: crate::visuals::Visuals,
     pub(crate) health: Health,
     pub(crate) faults: Faults,
+    pub(crate) pacing: Pacing,
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
     pub(crate) workspaces: Workspaces,
@@ -175,7 +176,7 @@ impl State {
             orphaned_textures: HashSet::new(),
             dmabuf_feedback,
             frame_fences: VecDeque::new(),
-            frame_tokens: HashSet::new(),
+            frame_tokens: HashMap::new(),
             releases: Vec::new(),
             blockers: HashMap::new(),
             syncobj_surfaces: HashMap::new(),
@@ -242,6 +243,7 @@ impl State {
             recovery,
             health,
             faults: Faults::default(),
+            pacing: Pacing::new()?,
             visuals,
             color: Color::default(),
             display_power: DisplayPower::default(),

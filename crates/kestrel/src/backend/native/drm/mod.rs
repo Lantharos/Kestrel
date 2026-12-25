@@ -25,7 +25,7 @@ use crate::color::Correction;
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::surface::Shown;
-use crate::timer::Timer;
+use crate::timer::{Timer, monotonic};
 pub(crate) use connectors::Detect;
 use device::Card;
 use head::{Flipped, Head};
@@ -109,9 +109,8 @@ impl Drm {
     }
 
     pub(crate) fn ready(&self, key: u32) -> bool {
-        self.heads
-            .iter()
-            .any(|head| head.key() == key && !head.busy() && !head.asleep)
+        self.head(key)
+            .is_some_and(|head| !head.busy() && !head.asleep)
     }
 
     pub(crate) fn set_color(&mut self, key: u32, correction: &Correction) -> Result<bool, Error> {
@@ -203,7 +202,7 @@ impl Drm {
     }
 
     fn redraw(&mut self, key: u32, released: Option<(u32, u64)>, dropped: Vec<u64>) {
-        let Some(head) = self.heads.iter().find(|head| head.key() == key) else {
+        let Some(head) = self.head(key) else {
             return;
         };
         self.pending.push(Event::OutputChanged(head.info.clone()));
@@ -221,7 +220,7 @@ impl Drm {
             if head.vblank_due(due) {
                 events.push(Event::Vblank {
                     output: key,
-                    time: now(),
+                    time: monotonic(),
                 });
             }
             let Some(waiting) = head.waiting.take_if(|waiting| waiting.until <= due) else {
@@ -390,10 +389,22 @@ impl Drm {
         self.arm_retry();
     }
 
-    pub(crate) fn flush_updates(&mut self) {
+    fn head(&self, key: u32) -> Option<&Head> {
+        self.heads.iter().find(|head| head.key() == key)
+    }
+
+    pub(crate) fn blanking(&self, key: u32) -> Option<Duration> {
+        self.head(key)?.blanking()
+    }
+
+    pub(crate) fn updates_pending(&self, key: u32) -> bool {
+        self.head(key).is_some_and(Head::updates_pending)
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
         for index in 0..self.heads.len() {
             let head = &mut self.heads[index];
-            if !head.flush_updates(&self.card) {
+            if !held(head.key()) && !head.flush_updates(&self.card) {
                 let key = head.key();
                 self.redraw(key, None, Vec::new());
             }
@@ -419,7 +430,7 @@ fn stop_waiting(head: &mut Head, events: &mut Vec<Event>) {
 fn unshown(output: u32, released: Option<(u32, u64)>, left_screen: Vec<u64>) -> Event {
     Event::Frame {
         output,
-        time: now(),
+        time: monotonic(),
         released,
         left_screen,
         shown: None,
@@ -437,11 +448,6 @@ fn settle(head: &mut Head, events: &mut Vec<Event>) {
                 accepted,
             }),
     );
-}
-
-fn now() -> Duration {
-    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
 impl Drop for Drm {

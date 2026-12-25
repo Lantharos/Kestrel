@@ -9,6 +9,7 @@ use std::cmp::Reverse;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use libseat::SeatEvent;
 
@@ -259,9 +260,17 @@ impl Native {
         }
     }
 
-    pub(crate) fn flush_updates(&mut self) {
+    pub(crate) fn blanking(&self, output: u32) -> Option<Duration> {
+        self.drm.blanking(output)
+    }
+
+    pub(crate) fn updates_pending(&self, output: u32) -> bool {
+        self.drm.updates_pending(output)
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
         if self.session.borrow().active() {
-            self.drm.flush_updates();
+            self.drm.flush_updates(held);
         }
     }
 

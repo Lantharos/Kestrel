@@ -170,6 +170,7 @@ impl State {
             return;
         }
         if let Some(owner) = &self.lock.owner
+            && !(self.damaged && self.display_power.on)
             && self.outputs.iter().all(|output| output.damage.is_empty())
         {
             owner.locked();
