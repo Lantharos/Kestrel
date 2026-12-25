@@ -21,6 +21,7 @@ use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use blur::Material;
 pub(crate) use frosted::{Frosting, Wallpaper};
+pub(crate) use glass::hide_covered_glass;
 pub(crate) use lens::{GlassLens, Lenses};
 pub(crate) use output::{Damage, NewTarget, Slot};
 pub(crate) use present::Rendered;
@@ -76,6 +77,7 @@ pub(crate) struct DrawItem {
     pub(crate) shape: Option<Shape>,
     pub(crate) shadow: Option<ShadowDraw>,
     pub(crate) see_through: Option<SeeThroughDraw>,
+    pub(crate) solid: Vec<Rect>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -114,6 +116,7 @@ impl DrawItem {
             shape: None,
             shadow: None,
             see_through: None,
+            solid: Vec::new(),
         }
     }
 

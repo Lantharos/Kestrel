@@ -7,39 +7,22 @@ mod snapshot;
 mod spin;
 mod target;
 mod turn;
+mod visible;
 
 pub(crate) use spin::{Picture, Spin};
 pub(crate) use target::TargetDraw;
 pub(crate) use turn::Turn;
+pub(super) use visible::cut;
 
 use ash::vk;
 
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
-use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
+use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
 use glass::GlassCut;
-
-impl DrawItem {
-    fn covers(&self, regions: &[Rect]) -> bool {
-        let area = self.destination;
-        self.opacity >= 1.0
-            && self.spin == UPRIGHT
-            && self.glass.is_none()
-            && self.effect.is_none()
-            && self.edge.is_none()
-            && self.shape.is_none()
-            && self.see_through.is_none()
-            && regions.iter().all(|rect| {
-                area.x <= rect.x0 as f32
-                    && area.y <= rect.y0 as f32
-                    && area.x + area.width >= rect.x1 as f32
-                    && area.y + area.height >= rect.y1 as f32
-            })
-    }
-}
 
 pub(crate) struct Access {
     layout: vk::ImageLayout,
@@ -215,57 +198,24 @@ impl<'a> Draw<'a> {
         regions: &[Rect],
         clear: [f32; 4],
     ) {
-        let mut sampled = Vec::new();
-        for (index, item) in items.iter().enumerate().rev() {
-            if self.capturing
-                && !item.bar
-                && item.effect.as_ref().is_some_and(|effect| !effect.captured)
-            {
-                continue;
-            }
-            let bounds = item.bounds();
-            if regions
-                .iter()
-                .all(|&area| bounds.intersect(area).is_empty())
-                || !self.filled(item)
-            {
-                continue;
-            }
-            sampled.push(item);
-            if index != 0
-                && item.covers(regions)
-                && self.renderer.textures.get(item.texture).format.opaque
-            {
-                break;
-            }
-        }
-        sampled.reverse();
-        let mut imported: Vec<TextureId> = sampled
+        let visible: Vec<(Rect, Vec<&DrawItem>)> = regions
             .iter()
+            .map(|&region| (region, self.visible(items, region)))
+            .collect();
+        let sampled = || visible.iter().flat_map(|(_, items)| items);
+        let mut imported: Vec<TextureId> = sampled()
             .flat_map(|item| item.textures())
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
             .collect();
         imported.sort_unstable();
         imported.dedup();
         self.acquire_all(&imported);
-        if let [region] = regions {
-            self.draw(image, view, &sampled, *region, clear);
-        } else {
-            let mut visible = Vec::with_capacity(sampled.len());
-            for &region in regions {
-                visible.clear();
-                visible.extend(
-                    sampled
-                        .iter()
-                        .copied()
-                        .filter(|item| !item.bounds().intersect(region).is_empty()),
-                );
-                self.draw(image, view, &visible, region, clear);
-            }
+        for (region, items) in &visible {
+            self.draw(image, view, items, *region, clear);
         }
         self.release_all(&imported);
         let serial = self.renderer.serial;
-        for item in &sampled {
+        for item in sampled() {
             for id in item.textures() {
                 self.renderer.textures.get_mut(id).last_used = serial;
             }
@@ -275,10 +225,6 @@ impl<'a> Draw<'a> {
                 }
             }
         }
-    }
-
-    fn filled(&self, item: &DrawItem) -> bool {
-        item.textures().all(|id| self.renderer.textures.filled(id))
     }
 
     fn draw(

@@ -5,10 +5,11 @@ use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 use crate::Error;
 use crate::backend::Backend;
 use crate::gpu::unless_lost;
-use crate::output::Output;
+use crate::output::{Output, oriented};
 use crate::rect::{Area, Rect};
 use crate::render::{
     Damage, DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Rendered, Slot, Wallpaper,
+    hide_covered_glass,
 };
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
@@ -226,6 +227,8 @@ impl State {
         self.visuals
             .windows
             .compose(&mut self.renderer, key, &mut items)?;
+        let (width, height) = oriented(output.transform, output.info.mode);
+        hide_covered_glass(&mut items, Rect::new(0, 0, width as i32, height as i32));
         self.renderer.stage_lenses(&mut items)?;
         let pass = Pass {
             items: &items,
@@ -369,7 +372,18 @@ impl State {
                         };
                         look.shape(area, scale)
                     });
+                let shape = shape.map(|shape| placed_shape(shape, origin, scale));
+                let effect = if target_windows || !self.motions.ghosts.is_empty() {
+                    self.transition_effect(element)
+                } else {
+                    None
+                };
                 DrawItem {
+                    solid: if effect.is_some() {
+                        Vec::new()
+                    } else {
+                        self.solid(element, shape, place)
+                    },
                     texture: element.texture,
                     spin: [1., 0.],
                     pixelated: false,
@@ -387,11 +401,7 @@ impl State {
                             .layers
                             .iter()
                             .any(|layer| layer.surface == element.surface),
-                    effect: if target_windows || !self.motions.ghosts.is_empty() {
-                        self.transition_effect(element)
-                    } else {
-                        None
-                    },
+                    effect,
                     window: if target_windows {
                         element
                             .window
@@ -456,7 +466,7 @@ impl State {
                             frost: self.glass_choice.rina_frost,
                         }
                     }),
-                    shape: shape.map(|shape| placed_shape(shape, origin, scale)),
+                    shape,
                     shadow: element
                         .look
                         .filter(|_| element.shadow)

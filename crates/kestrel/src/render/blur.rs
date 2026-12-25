@@ -94,6 +94,7 @@ pub(crate) struct BlurImages {
     pub(super) retained: Vec<super::backdrop::Backdrop>,
     filters: HashMap<(usize, u32), Filter>,
     last_glass: u64,
+    last_backdrop: u64,
     pub(crate) backdrop: Option<Level>,
     pub(crate) frosted: Frosted,
 }
@@ -151,9 +152,12 @@ impl BlurImages {
             self.retained.clear();
             retired.append(&mut self.levels);
         }
-        if !backdrop {
+        if backdrop {
+            self.last_backdrop = serial;
+        } else if serial - self.last_backdrop > WARM_FRAMES {
             retired.extend(self.backdrop.take());
-        } else if self.backdrop.is_none() {
+        }
+        if backdrop && self.backdrop.is_none() {
             let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
             self.backdrop = Some(Level::new(gpu, size, format, usage)?);
         }

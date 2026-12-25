@@ -153,7 +153,11 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 pending.input = Some(region.as_ref().map(region_snapshot));
             }
             wl_surface::Request::SetOpaqueRegion { region } => {
-                pending.opaque = Some(region.as_ref().map(region_snapshot));
+                pending.opaque = Some(
+                    region
+                        .as_ref()
+                        .and_then(|region| region_snapshot(region).exact()),
+                );
             }
             wl_surface::Request::SetBufferScale { scale } => {
                 if !(1..=16).contains(&scale) {

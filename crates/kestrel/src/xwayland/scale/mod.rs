@@ -33,7 +33,7 @@ impl Pending {
             *input = input.scale_down(scale);
         }
         if let Some(Some(opaque)) = &mut self.opaque {
-            *opaque = opaque.scale_down(scale);
+            *opaque = opaque.shrink_down(scale);
         }
         if let Some(Some(source)) = &mut self.viewport_source {
             let scale = f64::from(scale);

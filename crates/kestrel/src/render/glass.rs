@@ -1,5 +1,6 @@
 use crate::Error;
 use crate::rect::Rect;
+use crate::render::draw::cut;
 use crate::render::{Damage, DrawItem, GlassDraw, Material, Renderer};
 
 impl Renderer {
@@ -34,6 +35,11 @@ impl GlassDraw {
             .fold(Rect::default(), |all, piece| all.union(piece.rect))
     }
 
+    pub(super) fn reads(&self) -> impl Iterator<Item = Rect> {
+        let reach = self.material.reach(self.frost);
+        self.rects().into_iter().map(move |rect| rect.grow(reach))
+    }
+
     fn rects(&self) -> Vec<Rect> {
         if self.wallpaper {
             return Vec::new();
@@ -43,6 +49,27 @@ impl GlassDraw {
             Material::Luca | Material::Maris => {
                 self.pieces.iter().map(|piece| piece.rect).collect()
             }
+        }
+    }
+}
+
+pub(crate) fn hide_covered_glass(items: &mut [DrawItem], full: Rect) {
+    for index in 0..items.len() {
+        let (item, above) = items[index..].split_first_mut().expect("in bounds");
+        let Some(mut open) = item.glass.as_ref().map(GlassDraw::rects) else {
+            continue;
+        };
+        if open.is_empty() {
+            continue;
+        }
+        for rect in &mut open {
+            *rect = rect.intersect(full);
+        }
+        for &solid in above.iter().flat_map(|item| &item.solid) {
+            cut(&mut open, solid);
+        }
+        if open.iter().all(|rect| rect.is_empty()) {
+            item.glass = None;
         }
     }
 }

@@ -5,6 +5,7 @@ const MAX_RECTS: usize = 128;
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Region {
     rects: Vec<Rect>,
+    rough: bool,
 }
 
 impl Region {
@@ -17,6 +18,7 @@ impl Region {
             .iter()
             .fold(Rect::default(), |all, &rect| all.union(rect));
         self.rects.clear();
+        self.rough = true;
         if !bounds.is_empty() {
             self.rects.push(bounds);
         }
@@ -67,7 +69,11 @@ impl Region {
                 area += i64::from(piece.width()) * i64::from(piece.height());
             }
         }
-        area == i64::from(rect.width()) * i64::from(rect.height())
+        !self.rough && area == i64::from(rect.width()) * i64::from(rect.height())
+    }
+
+    pub(crate) fn exact(self) -> Option<Self> {
+        (!self.rough).then_some(self)
     }
 
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
@@ -80,6 +86,19 @@ impl Region {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.rects.is_empty()
+    }
+
+    pub(crate) fn shrink_down(&self, divisor: i32) -> Self {
+        let mut scaled = Self::default();
+        for rect in &self.rects {
+            scaled.add(Rect {
+                x0: (rect.x0 + divisor - 1).div_euclid(divisor),
+                y0: (rect.y0 + divisor - 1).div_euclid(divisor),
+                x1: rect.x1.div_euclid(divisor),
+                y1: rect.y1.div_euclid(divisor),
+            });
+        }
+        scaled
     }
 
     pub(crate) fn scale_down(&self, divisor: i32) -> Self {
