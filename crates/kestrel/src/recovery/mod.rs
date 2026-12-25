@@ -9,26 +9,24 @@ use std::cell::Cell;
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File};
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kestrel_protocols::activation::server::kestrel_activation_v1::KestrelActivationV1;
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
+use rustix::process::Pid;
 
 use wayland_server::Resource;
 
 use crate::Error;
 use crate::poller::Poller;
 use crate::state::State;
+use crate::timer::Timer;
 use returning::Returning;
 
 const RESTARTED: &str = "KESTREL_RESTARTED";
 const LOCKED: &str = "locked";
+const SESSION: &str = "session";
 const NOTE_AFTER: Duration = Duration::from_millis(500);
 
 pub(crate) struct Recovery {
@@ -36,14 +34,14 @@ pub(crate) struct Recovery {
     pub(crate) writer: Writer,
     changed: Cell<bool>,
     unpublished: Cell<bool>,
-    timer: OwnedFd,
+    timer: Timer,
     token: u64,
-    armed: bool,
     returning: Returning,
     lost: Vec<String>,
     reopener: Option<KestrelActivationV1>,
     pub(crate) locked_before: bool,
     pub(crate) restarted: bool,
+    pub(crate) session: Option<Pid>,
 }
 
 impl Recovery {
@@ -61,14 +59,18 @@ impl Recovery {
             .recursive(true)
             .mode(0o700)
             .create(&folder)?;
-        let restarted = env::var_os(RESTARTED).is_some();
+        let session_note = folder.join(SESSION);
+        let noted = env::var_os(RESTARTED).and_then(|_| fs::read_to_string(&session_note).ok());
         unsafe { env::remove_var(RESTARTED) };
+        let restarted = noted.is_some();
+        let running = noted.and_then(|pid| Pid::from_raw(pid.parse().ok()?));
         let locked = folder.join(LOCKED);
         let (returning, lost, locked_before) = if restarted {
             let (returning, lost) = Returning::after_crash(note::read(&folder), poller);
             (returning, lost, locked.exists())
         } else {
             let _ = fs::remove_file(&locked);
+            let _ = fs::remove_file(&session_note);
             let (returning, lost) = Returning::at_login(if session {
                 session::read(reopen)
             } else {
@@ -76,12 +78,9 @@ impl Recovery {
             });
             (returning, lost, false)
         };
-        let timer = timerfd_create(
-            TimerfdClockId::Monotonic,
-            TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-        )?;
+        let timer = Timer::new()?;
         let token = poller.reserve();
-        poller.watch(&timer, token)?;
+        poller.watch(timer.fd(), token)?;
         let mut recovery = Self {
             writer: Writer::start(folder.clone(), session),
             folder,
@@ -89,12 +88,12 @@ impl Recovery {
             unpublished: Cell::new(false),
             timer,
             token,
-            armed: false,
             returning,
             lost,
             reopener: None,
             locked_before,
             restarted,
+            session: running,
         };
         if let Some(left) = recovery.returning.awaiting_for() {
             recovery.arm(left);
@@ -140,18 +139,15 @@ impl Recovery {
         }
     }
 
+    pub(crate) fn note_session(&self, command: Option<Pid>) {
+        let pid = command.map_or_else(String::new, |pid| pid.as_raw_nonzero().to_string());
+        if let Err(error) = fs::write(self.folder.join(SESSION), pid) {
+            eprintln!("kestrel: the running session couldn't be noted: {error}");
+        }
+    }
+
     fn arm(&mut self, after: Duration) {
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(after.max(Duration::from_millis(1)))
-                .expect("note waits fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("the note timer can always be armed");
-        self.armed = true;
+        self.timer.arm(Some(Instant::now() + after));
     }
 }
 
@@ -160,7 +156,7 @@ impl State {
         if self.recovery.unpublished.replace(false) {
             self.publish_windows();
         }
-        if self.recovery.changed.get() && !self.recovery.armed {
+        if self.recovery.changed.get() && self.recovery.timer.armed().is_none() {
             self.recovery.arm(NOTE_AFTER);
         }
     }
@@ -169,9 +165,7 @@ impl State {
         if token != self.recovery.token {
             return false;
         }
-        let mut expirations = [0; 8];
-        let _ = rustix::io::read(&self.recovery.timer, &mut expirations);
-        self.recovery.armed = false;
+        self.recovery.timer.fired();
         if let Some(left) = self.recovery.returning.awaiting_for() {
             self.recovery.arm(left);
             return true;

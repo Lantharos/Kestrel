@@ -14,7 +14,8 @@ use input::event::keyboard::{KeyState, KeyboardEventTrait};
 use input::event::pointer::{Axis, ButtonState, PointerEventTrait, PointerScrollEvent};
 use input::event::switch::SwitchEvent;
 use input::event::{DeviceEvent, EventTrait, KeyboardEvent, PointerEvent};
-use input::{Libinput, LibinputInterface};
+use input::{Device, Libinput, LibinputInterface};
+use wayland_server::protocol::wl_pointer::AxisRelativeDirection;
 
 use crate::Error;
 use crate::backend::Event;
@@ -210,6 +211,7 @@ fn translate_pointer(
             events.push(Event::AxisSource(SOURCE_WHEEL));
             for (axis, number) in AXES {
                 if scroll.has_axis(axis) {
+                    events.push(scroll_direction(&scroll.device(), number));
                     events.push(Event::AxisValue120 {
                         axis: number,
                         value: scroll.scroll_value_v120(axis) as i32,
@@ -243,7 +245,7 @@ fn translate_pointer(
 }
 
 fn scroll_axes(
-    scroll: &(impl PointerScrollEvent + PointerEventTrait),
+    scroll: &(impl PointerScrollEvent + PointerEventTrait + EventTrait),
     source: u32,
     speed: f64,
     events: &mut Vec<Event>,
@@ -254,17 +256,30 @@ fn scroll_axes(
             continue;
         }
         let value = scroll.scroll_value(axis) * speed;
-        events.push(if value == 0.0 {
-            Event::AxisStop {
+        if value == 0.0 {
+            events.push(Event::AxisStop {
                 time: scroll.time(),
                 axis: number,
-            }
-        } else {
-            Event::Axis {
-                time: scroll.time(),
-                axis: number,
-                value,
-            }
+            });
+            continue;
+        }
+        events.push(scroll_direction(&scroll.device(), number));
+        events.push(Event::Axis {
+            time: scroll.time(),
+            axis: number,
+            value,
         });
+    }
+}
+
+fn scroll_direction(device: &Device, axis: u32) -> Event {
+    let direction = if device.config_scroll_natural_scroll_enabled() {
+        AxisRelativeDirection::Inverted
+    } else {
+        AxisRelativeDirection::Identical
+    };
+    Event::AxisDirection {
+        axis,
+        direction: direction.into(),
     }
 }

@@ -2,13 +2,18 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::{Duration, Instant};
 
 use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
+    ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, clock_gettime,
+    timerfd_create, timerfd_settime,
 };
 
 use crate::Error;
 
 const SOON: Duration = Duration::from_nanos(1);
+
+pub(crate) fn monotonic() -> Duration {
+    let time = clock_gettime(ClockId::Monotonic);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
 
 pub(crate) struct Timer {
     fd: OwnedFd,
@@ -30,6 +35,10 @@ impl Timer {
         self.fd.as_fd()
     }
 
+    pub(crate) fn armed(&self) -> Option<Instant> {
+        self.armed
+    }
+
     pub(crate) fn arm(&mut self, at: Option<Instant>) {
         if self.armed == at {
             return;
@@ -38,17 +47,30 @@ impl Timer {
         let after = at.map_or(Duration::ZERO, |at| {
             at.saturating_duration_since(Instant::now()).max(SOON)
         });
+        self.set(after, Duration::ZERO);
+    }
+
+    pub(crate) fn arm_repeating(&mut self, delay: Duration, interval: Duration) {
+        self.armed = Some(Instant::now() + delay);
+        self.set(delay, interval);
+    }
+
+    fn set(&self, after: Duration, interval: Duration) {
         let spec = Itimerspec {
-            it_interval: Timespec::try_from(Duration::ZERO).expect("zero fits a timespec"),
+            it_interval: Timespec::try_from(interval).expect("intervals fit a timespec"),
             it_value: Timespec::try_from(after).expect("deadlines fit a timespec"),
         };
         timerfd_settime(&self.fd, TimerfdTimerFlags::empty(), &spec)
             .expect("a timer can always be armed");
     }
 
-    pub(crate) fn fired(&mut self) {
+    pub(crate) fn drain(&self) {
         let mut buffer = [0u8; 8];
         let _ = rustix::io::read(&self.fd, &mut buffer);
+    }
+
+    pub(crate) fn fired(&mut self) {
+        self.drain();
         self.armed = None;
     }
 }

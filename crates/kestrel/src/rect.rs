@@ -68,6 +68,10 @@ impl Rect {
         }
     }
 
+    pub(crate) fn area(self) -> i64 {
+        i64::from(self.width()) * i64::from(self.height())
+    }
+
     pub(crate) fn translate(self, dx: i32, dy: i32) -> Self {
         Self {
             x0: self.x0 + dx,

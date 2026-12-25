@@ -51,6 +51,7 @@ impl State {
         }
         let (key, view) = (output.key(), output.view);
         let size = pixels(oriented(from, output.info.mode));
+        self.pacing.drawing();
         self.renderer.begin()?;
         let mut items = self.items_for(output, true);
         let wallpaper = self.wallpaper_for(output);
@@ -62,6 +63,8 @@ impl State {
             frosting: self.scene.frosting,
         };
         let frozen = self.renderer.freeze(view, &items, &wallpaper, CLEAR)?;
+        let (fence, _) = self.renderer.submit()?;
+        self.track_frame(fence)?;
         if let Some(output) = self.output_mut(key) {
             output.wallpaper_changed = false;
         }
@@ -69,7 +72,7 @@ impl State {
             return Ok(());
         };
         self.finish_turning()?;
-        let turned = (quarters(from) - quarters(to)).rem_euclid(4);
+        let turned = (quarters(to) - quarters(from)).rem_euclid(4);
         let turned = if turned > 2 { turned - 4 } else { turned };
         self.orientation.turning = Some(Turning {
             output: key,

@@ -36,7 +36,7 @@ fn wake_mode(info: &OutputInfo, mode: DisplayMode) -> Option<DisplayMode> {
     info.modes
         .iter()
         .copied()
-        .filter(|m| m.size == mode.size && m.refresh < mode.refresh)
+        .filter(|m| m.size == mode.size && m.refresh < mode.refresh && !info.refused.contains(m))
         .min_by_key(|m| m.refresh.abs_diff(WAKE_REFRESH))
 }
 
@@ -96,7 +96,10 @@ impl State {
         }
         self.relight.arm();
         if known.len() != count {
-            crate::settings::write_setting("/com/lantharos/luft/monitors-needing-wake", known);
+            crate::settings::write_setting(
+                "/com/lantharos/luft/monitors-needing-wake",
+                Some(known.into()),
+            );
         }
     }
 

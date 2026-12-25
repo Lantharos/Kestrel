@@ -1,6 +1,8 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
+use wayland_server::protocol::wl_output::Transform;
+
 use crate::backend::{GestureEvent, TabletEvent, TouchEvent};
 use crate::color::ColordDevice;
 use crate::seat::Motion;
@@ -28,8 +30,10 @@ pub(crate) struct OutputInfo {
     pub(crate) model: String,
     pub(crate) serial: String,
     pub(crate) modes: Vec<DisplayMode>,
+    pub(crate) refused: Vec<DisplayMode>,
     pub(crate) preferred: DisplayMode,
     pub(crate) physical_mm: (i32, i32),
+    pub(crate) mounted: Transform,
     pub(crate) mode: (u32, u32),
     pub(crate) refresh: u32,
     pub(crate) scale_120: u32,
@@ -40,6 +44,12 @@ pub(crate) struct OutputInfo {
     pub(crate) vrr_capable: bool,
     pub(crate) largest: (u32, u32),
     pub(crate) colord: Option<ColordDevice>,
+}
+
+impl OutputInfo {
+    pub(crate) fn unusable(&self) -> bool {
+        self.modes.iter().all(|mode| self.refused.contains(mode))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +63,12 @@ pub(crate) enum Event {
     OutputAdded(OutputInfo),
     OutputChanged(OutputInfo),
     OutputRemoved(u32),
-    OutputDisabled(u32),
+    OutputDisabled(OutputInfo),
+    ModeSettled {
+        output: u32,
+        mode: DisplayMode,
+        accepted: bool,
+    },
     Frame {
         output: u32,
         time: Duration,

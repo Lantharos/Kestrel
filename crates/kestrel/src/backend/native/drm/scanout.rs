@@ -14,6 +14,9 @@ const LINEAR: u64 = 0;
 pub(crate) struct ClientFramebuffer {
     framebuffer: framebuffer::Handle,
     gems: Vec<GemHandle>,
+    fits: Option<bool>,
+    tears: bool,
+    format: (u32, u64),
 }
 
 impl ClientFramebuffer {
@@ -43,7 +46,13 @@ impl ClientFramebuffer {
             FbCmd2Flags::empty()
         };
         match card.add_planar_framebuffer(&planes, flags) {
-            Ok(framebuffer) => Ok(Self { framebuffer, gems }),
+            Ok(framebuffer) => Ok(Self {
+                framebuffer,
+                gems,
+                fits: None,
+                tears: card.tears,
+                format: (params.fourcc, params.modifier),
+            }),
             Err(error) => {
                 close_all(card, &gems);
                 Err(error.into())
@@ -73,59 +82,129 @@ impl Head {
         card: &Card,
         key: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
-        if self.refused.contains(&key) || params.size != self.info.mode || self.busy() {
+        if params.size != self.info.mode || self.busy() {
             return Ok(false);
         }
-        let known = self.clients.contains_key(&key);
         let Some(framebuffer) = self.client_framebuffer(card, key, params) else {
             return Ok(false);
         };
-        if !known {
-            let request = self.client_request(framebuffer)?;
-            let test_flags = if self.modeset {
-                AtomicCommitFlags::TEST_ONLY | AtomicCommitFlags::ALLOW_MODESET
-            } else {
-                AtomicCommitFlags::TEST_ONLY
-            };
-            if card.atomic_commit(test_flags, request).is_err() {
-                self.refused.insert(key);
-                return Ok(false);
-            }
-        }
-        let mut request = self.client_request(framebuffer)?;
-        let cursor_dirty = self.cursor_dirty;
-        self.add_cursor(&mut request)?;
-        let base_flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
-        let commit = if self.modeset {
-            card.atomic_commit(base_flags, request.clone())
-                .or_else(|error| {
-                    if error.kind() != std::io::ErrorKind::InvalidInput {
-                        return Err(error);
-                    }
-                    card.atomic_commit(base_flags | AtomicCommitFlags::ALLOW_MODESET, request)
-                })
-        } else {
-            card.atomic_commit(base_flags, request)
-        };
-        if let Err(error) = commit {
-            self.cursor_dirty |= cursor_dirty;
-            eprintln!(
-                "kestrel: {} refused a client buffer: {error}",
-                self.info.name
-            );
-            self.refused.insert(key);
+        let known = self.clients.get(&key).and_then(|client| client.fits);
+        if !known.unwrap_or_else(|| self.test_client(card, key, framebuffer)) {
             return Ok(false);
         }
-        self.vrr = self.wants_vrr && self.vrr_capable();
-        self.modeset = false;
-        self.fallback = None;
-        self.in_flight = Some(Flip {
+        if tears && self.can_tear(key) && self.tear(card, key, framebuffer)? {
+            return Ok(true);
+        }
+        let mut request = self.client_request(framebuffer)?;
+        self.add_cursor(&mut request);
+        self.add_color(&mut request, self.modeset)?;
+        if let Err(error) = self.commit(card, request) {
+            let error = error.into();
+            if self.refuse_client(key, &error) {
+                eprintln!(
+                    "kestrel: {} refused a client buffer: {error}",
+                    self.info.name
+                );
+            }
+            return Ok(false);
+        }
+        self.updates_committed(card);
+        self.content_committed(
+            Flip {
+                content: Some(Content::Client(key)),
+                damage_blob: None,
+                overlays: Some(self.planned_overlays()),
+                torn: false,
+            },
+            self.wants_vrr,
+        );
+        Ok(true)
+    }
+
+    fn can_tear(&self, key: u64) -> bool {
+        let Some(Content::Client(shown)) = self.shown else {
+            return false;
+        };
+        let formats = self.clients.get(&shown).zip(self.clients.get(&key));
+        formats.is_some_and(|(shown, next)| next.tears && shown.format == next.format)
+            && !self.modeset
+            && !self.updates_pending()
+            && !self.overlays_on_screen()
+            && self.vrr == (self.wants_vrr && self.vrr_capable())
+    }
+
+    fn tear(
+        &mut self,
+        card: &Card,
+        key: u64,
+        framebuffer: framebuffer::Handle,
+    ) -> Result<bool, Error> {
+        let mut request = AtomicModeReq::new();
+        request.add_raw_property(
+            self.primary.into(),
+            self.primary_props.handle("FB_ID")?,
+            u32::from(framebuffer).into(),
+        );
+        let flags = AtomicCommitFlags::NONBLOCK
+            | AtomicCommitFlags::PAGE_FLIP_EVENT
+            | AtomicCommitFlags::PAGE_FLIP_ASYNC;
+        if let Err(error) = card.atomic_commit(flags, request) {
+            if !self.passes(&error.into())
+                && let Some(client) = self.clients.get_mut(&key)
+            {
+                client.tears = false;
+            }
+            return Ok(false);
+        }
+        self.drop_overlays();
+        self.committed(Flip {
             content: Some(Content::Client(key)),
             damage_blob: None,
-            overlays: Some(self.planned_overlays()),
+            overlays: None,
+            torn: true,
         });
         Ok(true)
+    }
+
+    fn test_client(&mut self, card: &Card, key: u64, framebuffer: framebuffer::Handle) -> bool {
+        let flags = if self.modeset {
+            AtomicCommitFlags::TEST_ONLY | AtomicCommitFlags::ALLOW_MODESET
+        } else {
+            AtomicCommitFlags::TEST_ONLY
+        };
+        let tested = self
+            .client_request(framebuffer)
+            .and_then(|request| Ok(card.atomic_commit(flags, request)?));
+        match &tested {
+            Ok(()) => self.judge_client(key, true),
+            Err(error) => {
+                self.refuse_client(key, error);
+            }
+        }
+        tested.is_ok()
+    }
+
+    fn refuse_client(&mut self, key: u64, error: &Error) -> bool {
+        let refused = !self.modeset && !self.passes(error);
+        if refused {
+            self.judge_client(key, false);
+        }
+        refused
+    }
+
+    fn judge_client(&mut self, key: u64, fits: bool) {
+        if let Some(client) = self.clients.get_mut(&key) {
+            client.fits = Some(fits);
+        }
+    }
+
+    pub(super) fn retest_clients(&mut self) {
+        self.refused.clear();
+        for client in self.clients.values_mut() {
+            client.fits = None;
+        }
     }
 
     fn client_request(&mut self, framebuffer: framebuffer::Handle) -> Result<AtomicModeReq, Error> {
@@ -140,7 +219,7 @@ impl Head {
             self.primary_props.handle("FB_ID")?,
             u32::from(framebuffer).into(),
         );
-        self.add_vrr(&mut request)?;
+        self.add_vrr(&mut request, self.wants_vrr)?;
         Ok(request)
     }
 

@@ -4,12 +4,14 @@ use wayland_protocols::wp::presentation_time::server::{
     wp_presentation::{self, WpPresentation},
     wp_presentation_feedback::{self, WpPresentationFeedback},
 };
+use wayland_protocols::wp::tearing_control::v1::server::wp_tearing_control_manager_v1::WpTearingControlManagerV1;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
 
 mod commit;
 mod fifo;
+mod tearing;
 
 const MONOTONIC: u32 = 1;
 
@@ -17,6 +19,7 @@ pub(super) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, WpPresentation, ()>(2, ());
     display.create_global::<State, WpFifoManagerV1, ()>(1, ());
     display.create_global::<State, WpCommitTimingManagerV1, ()>(1, ());
+    display.create_global::<State, WpTearingControlManagerV1, ()>(1, ());
 }
 
 impl GlobalDispatch<WpPresentation, ()> for State {

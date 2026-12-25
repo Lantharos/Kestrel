@@ -2,6 +2,7 @@ mod access;
 mod activation;
 pub(crate) mod alerts;
 pub(crate) mod capture;
+mod clients;
 mod core;
 mod display;
 mod displays;
@@ -19,27 +20,13 @@ pub(crate) mod toplevels;
 mod workspaces;
 pub(crate) mod xwayland;
 
-use wayland_server::backend::ClientData;
-use wayland_server::{Client, DisplayHandle};
+use wayland_server::DisplayHandle;
 
+pub(crate) use clients::{ClientState, Flusher, MOST_UNSENT, unconfined};
 pub(crate) use core::DmabufFeedback;
 pub(crate) use display::DisplayPower;
-pub(crate) use displays::DisplayManager;
+pub(crate) use displays::{DisplayManager, Trials};
 pub(crate) use socket::Listener;
-
-pub(crate) struct ClientState {
-    pub(crate) inputs: u64,
-    pub(crate) xwayland: bool,
-    pub(crate) trust: crate::trust::Trust,
-}
-
-impl ClientData for ClientState {}
-
-pub(crate) fn unconfined(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_some_and(|data| !data.trust.confined)
-}
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::Permitted) {
     core::create_globals(display);

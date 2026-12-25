@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::backend::{DisplayMode, OutputInfo};
-use crate::output::from_wire;
+use crate::output::{Shown, from_wire};
 use crate::settings::config_dir;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -12,12 +12,14 @@ pub(crate) struct Placement {
     pub(crate) origin: (i32, i32),
     pub(crate) scale_120: u32,
     pub(crate) mode: DisplayMode,
+    pub(crate) custom_mode: bool,
     pub(crate) transform: Transform,
     pub(crate) enabled: bool,
     pub(crate) adaptive_sync: bool,
 }
 
-struct Saved {
+#[derive(Clone)]
+pub(crate) struct Saved {
     set: String,
     identity: String,
     placement: Placement,
@@ -25,8 +27,9 @@ struct Saved {
 
 pub(crate) struct Layouts {
     path: Option<PathBuf>,
-    saved: Vec<Saved>,
+    pub(crate) saved: Vec<Saved>,
     pub(super) primary: Option<u32>,
+    pub(super) shown: Vec<Shown>,
 }
 
 impl Layouts {
@@ -43,6 +46,7 @@ impl Layouts {
             path,
             saved,
             primary: None,
+            shown: Vec::new(),
         }
     }
 
@@ -60,7 +64,7 @@ impl Layouts {
             .map(|saved| saved.placement)
     }
 
-    pub(crate) fn remember(&mut self, set: &str, placements: Vec<(String, Placement)>) {
+    pub(super) fn arrange(&mut self, set: &str, placements: Vec<(String, Placement)>) {
         self.saved.retain(|saved| saved.set != set);
         self.saved
             .extend(placements.into_iter().map(|(identity, placement)| Saved {
@@ -68,6 +72,9 @@ impl Layouts {
                 identity,
                 placement,
             }));
+    }
+
+    pub(crate) fn save(&self) {
         let Some(path) = &self.path else {
             return;
         };
@@ -103,12 +110,13 @@ fn format(saved: &Saved) -> String {
         origin,
         scale_120,
         mode,
+        custom_mode,
         transform,
         enabled,
         adaptive_sync,
     } = saved.placement;
     format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
         saved.set,
         saved.identity,
         origin.0,
@@ -119,7 +127,8 @@ fn format(saved: &Saved) -> String {
         mode.refresh,
         u32::from(transform),
         u8::from(enabled),
-        u8::from(adaptive_sync)
+        u8::from(adaptive_sync),
+        u8::from(custom_mode)
     )
 }
 
@@ -135,6 +144,7 @@ fn parse(line: &str) -> Option<Saved> {
     let transform = from_wire(number()? as u32);
     let enabled = number()? != 0;
     let adaptive_sync = number()? != 0;
+    let custom_mode = number() == Some(1);
     Some(Saved {
         set,
         identity,
@@ -142,6 +152,7 @@ fn parse(line: &str) -> Option<Saved> {
             origin,
             scale_120,
             mode: DisplayMode { size, refresh },
+            custom_mode,
             transform,
             enabled,
             adaptive_sync,

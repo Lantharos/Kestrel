@@ -156,7 +156,7 @@ impl State {
                 destination: candidate.destination,
             })
             .collect();
-        let placed = backend.place(key, &placements)?;
+        let placed = backend.place(key, &placements);
         let lifted: Vec<Lifted> = candidates
             .into_iter()
             .zip(placed.accepted)
@@ -195,7 +195,7 @@ impl State {
         output.damage.extend(moved);
         output.lifted = lifted;
         if output.damage.is_empty() && !output.recolored {
-            if backend.flip_planes(key)? {
+            if backend.flip_planes(key) {
                 self.queue_presentation(index, crate::health::FramePath::Overlay);
             }
             return Ok(false);

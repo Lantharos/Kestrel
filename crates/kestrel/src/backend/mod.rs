@@ -14,6 +14,8 @@ pub(crate) use planes::{Placed, Placement};
 pub(crate) use tablet::TabletEvent;
 pub(crate) use touch::{Gesture, GestureEvent, TouchEvent};
 
+use std::time::Duration;
+
 use crate::Error;
 use crate::color::Correction;
 use crate::poller::{BACKEND, KEYS, Poller};
@@ -117,23 +119,24 @@ impl Backend {
         output: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         match self {
             Self::Host(_) | Self::Headless(_) => Ok(false),
-            Self::Native(native) => native.scan_out(output, buffer, params),
+            Self::Native(native) => native.scan_out(output, buffer, params, tears),
         }
     }
 
-    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Placed {
         match self {
-            Self::Host(_) | Self::Headless(_) => Ok(Placed::none(placements.len())),
+            Self::Host(_) | Self::Headless(_) => Placed::none(placements.len()),
             Self::Native(native) => native.place(output, placements),
         }
     }
 
-    pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
+    pub(crate) fn flip_planes(&mut self, output: u32) -> bool {
         match self {
-            Self::Host(_) | Self::Headless(_) => Ok(false),
+            Self::Host(_) | Self::Headless(_) => false,
             Self::Native(native) => native.flip_planes(output),
         }
     }
@@ -238,21 +241,27 @@ impl Backend {
 
     pub(crate) fn apply(&mut self, request: DisplayRequest) -> Result<Vec<Event>, Error> {
         match (self, request) {
+            (Self::Host(_) | Self::Headless(_), DisplayRequest::Mode(output, mode)) => {
+                Ok(vec![Event::ModeSettled {
+                    output,
+                    mode,
+                    accepted: false,
+                }])
+            }
             (Self::Host(_) | Self::Headless(_), _) => Ok(Vec::new()),
             (Self::Native(native), DisplayRequest::Mode(output, mode)) => {
-                native.set_mode(output, mode)
+                Ok(native.set_mode(output, mode))
             }
             (Self::Native(native), DisplayRequest::Relight(output, mode)) => {
-                if let Err(error) = native.set_mode(output, mode) {
-                    eprintln!("kestrel: could not relight output {output}: {error}");
-                }
-                Ok(Vec::new())
+                let mut events = native.set_mode(output, mode);
+                events.retain(|event| matches!(event, Event::Frame { .. }));
+                Ok(events)
             }
             (Self::Native(native), DisplayRequest::Power(output, enabled)) => {
                 native.set_enabled(output, enabled)
             }
             (Self::Native(native), DisplayRequest::Asleep(asleep)) => {
-                native.set_asleep(asleep)?;
+                native.set_asleep(asleep);
                 Ok(Vec::new())
             }
         }
@@ -273,13 +282,10 @@ impl Backend {
         }
     }
 
-    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) -> Result<(), Error> {
+    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) {
         match self {
-            Self::Host(host) => {
-                host.add_target(output, target);
-                Ok(())
-            }
-            Self::Headless(_) => Ok(()),
+            Self::Host(host) => host.add_target(output, target),
+            Self::Headless(_) => {}
             Self::Native(native) => native.add_target(output, target),
         }
     }
@@ -292,30 +298,18 @@ impl Backend {
         }
     }
 
-    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) {
         match self {
-            Self::Host(host) => {
-                host.present(output, presentation);
-                Ok(())
-            }
-            Self::Headless(headless) => {
-                headless.present(output, presentation);
-                Ok(())
-            }
+            Self::Host(host) => host.present(output, presentation),
+            Self::Headless(headless) => headless.present(output, presentation),
             Self::Native(native) => native.present(output, presentation),
         }
     }
 
-    pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
+    pub(crate) fn request_frame(&mut self, output: u32) {
         match self {
-            Self::Host(host) => {
-                host.request_frame(output);
-                Ok(())
-            }
-            Self::Headless(headless) => {
-                headless.request_frame(output);
-                Ok(())
-            }
+            Self::Host(host) => host.request_frame(output),
+            Self::Headless(headless) => headless.request_frame(output),
             Self::Native(native) => native.request_frame(output),
         }
     }
@@ -350,10 +344,24 @@ impl Backend {
         }
     }
 
-    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+    pub(crate) fn blanking(&self, output: u32) -> Option<Duration> {
         match self {
-            Self::Native(native) => native.flush_updates(),
-            Self::Host(_) | Self::Headless(_) => Ok(()),
+            Self::Host(_) => None,
+            Self::Headless(_) => Some(Duration::ZERO),
+            Self::Native(native) => native.blanking(output),
+        }
+    }
+
+    pub(crate) fn updates_pending(&self, output: u32) -> bool {
+        match self {
+            Self::Host(_) | Self::Headless(_) => false,
+            Self::Native(native) => native.updates_pending(output),
+        }
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
+        if let Self::Native(native) = self {
+            native.flush_updates(held);
         }
     }
 

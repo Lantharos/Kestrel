@@ -1,15 +1,12 @@
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
 use kestrel_protocols::activation::server::kestrel_activation_v1::KestrelActivationV1;
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use wayland_server::Resource;
 
 use crate::Error;
 use crate::state::State;
+use crate::timer::Timer;
 
 const GIVE_UP: Duration = Duration::from_secs(15);
 const LAUNCH_EVENTS: u32 = 2;
@@ -23,7 +20,7 @@ struct Launch {
 
 pub(crate) struct Launches {
     pending: Vec<Launch>,
-    timer: OwnedFd,
+    timer: Timer,
     pub(crate) listeners: Vec<KestrelActivationV1>,
 }
 
@@ -31,16 +28,13 @@ impl Launches {
     pub(crate) fn new() -> Result<Self, Error> {
         Ok(Self {
             pending: Vec::new(),
-            timer: timerfd_create(
-                TimerfdClockId::Monotonic,
-                TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-            )?,
+            timer: Timer::new()?,
             listeners: Vec::new(),
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.timer.as_fd()
+        self.timer.fd()
     }
 
     pub(crate) fn any(&self) -> bool {
@@ -57,22 +51,13 @@ impl Launches {
         self.listeners.push(listener);
     }
 
-    fn arm(&self) {
-        let wait = self
+    fn arm(&mut self) {
+        let due = self
             .pending
             .iter()
-            .map(|launch| GIVE_UP.saturating_sub(launch.started.elapsed()))
-            .min()
-            .map_or(Duration::ZERO, |wait| wait.max(Duration::from_millis(1)));
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(wait).expect("launch waits fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("the launch timer can always be armed");
+            .map(|launch| launch.started + GIVE_UP)
+            .min();
+        self.timer.arm(due);
     }
 
     fn finish(&mut self, ended: impl Fn(&Launch) -> bool) -> bool {
@@ -161,8 +146,7 @@ impl State {
 
     pub(crate) fn launches_timed_out(&mut self) {
         let launches = &mut self.activation.launches;
-        let mut expirations = [0; 8];
-        let _ = rustix::io::read(&launches.timer, &mut expirations);
+        launches.timer.fired();
         if launches.finish(|launch| launch.started.elapsed() >= GIVE_UP) {
             self.workspaces.dirty = true;
             self.refresh_cursor();

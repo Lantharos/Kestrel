@@ -1,5 +1,3 @@
-use wayland_server::protocol::wl_output::Transform;
-
 use crate::backend::{DisplayMode, DisplayRequest};
 use crate::output::{Placement, identity, monitor_set};
 use crate::state::State;
@@ -7,6 +5,7 @@ use crate::state::State;
 impl State {
     pub(crate) fn layout_changed(&mut self) {
         self.place_outputs();
+        let returned = self.follow_displays();
         self.corners.arrange(&self.outputs);
         let bounds = self.layout_bounds();
         if !bounds.is_empty() && !bounds.contains(self.seat.position.0, self.seat.position.1) {
@@ -19,9 +18,12 @@ impl State {
         self.follow_magnifier();
         self.cursor_moved = true;
         self.arrange();
-        self.refresh_fullscreen_outputs();
-        self.fit_windows();
-        self.fit_floating_windows();
+        if !self.outputs.is_empty() {
+            self.refresh_fullscreen_outputs();
+            self.fit_windows();
+            self.fit_floating_windows();
+        }
+        self.settle_windows(returned);
         self.damaged = true;
         self.workspaces.dirty = true;
         self.displays_changed();
@@ -29,7 +31,7 @@ impl State {
         self.sync_orientation();
     }
 
-    pub(crate) fn remember_layout(&mut self, placements: Vec<(u32, Placement)>) {
+    pub(crate) fn arrange_layout(&mut self, placements: Vec<(u32, Placement)>) {
         let set = self.monitor_set();
         let current = self
             .outputs
@@ -42,7 +44,7 @@ impl State {
             .map(|(key, _)| *key);
         let mut ordered: Vec<_> = current.collect();
         ordered.sort_by_key(|(info, _)| Some(info.key) != first);
-        let remembered = ordered
+        let arranged = ordered
             .into_iter()
             .filter_map(|(info, placement)| {
                 let placement = placements
@@ -54,7 +56,7 @@ impl State {
                 Some((identity(info), placement))
             })
             .collect();
-        self.layouts.remember(&set, remembered);
+        self.layouts.arrange(&set, arranged);
         self.layout_changed();
     }
 
@@ -75,11 +77,13 @@ impl State {
             .and_then(|first| self.outputs.iter().find(|o| identity(&o.info) == first))
             .map(|o| o.key());
         let x11_scale = self.xwayland.scale;
-        for info in &self.disabled_outputs {
-            if self
-                .layouts
-                .placement(&set, &identity(info))
-                .is_none_or(|placement| placement.enabled)
+        let dark = self.outputs.is_empty();
+        for info in self.disabled_outputs.iter().filter(|info| !info.unusable()) {
+            if dark
+                || self
+                    .layouts
+                    .placement(&set, &identity(info))
+                    .is_none_or(|placement| placement.enabled)
             {
                 self.display_requests
                     .push(DisplayRequest::Power(info.key, true));
@@ -102,10 +106,11 @@ impl State {
                 None => (
                     output.default_scale_120,
                     output.info.preferred,
-                    Transform::Normal,
+                    output.info.mounted,
                 ),
             };
             output.adaptive_sync = placement.is_none_or(|placement| placement.adaptive_sync);
+            output.custom_mode = placement.is_some_and(|placement| placement.custom_mode);
             output.placed = transform;
             let transform = self.orientation.transform_of(output, transform);
             if output.info.scale_120 != scale_120 || output.transform != transform {
@@ -115,7 +120,8 @@ impl State {
                 output.damage_all();
                 output.describe_all(x11_scale);
             }
-            if mode != output.mode() {
+            let known = output.custom_mode || output.info.modes.contains(&mode);
+            if mode != output.mode() && known && !output.info.refused.contains(&mode) {
                 self.relight.forget(output.key());
                 self.display_requests
                     .push(DisplayRequest::Mode(output.key(), mode));
@@ -158,6 +164,7 @@ impl crate::output::Output {
             origin: self.origin,
             scale_120: self.info.scale_120,
             mode: self.mode(),
+            custom_mode: self.custom_mode,
             transform: self.placed,
             enabled: true,
             adaptive_sync: self.adaptive_sync,

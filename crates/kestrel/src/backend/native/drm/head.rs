@@ -1,30 +1,28 @@
 use std::collections::{HashMap, HashSet};
-use std::os::fd::{AsRawFd, OwnedFd};
 
-use drm::Device as _;
 use drm::buffer::{DrmFourcc, DrmModifier, Handle as GemHandle, PlanarBuffer};
 use drm::control::atomic::AtomicModeReq;
-use drm::control::{
-    AtomicCommitFlags, Device as _, FbCmd2Flags, Mode, connector, crtc, framebuffer, plane,
-};
+use drm::control::{Device as _, FbCmd2Flags, Mode, connector, crtc, framebuffer, plane};
 
 use crate::Error;
 use crate::backend::cursor::Picture;
 use crate::backend::native::cursor::CursorPlane;
-use crate::backend::native::drm::cvt::reduced_blanking;
+use crate::backend::native::drm::connectors::Monitor;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::gamma::Gamma;
-use crate::backend::native::drm::overlay::OverlayPlane;
-use crate::backend::native::drm::probe::display_mode;
+use crate::backend::native::drm::mode::display_mode;
+use crate::backend::native::drm::overlay::{Geometry, OverlayPlane};
+use crate::backend::native::drm::present::{Waiting, Work};
 use crate::backend::native::drm::scanout::ClientFramebuffer;
+use crate::backend::native::drm::vblank::Vblank;
 use crate::backend::{DisplayMode, OutputInfo};
-use crate::rect::Rect;
 use crate::render::NewTarget;
 
 const FIXED_POINT: u64 = 1 << 16;
+const LINK_GOOD: u64 = 0;
 
-struct Framebuffer {
-    framebuffer: framebuffer::Handle,
+pub(super) struct Framebuffer {
+    pub(super) framebuffer: framebuffer::Handle,
     gem: GemHandle,
 }
 
@@ -38,6 +36,7 @@ pub(super) struct Flip {
     pub(super) content: Option<Content>,
     pub(super) damage_blob: Option<u64>,
     pub(super) overlays: Option<Vec<Option<u64>>>,
+    pub(super) torn: bool,
 }
 
 pub(crate) struct Flipped {
@@ -45,6 +44,7 @@ pub(crate) struct Flipped {
     pub(crate) left_screen: Vec<u64>,
     pub(crate) content: bool,
     pub(crate) zero_copy: bool,
+    pub(crate) torn: bool,
 }
 
 pub(crate) struct Head {
@@ -55,21 +55,26 @@ pub(crate) struct Head {
     pub(super) primary: plane::Handle,
     pub(crate) cursor: Option<CursorPlane>,
     pub(super) overlays: Vec<OverlayPlane>,
-    mode: Mode,
+    pub(super) placed: Vec<Geometry>,
+    pub(super) mode: Mode,
+    pub(super) wanted: DisplayMode,
     pub(super) fallback: Option<Mode>,
-    modes: Vec<Mode>,
-    mode_blob: u64,
-    connector_props: Props,
+    pub(super) modes: Vec<Mode>,
+    pub(super) mode_blob: u64,
+    pub(super) settled: Vec<(DisplayMode, bool)>,
+    pub(super) connector_props: Props,
     pub(super) crtc_props: Props,
     pub(super) primary_props: Props,
-    framebuffers: HashMap<u32, Framebuffer>,
+    pub(super) framebuffers: HashMap<u32, Framebuffer>,
     pub(super) clients: HashMap<u64, ClientFramebuffer>,
     pub(super) refused: HashSet<u64>,
     pub(super) retiring: Vec<(u64, ClientFramebuffer)>,
     pub(super) in_flight: Option<Flip>,
+    pub(super) waiting: Option<Waiting>,
+    pub(super) attempts: u32,
     pub(super) shown: Option<Content>,
     pub(crate) modeset: bool,
-    pub(crate) vblank_requested: bool,
+    pub(super) vblank: Vblank,
     pub(super) cursor_dirty: bool,
     pub(super) vrr: bool,
     pub(crate) wants_vrr: bool,
@@ -77,13 +82,9 @@ pub(crate) struct Head {
     pub(crate) asleep: bool,
 }
 
-pub(crate) enum Presented {
-    Flipping,
-    Refused,
-}
-
 pub(crate) struct Assignment {
     pub(crate) connector: connector::Handle,
+    pub(crate) connector_props: Props,
     pub(crate) crtc: crtc::Handle,
     pub(crate) pipe: u32,
     pub(crate) primary: plane::Handle,
@@ -101,13 +102,14 @@ impl Head {
         cursor_size: (u32, u32),
     ) -> Result<Self, Error> {
         let mode_blob = card.create_property_blob(&assignment.mode)?.into();
-        let cursor = match assignment.cursor {
-            Some(plane) => Some(CursorPlane::new(card, plane, cursor_size)?),
-            None => None,
-        };
+        let cursor = assignment.cursor.and_then(|plane| {
+            CursorPlane::new(card, plane, cursor_size)
+                .inspect_err(|error| eprintln!("kestrel: a cursor plane can't be used: {error}"))
+                .ok()
+        });
         let crtc_props = card.props(assignment.crtc)?;
         Ok(Self {
-            connector_props: card.props(assignment.connector)?,
+            connector_props: assignment.connector_props,
             gamma: Gamma::of(&crtc_props),
             crtc_props,
             primary_props: card.props(assignment.primary)?,
@@ -118,18 +120,23 @@ impl Head {
             primary: assignment.primary,
             cursor,
             overlays: assignment.overlays,
+            placed: Vec::new(),
             mode: assignment.mode,
+            wanted: display_mode(&assignment.mode),
             fallback: None,
             modes: assignment.modes,
             mode_blob,
+            settled: Vec::new(),
             framebuffers: HashMap::new(),
             clients: HashMap::new(),
             refused: HashSet::new(),
             retiring: Vec::new(),
             in_flight: None,
+            waiting: None,
+            attempts: 0,
             shown: None,
             modeset: true,
-            vblank_requested: false,
+            vblank: Vblank::Unwanted,
             cursor_dirty: false,
             vrr: false,
             wants_vrr: false,
@@ -141,6 +148,13 @@ impl Head {
         self.info.key
     }
 
+    pub(super) fn shows_on(&self, monitor: &Monitor) -> bool {
+        self.connector == monitor.info.handle()
+            && self.info.make == monitor.make()
+            && self.info.model == monitor.model()
+            && self.info.serial == monitor.serial()
+    }
+
     pub(crate) fn owns_plane(&self, plane: plane::Handle) -> bool {
         self.primary == plane
             || self
@@ -150,43 +164,8 @@ impl Head {
             || self.overlays.iter().any(|overlay| overlay.plane == plane)
     }
 
-    pub(crate) fn set_mode(&mut self, card: &Card, wanted: DisplayMode) -> Result<bool, Error> {
-        if wanted.size.0 > self.info.largest.0 || wanted.size.1 > self.info.largest.1 {
-            return Ok(false);
-        }
-        let mode = self
-            .modes
-            .iter()
-            .find(|mode| display_mode(mode) == wanted)
-            .copied()
-            .unwrap_or_else(|| reduced_blanking(wanted.size.0, wanted.size.1, wanted.refresh));
-        if display_mode(&self.mode) == display_mode(&mode) {
-            return Ok(false);
-        }
-        if !self.modes.contains(&mode) {
-            self.modes.push(mode);
-            self.info.modes.push(display_mode(&mode));
-        }
-        let previous = self.mode;
-        self.use_mode(card, mode)?;
-        self.fallback.get_or_insert(previous);
-        Ok(true)
-    }
-
-    fn use_mode(&mut self, card: &Card, mode: Mode) -> Result<(), Error> {
-        let blob = card.create_property_blob(&mode)?.into();
-        let _ = card.destroy_property_blob(std::mem::replace(&mut self.mode_blob, blob));
-        let shown = display_mode(&mode);
-        self.mode = mode;
-        self.info.mode = shown.size;
-        self.info.refresh = shown.refresh;
-        self.modeset = true;
-        self.cursor_dirty = true;
-        Ok(())
-    }
-
     pub(crate) fn busy(&self) -> bool {
-        self.in_flight.is_some() || self.vblank_requested
+        self.in_flight.is_some() || self.waiting.is_some()
     }
 
     pub(crate) fn vrr_capable(&self) -> bool {
@@ -217,6 +196,8 @@ impl Head {
         };
         let _ = card.destroy_framebuffer(entry.framebuffer);
         let _ = card.close_buffer(entry.gem);
+        self.waiting
+            .take_if(|waiting| matches!(&waiting.work, Work::Frame(frame) if frame.target == id));
         if matches!(self.shown, Some(Content::Target(shown, _)) if shown == id) {
             self.shown = None;
             self.modeset = true;
@@ -225,80 +206,12 @@ impl Head {
         true
     }
 
-    pub(crate) fn present(
-        &mut self,
-        card: &Card,
-        target: u32,
-        release: u64,
-        fence: OwnedFd,
-        damage: &[Rect],
-    ) -> Result<Presented, Error> {
-        let framebuffer = self.framebuffers[&target].framebuffer;
-        let mut request = AtomicModeReq::new();
-        let flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
-        if self.modeset {
-            self.add_modeset(&mut request)?;
-        }
-        let primary = self.primary.into();
-        request.add_raw_property(
-            primary,
-            self.primary_props.handle("FB_ID")?,
-            u32::from(framebuffer).into(),
-        );
-        request.add_raw_property(
-            primary,
-            self.primary_props.handle("IN_FENCE_FD")?,
-            fence.as_raw_fd() as u64,
-        );
-        let damage_blob = self.damage_blob(card, damage, &mut request)?;
-        self.add_overlays(&mut request)?;
-        self.add_vrr(&mut request)?;
-        self.add_cursor(&mut request)?;
-        self.add_color(&mut request, self.modeset)?;
-        let commit = if self.modeset {
-            card.atomic_commit(flags, request.clone()).or_else(|error| {
-                if error.kind() != std::io::ErrorKind::InvalidInput {
-                    return Err(error);
-                }
-                card.atomic_commit(flags | AtomicCommitFlags::ALLOW_MODESET, request)
-            })
-        } else {
-            card.atomic_commit(flags, request)
-        };
-        if let Err(error) = commit {
-            if let Some(blob) = damage_blob {
-                let _ = card.destroy_property_blob(blob);
-            }
-            if self.modeset
-                && let Some(previous) = self.fallback.take()
-            {
-                eprintln!(
-                    "kestrel: {} refused {}x{}, going back: {error}",
-                    self.info.name, self.info.mode.0, self.info.mode.1
-                );
-                self.use_mode(card, previous)?;
-                return Ok(Presented::Refused);
-            }
-            return Err(format!("could not show a frame on {}: {error}", self.info.name).into());
-        }
-        self.vrr = self.wants_vrr && self.vrr_capable();
-        self.color_committed(card);
-        self.modeset = false;
-        self.fallback = None;
-        self.in_flight = Some(Flip {
-            content: Some(Content::Target(target, release)),
-            damage_blob,
-            overlays: Some(self.planned_overlays()),
-        });
-        Ok(Presented::Flipping)
-    }
-
-    pub(super) fn add_vrr(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
-        if self.vrr != self.wants_vrr && self.vrr_capable() {
+    pub(super) fn add_vrr(&self, request: &mut AtomicModeReq, vrr: bool) -> Result<(), Error> {
+        if self.vrr_capable() && (self.modeset || self.vrr != vrr) {
             request.add_raw_property(
                 self.crtc.into(),
                 self.crtc_props.handle("VRR_ENABLED")?,
-                self.wants_vrr.into(),
+                vrr.into(),
             );
         }
         Ok(())
@@ -312,15 +225,19 @@ impl Head {
             self.connector_props.handle("CRTC_ID")?,
             u32::from(self.crtc).into(),
         );
+        if self.connector_props.has("link-status") {
+            request.add_raw_property(
+                self.connector.into(),
+                self.connector_props.handle("link-status")?,
+                LINK_GOOD,
+            );
+        }
         request.add_raw_property(
             self.crtc.into(),
             self.crtc_props.handle("MODE_ID")?,
             self.mode_blob,
         );
         request.add_raw_property(self.crtc.into(), self.crtc_props.handle("ACTIVE")?, 1);
-        if self.vrr_capable() {
-            request.add_raw_property(self.crtc.into(), self.crtc_props.handle("VRR_ENABLED")?, 0);
-        }
         let primary = self.primary.into();
         for (name, value) in [
             ("CRTC_ID", u64::from(u32::from(self.crtc))),
@@ -338,35 +255,18 @@ impl Head {
         Ok(())
     }
 
-    fn damage_blob(
-        &self,
-        card: &Card,
-        damage: &[Rect],
-        request: &mut AtomicModeReq,
-    ) -> Result<Option<u64>, Error> {
-        if self.modeset || !self.primary_props.has("FB_DAMAGE_CLIPS") || damage.is_empty() {
-            return Ok(None);
+    pub(super) fn add_cursor(&self, request: &mut AtomicModeReq) {
+        if let Some(cursor) = self.cursor.as_ref().filter(|_| self.cursor_dirty) {
+            cursor.add_to(request, self.crtc);
         }
-        let clips: Vec<[i32; 4]> = damage
-            .iter()
-            .map(|rect| [rect.x0, rect.y0, rect.x1, rect.y1])
-            .collect();
-        let blob: u64 = card.create_property_blob(clips.as_slice())?.into();
-        request.add_raw_property(
-            self.primary.into(),
-            self.primary_props.handle("FB_DAMAGE_CLIPS")?,
-            blob,
-        );
-        Ok(Some(blob))
     }
 
-    pub(super) fn add_cursor(&mut self, request: &mut AtomicModeReq) -> Result<(), Error> {
-        if let Some(cursor) = &mut self.cursor
-            && std::mem::take(&mut self.cursor_dirty)
+    pub(super) fn cursor_committed(&mut self) {
+        if std::mem::take(&mut self.cursor_dirty)
+            && let Some(cursor) = &mut self.cursor
         {
-            cursor.add_to(request, self.crtc)?;
+            cursor.committed();
         }
-        Ok(())
     }
 
     pub(crate) fn set_cursor(
@@ -378,58 +278,37 @@ impl Head {
         let Some(cursor) = &mut self.cursor else {
             return Ok(());
         };
+        let visible = cursor.visible();
         if let Some(picture) = picture {
             cursor.draw(card, picture)?;
             self.cursor_dirty = true;
         }
         self.cursor_dirty |= cursor.place(position);
-        Ok(())
-    }
-
-    pub(crate) fn flush_updates(&mut self, card: &Card) -> Result<(), Error> {
-        if (self.cursor_dirty || self.color_pending())
-            && !self.busy()
-            && !self.modeset
-            && !self.asleep
-        {
-            self.commit_updates(card)?;
+        if cursor.visible() != visible {
+            self.retest_overlays();
         }
         Ok(())
     }
 
-    pub(super) fn commit_updates(&mut self, card: &Card) -> Result<(), Error> {
-        let mut request = AtomicModeReq::new();
-        self.add_cursor(&mut request)?;
-        self.add_color(&mut request, false)?;
-        card.atomic_commit(
-            AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
-            request,
-        )?;
-        self.color_committed(card);
-        self.in_flight = Some(Flip {
-            content: None,
-            damage_blob: None,
-            overlays: None,
-        });
-        Ok(())
-    }
-
-    pub(crate) fn flipped(&mut self, card: &Card) -> Result<Flipped, Error> {
+    pub(crate) fn flipped(&mut self, card: &Card) -> Flipped {
         let mut flipped = Flipped {
             released: None,
             left_screen: Vec::new(),
             content: false,
             zero_copy: false,
+            torn: false,
         };
         let Some(flip) = self.in_flight.take() else {
-            return Ok(flipped);
+            return flipped;
         };
+        self.vblank = Vblank::Unwanted;
         if let Some(blob) = flip.damage_blob {
             let _ = card.destroy_property_blob(blob);
         }
         if let Some(content) = flip.content {
             flipped.content = true;
             flipped.zero_copy = matches!(content, Content::Client(_));
+            flipped.torn = flip.torn;
             match self.shown.replace(content) {
                 Some(Content::Target(target, point)) => flipped.released = Some((target, point)),
                 Some(Content::Client(key)) if content != Content::Client(key) => {
@@ -444,39 +323,28 @@ impl Head {
         }
         flipped.left_screen.retain(|&key| !self.shows(key));
         self.destroy_retired(card);
-        if ((self.cursor_dirty && self.cursor.is_some()) || self.color_pending()) && !self.asleep {
-            self.commit_updates(card)?;
-        }
-        Ok(flipped)
-    }
-
-    pub(crate) fn request_vblank(&mut self, card: &Card) -> Result<(), Error> {
-        if self.busy() || self.modeset || self.asleep {
-            return Ok(());
-        }
-        card.wait_vblank(
-            drm::VblankWaitTarget::Relative(1),
-            drm::VblankWaitFlags::EVENT,
-            self.pipe,
-            u32::from(self.crtc) as usize,
-        )?;
-        self.vblank_requested = true;
-        Ok(())
+        flipped
     }
 
     pub(crate) fn wake(&mut self) {
         self.asleep = false;
-        self.modeset = true;
-        self.cursor_dirty = true;
+        self.start_over();
     }
 
-    pub(crate) fn paused(&mut self) {
-        self.in_flight = None;
-        self.vblank_requested = false;
+    pub(super) fn start_over(&mut self) {
         self.modeset = true;
         self.cursor_dirty = true;
-        self.vrr = false;
         self.overlays_paused();
+        self.retest_clients();
+    }
+
+    pub(super) fn paused(&mut self, card: &Card) -> Flipped {
+        let waiting = self.stop_waiting();
+        let mut flipped = self.flipped(card);
+        flipped.released = flipped.released.or(waiting);
+        self.vblank = Vblank::Unwanted;
+        self.start_over();
+        flipped
     }
 
     pub(super) fn leave_greeter_frame(&mut self, card: &Card) -> Result<(), Error> {

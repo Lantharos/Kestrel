@@ -116,6 +116,10 @@ impl CursorPlane {
         self.shown
     }
 
+    pub(crate) fn visible(&self) -> bool {
+        self.position.is_some()
+    }
+
     pub(crate) fn place(&mut self, position: Option<(i32, i32)>) -> bool {
         let position = position.map(|(x, y)| (x - self.hotspot.0, y - self.hotspot.1));
         let changed = position != self.position;
@@ -123,11 +127,7 @@ impl CursorPlane {
         changed
     }
 
-    pub(crate) fn add_to(
-        &mut self,
-        request: &mut AtomicModeReq,
-        crtc: crtc::Handle,
-    ) -> Result<(), Error> {
+    pub(crate) fn add_to(&self, request: &mut AtomicModeReq, crtc: crtc::Handle) {
         let plane = self.plane.into();
         let props = &self.props;
         match self.position {
@@ -151,16 +151,17 @@ impl CursorPlane {
                     request.add_raw_property(plane, hx, self.hotspot.0 as u64);
                     request.add_raw_property(plane, hy, self.hotspot.1 as u64);
                 }
-                self.shown = true;
             }
             None if self.shown => {
                 request.add_raw_property(plane, props.fb_id, 0);
                 request.add_raw_property(plane, props.crtc_id, 0);
-                self.shown = false;
             }
             None => {}
         }
-        Ok(())
+    }
+
+    pub(crate) fn committed(&mut self) {
+        self.shown = self.position.is_some();
     }
 
     pub(crate) fn destroy(self, card: &Card) {

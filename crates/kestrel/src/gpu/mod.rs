@@ -8,6 +8,7 @@ use std::sync::Arc;
 mod allocations;
 mod buffer;
 pub(crate) mod dmabuf_sync;
+mod driver;
 mod render_node;
 mod staging;
 mod timeline;
@@ -61,12 +62,7 @@ impl Gpu {
             .application_name(c"Kestrel")
             .engine_name(c"Kestrel")
             .api_version(vk::API_VERSION_1_4);
-        let instance = unsafe {
-            entry.create_instance(
-                &vk::InstanceCreateInfo::default().application_info(&app),
-                None,
-            )?
-        };
+        let instance = driver::create_instance(&entry, &app, main_device)?;
         let (physical, family, render_minor) = pick_device(&instance, main_device)?;
         let render_node = match render_node {
             Some(render_node) => render_node,

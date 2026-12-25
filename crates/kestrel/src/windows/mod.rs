@@ -30,6 +30,7 @@ pub(crate) use layer::{
 pub(crate) use popup::Positioner;
 pub(crate) use sheet::{Sheet, SheetColor};
 
+use crate::output::Home;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::Role;
@@ -66,6 +67,7 @@ pub(crate) struct Window {
     pub(crate) floating: Option<Rect>,
     pub(crate) parked: bool,
     pub(crate) tile_output: Option<u32>,
+    pub(crate) home: Option<Home>,
     pub(crate) committed_size: (i32, i32),
     pub(crate) work_area: Option<(Rect, bool)>,
     pub(crate) min_size: (i32, i32),
@@ -129,6 +131,7 @@ impl Window {
             floating: None,
             parked: false,
             tile_output: None,
+            home: None,
             committed_size: (0, 0),
             work_area: None,
             min_size: (0, 0),

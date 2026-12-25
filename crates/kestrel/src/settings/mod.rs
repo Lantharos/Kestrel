@@ -17,21 +17,20 @@ mod palette;
 mod pen;
 mod schemas;
 mod see_through;
-mod write;
 mod writer;
 
 pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::{GlassChoice, GlassFeeds};
 pub(crate) use palette::Palette;
-pub(crate) use pen::{PenAction, PenButton, PenSettings, TabletSettings, tablet_id};
+pub(crate) use pen::{
+    PenAction, PenButton, PenSettings, TabletSettings, tablet_id, write_tablet_output,
+};
 pub(crate) use see_through::SeeThrough;
-pub(crate) use write::write_tablet_output;
 pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const KESTREL: &str = "com.lantharos.luft";
-const MUTTER: &str = "org.gnome.mutter";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 const DEFAULT_LAYOUT: &str = "us";
@@ -204,22 +203,8 @@ impl Settings {
     }
 
     pub(crate) fn edge_tiling(&self) -> bool {
-        self.get(MUTTER, "edge-tiling").unwrap_or(true)
-            && self
-                .get::<String>(KESTREL, "window-tiling")
-                .is_none_or(|mode| mode == "off")
-    }
-
-    pub(crate) fn attach_modal_dialogs(&self) -> bool {
-        self.get(MUTTER, "attach-modal-dialogs").unwrap_or(true)
-    }
-
-    pub(crate) fn center_new_windows(&self) -> bool {
-        self.get(MUTTER, "center-new-windows").unwrap_or(true)
-    }
-
-    pub(crate) fn auto_maximize(&self) -> bool {
-        self.get(MUTTER, "auto-maximize").unwrap_or(true)
+        self.get::<String>(KESTREL, "window-tiling")
+            .is_none_or(|mode| mode == "off")
     }
 
     pub(crate) fn bell_flash(&self) -> Option<BellFlash> {

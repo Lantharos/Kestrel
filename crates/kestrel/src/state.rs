@@ -1,14 +1,15 @@
 use crate::access::Access;
 use crate::activation::Activation;
-use crate::backend::cursor::Theme;
+use crate::backend::cursor::{Animation, Theme};
 use crate::capture::Captures;
 use crate::color::Color;
+use crate::event_loop::{Faults, Pacing};
 use crate::motion::Motions;
 use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeThrough, Settings};
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1;
 
 use wayland_protocols::wp::linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1;
@@ -33,7 +34,7 @@ use crate::wayland::alerts::Alerts;
 use crate::wayland::capture::ScreenSharing;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
-use crate::wayland::{DisplayManager, DisplayPower};
+use crate::wayland::{DisplayManager, DisplayPower, Trials};
 use crate::windows::{Pings, Windows};
 use crate::workspaces::Workspaces;
 use crate::xwayland::Xwayland;
@@ -61,7 +62,7 @@ pub(crate) struct State {
     pub(crate) orphaned_textures: HashSet<TextureId>,
     pub(crate) dmabuf_feedback: DmabufFeedback,
     pub(crate) frame_fences: VecDeque<(u64, OwnedFd)>,
-    pub(crate) frame_tokens: HashSet<u64>,
+    pub(crate) frame_tokens: HashMap<u64, Duration>,
     pub(crate) releases: Vec<(u64, WlBuffer)>,
     pub(crate) blockers: HashMap<u64, ObjectId>,
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
@@ -83,6 +84,7 @@ pub(crate) struct State {
     pub(crate) outputs: Vec<Output>,
     pub(crate) layouts: Layouts,
     pub(crate) relight: crate::output::Relight,
+    pub(crate) withdrawn: crate::output::Withdrawn,
     pub(crate) orientation: Orientation,
     pub(crate) display_requests: Vec<DisplayRequest>,
     pub(crate) disabled_outputs: Vec<OutputInfo>,
@@ -91,12 +93,14 @@ pub(crate) struct State {
     pub(crate) forgotten_buffers: Vec<u64>,
     pub(crate) display_managers: Vec<DisplayManager>,
     pub(crate) display_serial: u32,
+    pub(crate) trials: Trials,
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
     pub(crate) cursor_moved: bool,
     pub(crate) cursor_on_plane: bool,
     pub(crate) software_cursor: Option<SoftwareCursor>,
     pub(crate) cursor_theme: Theme,
+    pub(crate) cursor_animation: Animation,
     pub(crate) access: Access,
     pub(crate) running: bool,
     pub(crate) settings: Settings,
@@ -107,9 +111,6 @@ pub(crate) struct State {
     pub(crate) gapless_tiles: bool,
     pub(crate) rounded_windows: bool,
     pub(crate) floating_bar: bool,
-    pub(crate) attach_modal_dialogs: bool,
-    pub(crate) center_new_windows: bool,
-    pub(crate) auto_maximize: bool,
     pub(crate) tile_preview: TilePreview,
     pub(crate) flash: Flash,
     pub(crate) annotation: crate::scene::Annotation,
@@ -121,6 +122,8 @@ pub(crate) struct State {
     pub(crate) recovery: Recovery,
     pub(crate) visuals: crate::visuals::Visuals,
     pub(crate) health: Health,
+    pub(crate) faults: Faults,
+    pub(crate) pacing: Pacing,
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
     pub(crate) workspaces: Workspaces,
@@ -170,7 +173,7 @@ impl State {
             orphaned_textures: HashSet::new(),
             dmabuf_feedback,
             frame_fences: VecDeque::new(),
-            frame_tokens: HashSet::new(),
+            frame_tokens: HashMap::new(),
             releases: Vec::new(),
             blockers: HashMap::new(),
             syncobj_surfaces: HashMap::new(),
@@ -192,6 +195,7 @@ impl State {
             outputs: Vec::new(),
             layouts: Layouts::load(),
             relight: crate::output::Relight::new()?,
+            withdrawn: crate::output::Withdrawn::new()?,
             orientation: Orientation::new(settings.orientation_locked())?,
             display_requests: Vec::new(),
             disabled_outputs: Vec::new(),
@@ -200,12 +204,14 @@ impl State {
             forgotten_buffers: Vec::new(),
             display_managers: Vec::new(),
             display_serial: 0,
+            trials: Trials::new()?,
             scene: Scene::default(),
             cursor_requests: Vec::new(),
             cursor_moved: true,
             cursor_on_plane: false,
             software_cursor: None,
             cursor_theme: Theme::load(&desktop.cursor_theme, desktop.cursor_size as u32),
+            cursor_animation: Animation::new()?,
             access: Access::new(settings.access())?,
             running: true,
             scheme: settings.scheme(),
@@ -218,9 +224,6 @@ impl State {
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
-            attach_modal_dialogs: settings.attach_modal_dialogs(),
-            center_new_windows: settings.center_new_windows(),
-            auto_maximize: settings.auto_maximize(),
             tile_preview: TilePreview::default(),
             flash: Flash::default(),
             boards: crate::board::Boards::new(&settings),
@@ -233,6 +236,8 @@ impl State {
             security_contexts: SecurityContexts::default(),
             recovery,
             health,
+            faults: Faults::default(),
+            pacing: Pacing::new()?,
             visuals,
             color: Color::default(),
             display_power: DisplayPower::default(),
@@ -276,9 +281,6 @@ impl State {
             }
         }
         self.set_animations(self.settings.animations());
-        self.attach_modal_dialogs = self.settings.attach_modal_dialogs();
-        self.center_new_windows = self.settings.center_new_windows();
-        self.auto_maximize = self.settings.auto_maximize();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;
@@ -316,6 +318,12 @@ impl State {
                 output.damage_all();
             }
             self.damaged = true;
+            self.cursor_moved = true;
+            if self.display_power.on {
+                self.retry_displays();
+            }
+            self.set_display_power(true);
+            self.idle.input();
         }
     }
 

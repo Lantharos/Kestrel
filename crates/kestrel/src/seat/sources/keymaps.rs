@@ -23,33 +23,52 @@ impl Keymap {
     }
 }
 
-pub(super) fn split(typed: &[(usize, String)]) -> Vec<Keymap> {
+struct Layout {
+    source: usize,
+    id: String,
+    latin: bool,
+}
+
+fn usable(typed: Vec<(usize, String)>) -> Vec<Layout> {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let latin: Vec<bool> = typed
-        .iter()
-        .map(|(_, layout)| {
+    typed
+        .into_iter()
+        .filter_map(|(source, id)| {
             let xkb = Xkb {
-                layouts: vec![layout.clone()],
+                layouts: vec![id.clone()],
                 ..Xkb::default()
             };
-            xkb.compile(&context)
-                .is_ok_and(|keymap| latin_layout(&keymap).is_some())
+            let Ok(keymap) = xkb.compile(&context) else {
+                eprintln!("kestrel: leaving out the keyboard layout {id}, which doesn't compile");
+                return None;
+            };
+            Some(Layout {
+                source,
+                id,
+                latin: latin_layout(&keymap).is_some(),
+            })
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn split(typed: Vec<(usize, String)>) -> Vec<Keymap> {
+    let usable = usable(typed);
     let mut keymaps = Vec::new();
     let mut start = 0;
-    while start < typed.len() {
+    while start < usable.len() {
         let mut end = start;
         let mut has_latin = false;
-        while end < typed.len() && end - start < LAYOUTS_PER_KEYMAP {
-            if end - start == LAYOUTS_PER_KEYMAP - 1 && !has_latin && !latin[end] {
+        while end < usable.len() && end - start < LAYOUTS_PER_KEYMAP {
+            if end - start == LAYOUTS_PER_KEYMAP - 1 && !has_latin && !usable[end].latin {
                 break;
             }
-            has_latin |= latin[end];
+            has_latin |= usable[end].latin;
             end += 1;
         }
-        let (sources, mut layouts): (Vec<usize>, Vec<String>) =
-            typed[start..end].iter().cloned().unzip();
+        let (sources, mut layouts): (Vec<usize>, Vec<String>) = usable[start..end]
+            .iter()
+            .map(|layout| (layout.source, layout.id.clone()))
+            .unzip();
         if !has_latin {
             layouts.push(LATIN.into());
         }
@@ -63,4 +82,38 @@ pub(super) fn split(typed: &[(usize, String)]) -> Vec<Keymap> {
         });
     }
     keymaps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split;
+
+    fn layouts(typed: &[&str]) -> Vec<(Vec<usize>, Vec<String>)> {
+        let typed = typed.iter().map(|&id| id.to_owned()).enumerate().collect();
+        split(typed)
+            .into_iter()
+            .map(|keymap| (keymap.sources, keymap.layouts))
+            .collect()
+    }
+
+    #[test]
+    fn a_layout_that_does_not_compile_is_left_out() {
+        assert_eq!(
+            layouts(&["al", "nowhere", "de+nodeadkeys"]),
+            [(vec![0, 2], vec!["al".into(), "de+nodeadkeys".into()])]
+        );
+    }
+
+    #[test]
+    fn something_always_types() {
+        assert_eq!(layouts(&["nowhere"]), [(vec![], vec!["us".into()])]);
+    }
+
+    #[test]
+    fn a_keymap_without_latin_letters_gets_us() {
+        assert_eq!(
+            layouts(&["gr", "bg"]),
+            [(vec![0, 1], vec!["gr".into(), "bg".into(), "us".into()])]
+        );
+    }
 }

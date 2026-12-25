@@ -1,6 +1,7 @@
+use zgvariant::Variant;
 use zvariant::Value;
 
-use crate::settings::Settings;
+use crate::settings::{Settings, write_setting};
 
 const PEN: &str = "com.lantharos.luft.pen";
 pub(super) const TABLETS: &str = "/org/gnome/desktop/peripherals/tablets/";
@@ -142,4 +143,9 @@ impl Settings {
             relative: matches!(read("mapping"), Some(Value::Str(mapping)) if mapping.as_str() == "relative"),
         }
     }
+}
+
+pub(crate) fn write_tablet_output(id: String, output: Option<[String; 3]>) {
+    let value = output.map(|output| Variant::from(output.to_vec()));
+    write_setting(format!("{TABLETS}{id}/output"), value);
 }

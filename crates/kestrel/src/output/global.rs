@@ -1,11 +1,55 @@
+use std::time::{Duration, Instant};
+
+use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::{self, WlOutput};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
+use crate::Error;
 use crate::output::Output;
 use crate::state::State;
+use crate::timer::Timer;
 use crate::xwayland::x11_scale_for;
 
 pub(crate) const VERSION: u32 = 4;
+const LATE_BINDS: Duration = Duration::from_secs(10);
+
+pub(crate) struct Withdrawn {
+    pub(crate) timer: Timer,
+    globals: Vec<(Instant, GlobalId)>,
+}
+
+impl Withdrawn {
+    pub(crate) fn new() -> Result<Self, Error> {
+        Ok(Self {
+            timer: Timer::new()?,
+            globals: Vec::new(),
+        })
+    }
+
+    fn arm(&mut self) {
+        self.timer
+            .arm(self.globals.first().map(|&(until, _)| until));
+    }
+}
+
+impl State {
+    pub(super) fn withdraw_output(&mut self, global: GlobalId) {
+        self.display.disable_global::<Self>(global.clone());
+        let until = Instant::now() + LATE_BINDS;
+        self.withdrawn.globals.push((until, global));
+        self.withdrawn.arm();
+    }
+
+    pub(crate) fn remove_withdrawn(&mut self) {
+        self.withdrawn.timer.fired();
+        let now = Instant::now();
+        let due = |&mut (until, _): &mut (Instant, GlobalId)| until <= now;
+        for (_, global) in self.withdrawn.globals.extract_if(.., due) {
+            self.display.remove_global::<Self>(global);
+        }
+        self.withdrawn.arm();
+    }
+}
 
 impl Output {
     fn describe(&self, output: &WlOutput, x11_scale: i32) {

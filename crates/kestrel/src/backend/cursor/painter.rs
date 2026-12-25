@@ -9,6 +9,7 @@ struct Painted {
     shape: u32,
     nominal: u32,
     serial: u32,
+    frame: usize,
 }
 
 #[derive(Default)]
@@ -37,12 +38,14 @@ impl CursorPainter {
                 shape,
                 nominal,
                 serial,
+                frame: state.cursor_frame(shape, scale, LIMIT),
             })
         });
         if self.painted != Some(wanted) {
             self.painted = Some(wanted);
             let image = wanted.and_then(|painted| {
-                let picture = state.cursor_theme.picture(painted.shape, scale, LIMIT)?;
+                let Painted { shape, frame, .. } = painted;
+                let picture = state.cursor_theme.picture(shape, scale, LIMIT, frame)?;
                 Some(CursorImage {
                     size: picture.size,
                     hotspot: picture.hotspot,

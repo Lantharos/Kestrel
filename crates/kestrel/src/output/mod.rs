@@ -2,7 +2,9 @@ mod arrange;
 mod crossing;
 mod global;
 mod handoff;
+mod homes;
 pub(crate) use handoff::Handoff;
+pub(crate) use homes::{Home, Shown};
 mod layout;
 mod relight;
 pub(crate) use relight::Relight;
@@ -11,6 +13,8 @@ mod scale;
 mod transform;
 mod xdg;
 
+use std::time::Duration;
+
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
 use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::DisplayHandle;
@@ -18,8 +22,8 @@ use wayland_server::backend::GlobalId;
 use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use crossing::travel;
-pub(crate) use global::VERSION;
-pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
+pub(crate) use global::{VERSION, Withdrawn};
+pub(crate) use layout::{Layouts, Placement, Saved, identity, monitor_set};
 pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
 pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
@@ -27,6 +31,7 @@ pub(crate) use xdg::create_global as create_xdg_global;
 
 use crate::Error;
 use crate::backend::OutputInfo;
+use crate::event_loop::Pace;
 use crate::rect::Rect;
 use crate::render::Renderer;
 use crate::scene::Lifted;
@@ -47,9 +52,12 @@ pub(crate) struct Output {
     pub(crate) transform: Transform,
     pub(crate) placed: Transform,
     pub(crate) adaptive_sync: bool,
+    pub(crate) custom_mode: bool,
     pub(crate) lifted: Vec<Lifted>,
     pub(crate) recolored: bool,
     pub(crate) wallpaper_changed: bool,
+    pub(crate) refreshed: Duration,
+    pub(crate) pace: Pace,
     default_scale_120: u32,
 }
 
@@ -78,9 +86,12 @@ impl Output {
             transform: Transform::Normal,
             placed: Transform::Normal,
             adaptive_sync: true,
+            custom_mode: false,
             lifted: Vec::new(),
             recolored: false,
             wallpaper_changed: true,
+            refreshed: Duration::ZERO,
+            pace: Pace::default(),
             default_scale_120,
         };
         output.apply_scale();
@@ -91,6 +102,16 @@ impl Output {
 
     pub(crate) fn key(&self) -> u32 {
         self.info.key
+    }
+
+    pub(crate) fn refresh_interval(&self) -> Duration {
+        Duration::from_secs(1000) / self.info.refresh.max(1)
+    }
+
+    pub(crate) fn next_refresh(&self, now: Duration) -> Duration {
+        let interval = self.refresh_interval();
+        let passed = now.saturating_sub(self.refreshed).as_nanos() / interval.as_nanos();
+        self.refreshed + interval * (passed as u32 + 1)
     }
 
     pub(crate) fn scale_120(&self) -> u32 {
@@ -163,13 +184,7 @@ impl State {
     pub(crate) fn output_for(&self, rect: Rect) -> Option<&Output> {
         self.outputs
             .iter()
-            .map(|output| {
-                let overlap = rect.intersect(output.rect());
-                (
-                    output,
-                    i64::from(overlap.width()) * i64::from(overlap.height()),
-                )
-            })
+            .map(|output| (output, rect.intersect(output.rect()).area()))
             .filter(|&(_, area)| area > 0)
             .max_by_key(|&(_, area)| area)
             .map(|(output, _)| output)
@@ -198,9 +213,9 @@ impl State {
         self.disabled_outputs
             .retain(|disabled| disabled.key != info.key);
         let origin = (self.layout_bounds().x1, 0);
-        self.color.output_added(info.key, info.colord.clone());
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
         let key = output.key();
+        self.color.output_added(key, output.info.colord.clone());
         self.outputs.push(output);
         self.handoff.add_output(key);
         self.layout_changed();
@@ -227,10 +242,12 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn disable_output(&mut self, key: u32) -> Result<(), Error> {
-        if let Some(output) = self.output(key) {
-            self.disabled_outputs.push(output.info.clone());
+    pub(crate) fn disable_output(&mut self, info: OutputInfo) -> Result<(), Error> {
+        let key = info.key;
+        if !info.unusable() {
+            self.forget_refusals();
         }
+        self.disabled_outputs.push(info);
         self.drop_output(key)
     }
 
@@ -239,8 +256,24 @@ impl State {
         self.disabled_outputs.retain(|disabled| disabled.key != key);
         if self.disabled_outputs.len() != before {
             self.displays_changed();
+        } else {
+            self.forget_refusals();
         }
         self.drop_output(key)
+    }
+
+    pub(crate) fn retry_displays(&mut self) {
+        if self.outputs.is_empty() {
+            self.forget_refusals();
+            self.layout_changed();
+        }
+    }
+
+    fn forget_refusals(&mut self) {
+        let shown = self.outputs.iter_mut().map(|output| &mut output.info);
+        for info in shown.chain(&mut self.disabled_outputs) {
+            info.refused.clear();
+        }
     }
 
     fn drop_output(&mut self, key: u32) -> Result<(), Error> {
@@ -259,15 +292,14 @@ impl State {
         for feedback in output.presenting {
             feedback.discarded();
         }
-        self.display.remove_global::<State>(output.global);
+        self.withdraw_output(output.global);
         self.visuals.windows.drop_display(&mut self.renderer, key);
-        self.renderer.destroy_view(output.view)?;
         for surface in self.surfaces.values_mut() {
             surface.outputs.retain(|&entered| entered != key);
         }
         self.clear_layers_from(key);
         self.stop_captures(&crate::capture::Source::Output(key));
         self.layout_changed();
-        Ok(())
+        self.renderer.destroy_view(output.view)
     }
 }

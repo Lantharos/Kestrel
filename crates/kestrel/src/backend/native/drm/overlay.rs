@@ -4,13 +4,14 @@ use drm::control::{AtomicCommitFlags, Device as _, crtc, framebuffer, plane};
 use crate::Error;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::head::{Content, Flip, Head};
+use crate::backend::native::drm::present::Work;
 use crate::backend::{Placed, Placement};
 use crate::rect::Rect;
 
 const FIXED_POINT: f64 = 65536.0;
 
 #[derive(Clone, Copy, PartialEq)]
-struct Geometry {
+pub(super) struct Geometry {
     fourcc: u32,
     modifier: u64,
     size: (u32, u32),
@@ -25,6 +26,12 @@ pub(super) struct Planned {
     geometry: Geometry,
 }
 
+pub(super) enum Flipping {
+    Unneeded,
+    Committed,
+    Refused(Vec<u64>),
+}
+
 pub(crate) struct OverlayPlane {
     pub(crate) plane: plane::Handle,
     props: Props,
@@ -33,6 +40,7 @@ pub(crate) struct OverlayPlane {
     pub(super) shown: Option<u64>,
     on_screen: bool,
     tested: Option<Geometry>,
+    refused: Vec<Geometry>,
 }
 
 impl OverlayPlane {
@@ -45,6 +53,7 @@ impl OverlayPlane {
             shown: None,
             on_screen: true,
             tested: None,
+            refused: Vec::new(),
         }
     }
 
@@ -98,7 +107,16 @@ fn geometry(placement: &Placement) -> Geometry {
 }
 
 impl Head {
-    pub(crate) fn place(&mut self, card: &Card, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, card: &Card, placements: &[Placement]) -> Placed {
+        if !placements
+            .iter()
+            .map(geometry)
+            .eq(self.placed.iter().copied())
+        {
+            self.placed.clear();
+            self.placed.extend(placements.iter().map(geometry));
+            self.retest_overlays();
+        }
         let before: Vec<u64> = self
             .overlays
             .iter_mut()
@@ -111,33 +129,29 @@ impl Head {
         let mut accepted = Vec::with_capacity(placements.len());
         let mut next = 0;
         for placement in placements {
-            let placed = ready && self.plan(card, placement, &mut next)?;
+            let placed = ready && self.plan(card, placement, &mut next);
             accepted.push(placed);
         }
         let dropped = before.into_iter().filter(|&key| !self.uses(key)).collect();
-        Ok(Placed { accepted, dropped })
+        Placed { accepted, dropped }
     }
 
-    fn plan(
-        &mut self,
-        card: &Card,
-        placement: &Placement,
-        next: &mut usize,
-    ) -> Result<bool, Error> {
+    fn plan(&mut self, card: &Card, placement: &Placement, next: &mut usize) -> bool {
         let wanted = geometry(placement);
         let format = (wanted.fourcc, wanted.modifier);
         if !self.overlays[*next..]
             .iter()
             .any(|overlay| overlay.formats.contains(&format))
         {
-            return Ok(false);
+            return false;
         }
         let Some(framebuffer) = self.client_framebuffer(card, placement.key, placement.params)
         else {
-            return Ok(false);
+            return false;
         };
         for index in *next..self.overlays.len() {
-            if !self.overlays[index].formats.contains(&format) {
+            let overlay = &self.overlays[index];
+            if !overlay.formats.contains(&format) || overlay.refused.contains(&wanted) {
                 continue;
             }
             self.overlays[index].planned = Some(Planned {
@@ -145,22 +159,30 @@ impl Head {
                 framebuffer,
                 geometry: wanted,
             });
-            if self.overlays[index].tested == Some(wanted) || self.test_planes(card)? {
-                self.overlays[index].tested = Some(wanted);
-                *next = index + 1;
-                return Ok(true);
+            if self.overlays[index].tested != Some(wanted)
+                && let Err(error) = self.test_planes(card)
+            {
+                let refused = !self.passes(&error);
+                let overlay = &mut self.overlays[index];
+                overlay.planned = None;
+                if refused {
+                    overlay.refused.push(wanted);
+                }
+                continue;
             }
-            self.overlays[index].planned = None;
+            self.overlays[index].tested = Some(wanted);
+            *next = index + 1;
+            return true;
         }
-        Ok(false)
+        false
     }
 
-    fn test_planes(&self, card: &Card) -> Result<bool, Error> {
+    fn test_planes(&self, card: &Card) -> Result<(), Error> {
         let mut request = AtomicModeReq::new();
         self.add_overlays(&mut request)?;
-        Ok(card
-            .atomic_commit(AtomicCommitFlags::TEST_ONLY, request)
-            .is_ok())
+        self.add_cursor(&mut request);
+        card.atomic_commit(AtomicCommitFlags::TEST_ONLY, request)?;
+        Ok(())
     }
 
     pub(super) fn add_overlays(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
@@ -183,29 +205,64 @@ impl Head {
             .collect()
     }
 
+    pub(super) fn overlays_on_screen(&self) -> bool {
+        self.overlays.iter().any(|overlay| overlay.on_screen)
+    }
+
     pub(super) fn overlays_changed(&self) -> bool {
         self.overlays
             .iter()
             .any(|overlay| overlay.planned.map(|planned| planned.key) != overlay.shown)
     }
 
-    pub(crate) fn flip_planes(&mut self, card: &Card) -> Result<bool, Error> {
-        if self.busy() || self.modeset || !self.overlays_changed() {
-            return Ok(false);
+    pub(super) fn refuse_overlays(&mut self) -> Option<Vec<u64>> {
+        let mut dropped = Vec::new();
+        for overlay in &mut self.overlays {
+            overlay.tested = None;
+            if let Some(planned) = overlay.planned.take() {
+                overlay.refused.push(planned.geometry);
+                dropped.push(planned.key);
+            }
         }
+        if dropped.is_empty() {
+            return None;
+        }
+        eprintln!(
+            "kestrel: {} refused its overlay planes, drawing them instead",
+            self.info.name
+        );
+        dropped.retain(|&key| !self.uses(key));
+        Some(dropped)
+    }
+
+    pub(super) fn flip_planes(&mut self, card: &Card) -> Flipping {
+        if self.busy() || self.modeset || !self.overlays_changed() {
+            return Flipping::Unneeded;
+        }
+        let Err(error) = self.commit_planes(card) else {
+            return Flipping::Committed;
+        };
+        if self.passes(&error) {
+            self.wait_to(Work::Planes, &error);
+            return Flipping::Committed;
+        }
+        Flipping::Refused(self.refuse_overlays().unwrap_or_default())
+    }
+
+    fn commit_planes(&mut self, card: &Card) -> Result<(), Error> {
         let mut request = AtomicModeReq::new();
         self.add_overlays(&mut request)?;
-        self.add_cursor(&mut request)?;
-        card.atomic_commit(
-            AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
-            request,
-        )?;
-        self.in_flight = Some(Flip {
+        self.add_cursor(&mut request);
+        self.add_color(&mut request, false)?;
+        self.commit(card, request)?;
+        self.updates_committed(card);
+        self.committed(Flip {
             content: None,
             damage_blob: None,
             overlays: Some(self.planned_overlays()),
+            torn: false,
         });
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn overlays_flipped(&mut self, shown: Vec<Option<u64>>) -> Vec<u64> {
@@ -232,7 +289,14 @@ impl Head {
     pub(super) fn overlays_paused(&mut self) {
         for overlay in &mut self.overlays {
             overlay.on_screen = true;
+        }
+        self.retest_overlays();
+    }
+
+    pub(super) fn retest_overlays(&mut self) {
+        for overlay in &mut self.overlays {
             overlay.tested = None;
+            overlay.refused.clear();
         }
     }
 }

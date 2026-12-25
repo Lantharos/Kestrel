@@ -5,9 +5,11 @@ mod master;
 mod session;
 
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use libseat::SeatEvent;
 
@@ -17,11 +19,11 @@ use crate::backend::keyboard::KeyAction;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::color::Correction;
 use crate::poller::{BACKEND, Poller};
-use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
+use crate::render::{NewTarget, Presentation};
 use crate::state::{CursorRequest, State};
 use cursor::Pointer;
-use drm::Drm;
+use drm::{Detect, Drm};
 use input::Input;
 use input::Pointing;
 use master::MasterWait;
@@ -33,6 +35,7 @@ const INPUT: u64 = BACKEND.start + 2;
 const HOTPLUG: u64 = BACKEND.start + 3;
 const MASTER: u64 = BACKEND.start + 4;
 const PALM: u64 = BACKEND.start + 5;
+const RETRY: u64 = BACKEND.start + 6;
 
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
@@ -87,6 +90,7 @@ impl Native {
     pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
         poller.watch(self.session.borrow_mut().fd()?, SESSION)?;
         poller.watch(self.drm.fd(), DISPLAY)?;
+        poller.watch(self.drm.retry_fd(), RETRY)?;
         poller.watch(self.input.fd(), INPUT)?;
         poller.watch(self.master.fd(), MASTER)?;
         poller.watch(self.input.palm_fd(), PALM)?;
@@ -100,13 +104,13 @@ impl Native {
             DISPLAY => self.drm.dispatch(&mut events)?,
             INPUT => self.dispatch_input(&mut events)?,
             PALM => self.input.palm_expired(&mut events),
+            RETRY => self.drm.retry(&mut events),
             HOTPLUG => {
-                let ours = self
-                    .hotplug
-                    .iter()
-                    .any(|event| event.devnode().is_some_and(|node| node == self.drm.path));
-                if ours && self.session.borrow().active() && !self.master.waiting() {
-                    self.drm.probe(&mut events)?;
+                if let Some(detect) = self.replugged()
+                    && self.session.borrow().active()
+                    && !self.master.waiting()
+                {
+                    self.drm.probe(&detect, &mut events)?;
                     self.pointer.forget();
                 }
             }
@@ -119,6 +123,20 @@ impl Native {
             _ => {}
         }
         Ok(events)
+    }
+
+    fn replugged(&self) -> Option<Detect> {
+        let connectors: Vec<Option<u32>> = self
+            .hotplug
+            .iter()
+            .filter(|event| event.devnode().is_some_and(|node| node == self.drm.path))
+            .map(|event| event.property_value("CONNECTOR")?.to_str()?.parse().ok())
+            .collect();
+        if connectors.is_empty() {
+            return None;
+        }
+        let named: Option<Vec<u32>> = connectors.into_iter().collect();
+        Some(named.map_or(Detect::Every, Detect::Only))
     }
 
     fn dispatch_input(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
@@ -149,9 +167,9 @@ impl Native {
         for change in changes {
             match change {
                 SeatEvent::Disable => {
-                    self.master.stop()?;
+                    self.master.stop();
                     self.input.suspend();
-                    self.drm.pause();
+                    self.drm.pause(events);
                     self.pointer.forget();
                     self.session.borrow_mut().acknowledge_disable()?;
                     events.push(Event::SessionActive(false));
@@ -168,18 +186,19 @@ impl Native {
 
     fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
         if !self.drm.is_master() {
-            return self.master.try_later();
+            self.master.try_later();
+            return Ok(());
         }
-        self.master.stop()?;
-        self.drm.probe(events)?;
+        self.master.stop();
+        self.drm.take_over(events)?;
         events.push(Event::SessionActive(true));
         Ok(())
     }
 
-    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Result<Vec<Event>, Error> {
+    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Vec<Event> {
         let mut events = Vec::new();
-        self.drm.set_mode(output, mode, &mut events)?;
-        Ok(events)
+        self.drm.set_mode(output, mode, &mut events);
+        events
     }
 
     pub(crate) fn set_enabled(&mut self, output: u32, enabled: bool) -> Result<Vec<Event>, Error> {
@@ -193,25 +212,23 @@ impl Native {
         output: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         if !self.session.borrow().active() {
             return Ok(false);
         }
-        self.drm.scan_out(output, buffer, params)
+        self.drm.scan_out(output, buffer, params, tears)
     }
 
-    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Placed {
         if !self.session.borrow().active() {
-            return Ok(Placed::none(placements.len()));
+            return Placed::none(placements.len());
         }
         self.drm.place(output, placements)
     }
 
-    pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
-        if !self.session.borrow().active() {
-            return Ok(false);
-        }
-        self.drm.flip_planes(output)
+    pub(crate) fn flip_planes(&mut self, output: u32) -> bool {
+        self.session.borrow().active() && self.drm.flip_planes(output)
     }
 
     pub(crate) fn forget_client(&mut self, buffer: u64) {
@@ -226,40 +243,36 @@ impl Native {
         self.session.borrow().active() && self.drm.ready(output)
     }
 
-    pub(crate) fn add_target(
-        &mut self,
-        output: u32,
-        target: crate::render::NewTarget,
-    ) -> Result<(), Error> {
-        self.drm.add_target(output, target)
+    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) {
+        self.drm.add_target(output, target);
     }
 
     pub(crate) fn remove_target(&mut self, id: u32) {
         self.drm.remove_target(id);
     }
 
-    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
-        self.drm.present(
-            output,
-            presentation.target,
-            presentation.release,
-            presentation.fence,
-            &presentation.damage,
-        )
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) {
+        self.drm.present(output, presentation);
     }
 
-    pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
+    pub(crate) fn request_frame(&mut self, output: u32) {
         if self.session.borrow().active() {
-            self.drm.request_vblank(output)?;
+            self.drm.request_vblank(output);
         }
-        Ok(())
     }
 
-    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+    pub(crate) fn blanking(&self, output: u32) -> Option<Duration> {
+        self.drm.blanking(output)
+    }
+
+    pub(crate) fn updates_pending(&self, output: u32) -> bool {
+        self.drm.updates_pending(output)
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
         if self.session.borrow().active() {
-            self.drm.flush_updates()?;
+            self.drm.flush_updates(held);
         }
-        Ok(())
     }
 
     pub(crate) fn update_cursor(
@@ -283,11 +296,10 @@ impl Native {
         self.drm.set_color(output, correction)
     }
 
-    pub(crate) fn set_asleep(&mut self, asleep: bool) -> Result<(), Error> {
-        if !self.session.borrow().active() {
-            return Ok(());
+    pub(crate) fn set_asleep(&mut self, asleep: bool) {
+        if self.session.borrow().active() {
+            self.drm.set_asleep(asleep);
         }
-        self.drm.set_asleep(asleep)
     }
 
     pub(crate) fn set_vrr(&mut self, output: u32, wanted: bool) {
@@ -299,23 +311,30 @@ fn primary_card() -> Result<PathBuf, Error> {
     let mut enumerator = udev::Enumerator::new()?;
     enumerator.match_subsystem("drm")?;
     enumerator.match_sysname("card[0-9]*")?;
-    let mut cards: Vec<(bool, PathBuf)> = enumerator
-        .scan_devices()?
+    let devices: Vec<udev::Device> = enumerator.scan_devices()?.collect();
+    let connected: Vec<PathBuf> = devices
+        .iter()
+        .filter(|device| {
+            device
+                .attribute_value("status")
+                .is_some_and(|status| status == "connected")
+        })
+        .filter_map(|connector| Some(connector.parent()?.syspath().to_owned()))
+        .collect();
+    devices
+        .iter()
         .filter_map(|device| {
             let node = device.devnode()?.to_owned();
+            let shows = connected.iter().any(|card| card == device.syspath());
             let boot = device
                 .parent_with_subsystem("pci")
                 .ok()
                 .flatten()
                 .and_then(|pci| pci.attribute_value("boot_vga").map(|value| value == "1"))
                 .unwrap_or(false);
-            Some((boot, node))
+            Some(((shows, boot), node))
         })
-        .collect();
-    cards.sort_by_key(|(boot, _)| !boot);
-    cards
-        .into_iter()
-        .next()
+        .min_by_key(|&(rank, _)| Reverse(rank))
         .map(|(_, node)| node)
         .ok_or_else(|| "there is no graphics card".into())
 }

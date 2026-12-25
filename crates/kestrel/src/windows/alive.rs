@@ -1,17 +1,14 @@
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::state::State;
+use crate::timer::Timer;
 use crate::windows::Shell;
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
@@ -35,39 +32,20 @@ impl Alive {
 }
 
 pub(crate) struct Pings {
-    timer: OwnedFd,
+    timer: Timer,
     pub(crate) wm_bases: Vec<XdgWmBase>,
 }
 
 impl Pings {
     pub(crate) fn new() -> Result<Self, Error> {
         Ok(Self {
-            timer: timerfd_create(
-                TimerfdClockId::Monotonic,
-                TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-            )?,
+            timer: Timer::new()?,
             wm_bases: Vec::new(),
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.timer.as_fd()
-    }
-
-    fn arm(&self, due: Option<Instant>) {
-        let wait = due.map_or(Duration::ZERO, |due| {
-            due.saturating_duration_since(Instant::now())
-                .max(Duration::from_millis(1))
-        });
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(wait).expect("ping waits fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("the ping timer can always be armed");
+        self.timer.fd()
     }
 }
 
@@ -157,8 +135,7 @@ impl State {
     }
 
     pub(crate) fn pings_due(&mut self) {
-        let mut expirations = [0; 8];
-        let _ = rustix::io::read(&self.pings.timer, &mut expirations);
+        self.pings.timer.fired();
         let now = Instant::now();
         let frozen: Vec<ObjectId> = self
             .windows
@@ -177,13 +154,13 @@ impl State {
         self.arm_pings();
     }
 
-    fn arm_pings(&self) {
+    fn arm_pings(&mut self) {
         let due = self
             .windows
             .stack
             .iter()
             .filter_map(|window| window.alive.due())
             .min();
-        self.pings.arm(due);
+        self.pings.timer.arm(due);
     }
 }

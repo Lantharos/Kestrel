@@ -21,6 +21,7 @@ libc.workspace = true
 libpulse-binding = "2.30"
 libpulse-simple-binding = "2.29"
 libseat.workspace = true
+luft-dbus.workspace = true
 luft-identity.workspace = true
 i18n = { package = "luft-i18n", git = "https://github.com/Lantharos/Luft" }
 cosmic-text = "0.19"
@@ -32,7 +33,6 @@ naga = { workspace = true, features = ["glsl-in"] }
 serde.workspace = true
 serde_json.workspace = true
 udev.workspace = true
-wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-server.workspace = true
 wayland-protocols.workspace = true

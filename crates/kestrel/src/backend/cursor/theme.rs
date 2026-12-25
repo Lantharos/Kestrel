@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use wayland_server::protocol::wl_output::Transform;
 use xcursor::CursorTheme;
@@ -46,6 +47,9 @@ const NAMES: [&str; 36] = [
     "dnd-ask",
     "all-resize",
 ];
+
+const SHORTEST_FRAME: Duration = Duration::from_millis(16);
+
 pub(crate) struct Picture {
     pub(crate) nominal: u32,
     pub(crate) size: (u32, u32),
@@ -57,7 +61,7 @@ pub(crate) struct Theme {
     name: String,
     theme: CursorTheme,
     size: u32,
-    loaded: HashMap<u32, Vec<Image>>,
+    loaded: HashMap<u32, Vec<Vec<Image>>>,
     serial: u32,
 }
 
@@ -95,14 +99,43 @@ impl Theme {
             let side = (32.0 * (f64::from(self.size) / 24.0 * scale)).round() as u32;
             return (side <= fits.0 && side <= fits.1).then_some(self.size);
         }
-        self.image(shape, scale, fits).map(|image| image.size)
+        Some(self.frames(shape, scale, fits)?[0].size)
     }
 
-    pub(crate) fn picture(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<Picture> {
+    pub(crate) fn frame(
+        &mut self,
+        shape: u32,
+        scale: f64,
+        fits: (u32, u32),
+        elapsed: Duration,
+    ) -> Option<(usize, Duration)> {
+        let frames = self.frames(shape, scale, fits)?;
+        if shape == PEN_SHAPE || frames.len() < 2 {
+            return None;
+        }
+        let round: Duration = frames.iter().map(shown_for).sum();
+        let mut into = Duration::from_nanos((elapsed.as_nanos() % round.as_nanos()) as u64);
+        for (index, image) in frames.iter().enumerate() {
+            let length = shown_for(image);
+            if into < length {
+                return Some((index, length - into));
+            }
+            into -= length;
+        }
+        None
+    }
+
+    pub(crate) fn picture(
+        &mut self,
+        shape: u32,
+        scale: f64,
+        fits: (u32, u32),
+        frame: usize,
+    ) -> Option<Picture> {
         if shape == PEN_SHAPE {
             return dot(self.size, scale, fits);
         }
-        let image = self.image(shape, scale, fits)?;
+        let image = self.frames(shape, scale, fits)?.get(frame)?;
         Some(Picture {
             nominal: image.size,
             size: (image.width, image.height),
@@ -111,19 +144,24 @@ impl Theme {
         })
     }
 
-    fn image(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<&Image> {
+    fn frames(&mut self, shape: u32, scale: f64, fits: (u32, u32)) -> Option<&[Image]> {
         if !self.loaded.contains_key(&shape) {
             let images = self
                 .read(shape)
                 .or_else(|| self.read(1))
                 .unwrap_or_default();
-            self.loaded.insert(shape, images);
+            self.loaded.insert(shape, by_size(images));
         }
         let wanted = (f64::from(self.size) * scale).round() as u32;
         self.loaded[&shape]
             .iter()
-            .filter(|image| image.width <= fits.0 && image.height <= fits.1)
-            .min_by_key(|image| image.size.abs_diff(wanted))
+            .filter(|frames| {
+                frames
+                    .iter()
+                    .all(|image| image.width <= fits.0 && image.height <= fits.1)
+            })
+            .min_by_key(|frames| frames[0].size.abs_diff(wanted))
+            .map(Vec::as_slice)
     }
 
     fn read(&self, shape: u32) -> Option<Vec<Image>> {
@@ -131,6 +169,21 @@ impl Theme {
         let path = self.theme.load_icon(name)?;
         parse_xcursor(&std::fs::read(path).ok()?)
     }
+}
+
+fn shown_for(image: &Image) -> Duration {
+    Duration::from_millis(image.delay.into()).max(SHORTEST_FRAME)
+}
+
+fn by_size(images: Vec<Image>) -> Vec<Vec<Image>> {
+    let mut sizes: Vec<Vec<Image>> = Vec::new();
+    for image in images {
+        match sizes.iter_mut().find(|size| size[0].size == image.size) {
+            Some(size) => size.push(image),
+            None => sizes.push(vec![image]),
+        }
+    }
+    sizes
 }
 
 impl Picture {

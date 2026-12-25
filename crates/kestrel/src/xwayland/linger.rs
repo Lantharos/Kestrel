@@ -1,10 +1,5 @@
-use std::os::fd::OwnedFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use x11rb::connection::Connection;
 use x11rb::protocol::res;
 
@@ -14,25 +9,6 @@ use crate::xwayland::wm::Wm;
 
 const LINGER: Duration = Duration::from_secs(10);
 const SERVER: u32 = 0;
-
-pub(super) fn timer() -> Result<OwnedFd, Error> {
-    Ok(timerfd_create(
-        TimerfdClockId::Monotonic,
-        TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-    )?)
-}
-
-fn set(timer: &OwnedFd, wait: Duration) {
-    let spec = Itimerspec {
-        it_interval: Timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        },
-        it_value: Timespec::try_from(wait).expect("the linger time fits a timespec"),
-    };
-    timerfd_settime(timer, TimerfdTimerFlags::empty(), &spec)
-        .expect("the linger timer can always be armed");
-}
 
 impl Wm {
     fn alone(&self, ibus: Option<u32>) -> Result<bool, Error> {
@@ -64,21 +40,16 @@ impl Wm {
 
 impl State {
     pub(super) fn x11_windows_changed(&mut self) {
-        let (Some(wm), Some(timer)) = (&self.xwayland.wm, &self.xwayland.linger) else {
+        let (Some(wm), Some(timer)) = (&self.xwayland.wm, &mut self.xwayland.linger) else {
             return;
         };
-        let wait = if wm.windows.values().all(|window| window.surface.is_none()) {
-            LINGER
-        } else {
-            Duration::ZERO
-        };
-        set(timer, wait);
+        let empty = wm.windows.values().all(|window| window.surface.is_none());
+        timer.arm(empty.then(|| Instant::now() + LINGER));
     }
 
     pub(super) fn xwayland_lingered(&mut self) -> Result<(), Error> {
-        if let Some(timer) = &self.xwayland.linger {
-            let mut expirations = [0; 8];
-            let _ = rustix::io::read(timer, &mut expirations);
+        if let Some(timer) = &mut self.xwayland.linger {
+            timer.fired();
         }
         let ibus = self
             .xwayland

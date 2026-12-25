@@ -89,40 +89,54 @@ impl Loader {
     }
 }
 impl State {
-    pub(super) fn upload_sheets(&mut self) -> Result<(), Error> {
-        while let Ok(Image {
+    pub(super) fn upload_sheets(&mut self) {
+        while let Ok(image) = self.visuals.loader.receive.try_recv() {
+            let uploaded = self.upload_sheet(image);
+            self.survive(uploaded);
+        }
+    }
+
+    fn upload_sheet(&mut self, image: Image) -> Result<(), Error> {
+        let Image {
             alpha,
             id,
             width,
             height,
             pixels,
-        }) = self.visuals.loader.receive.try_recv()
-        {
-            let Some(slot) = self.visuals.sheets.get_mut(&id) else {
-                continue;
-            };
-            let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-            let tex = self.renderer.create_shm_texture((width, height), format)?;
-            self.renderer.begin()?;
-            self.renderer.upload(
-                tex,
+        } = image;
+        if !self.visuals.sheets.contains_key(&id) {
+            return Ok(());
+        }
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
+        let texture = self.renderer.create_shm_texture((width, height), format)?;
+        self.renderer.begin()?;
+        self.renderer
+            .upload(
+                texture,
                 &ShmUpload {
                     pixels: &pixels,
                     stride: width * 4,
                     damage: &[Rect::new(0, 0, width as i32, height as i32)],
                 },
-            )?;
-            *slot = Some(Sheet {
-                texture: tex,
+            )
+            .inspect_err(|_| self.renderer.textures.remove(texture))?;
+        self.visuals.sheets.insert(
+            id,
+            Some(Sheet {
+                texture,
                 alpha,
                 width: width as usize,
                 height: height as usize,
-            });
-            for s in self.visuals.sprites.values().filter(|s| s.sheet == id) {
-                if let Some(o) = self.outputs.iter_mut().find(|o| o.key() == s.display) {
-                    o.damage
-                        .push(s.area(o).rotated_bounds(s.spin).intersect(o.rect()));
-                }
+            }),
+        );
+        for sprite in self.visuals.sprites.values().filter(|s| s.sheet == id) {
+            if let Some(output) = self.outputs.iter_mut().find(|o| o.key() == sprite.display) {
+                output.damage.push(
+                    sprite
+                        .area(output)
+                        .rotated_bounds(sprite.spin)
+                        .intersect(output.rect()),
+                );
             }
         }
         Ok(())

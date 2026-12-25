@@ -174,13 +174,11 @@ impl InputSources {
     }
 
     fn build_keymaps(&mut self) {
-        let typed = self.typed();
-        self.keymaps = keymaps::split(&typed);
-        let typed_source = |index: usize| typed.iter().any(|(source, _)| *source == index);
+        self.keymaps = keymaps::split(self.typed());
         self.typing = Some(self.current)
-            .filter(|&current| typed_source(current))
-            .or(self.typing.filter(|&typing| typed_source(typing)))
-            .or(typed.first().map(|(source, _)| *source));
+            .filter(|&current| self.types(current))
+            .or(self.typing.filter(|&typing| self.types(typing)))
+            .or(self.keymaps[0].sources.first().copied());
         self.loaded = self.keymap_of(self.typing);
         self.requests
             .push(KeyboardRequest::Keymap(self.xkb(self.loaded), self.group()));
@@ -266,7 +264,7 @@ impl InputSources {
         if self.settings.chosen[index].kind == SourceKind::Layout {
             self.last_layout = Some(index);
         }
-        if self.layout_of(&self.settings.chosen[index]).is_some() {
+        if self.types(index) {
             self.typing = Some(index);
             let keymap = self.keymap_of(self.typing);
             self.requests.push(if keymap == self.loaded {
@@ -282,6 +280,10 @@ impl InputSources {
 
     pub(crate) fn forget(&mut self, window: &ObjectId) {
         self.windows.remove(window);
+    }
+
+    fn types(&self, source: usize) -> bool {
+        self.keymaps.iter().any(|keymap| keymap.holds(source))
     }
 
     fn keymap_of(&self, source: Option<usize>) -> usize {

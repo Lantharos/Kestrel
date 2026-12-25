@@ -77,6 +77,7 @@ impl From<rustix::io::Errno> for Error {
 }
 
 fn main() -> ExitCode {
+    luft_dbus::panics::report();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match Subject::parse(&args) {
         Some((subject, [mode, path])) if mode == "screenshot" => {

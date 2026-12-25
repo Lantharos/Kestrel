@@ -1,17 +1,18 @@
-mod cvt;
+mod connectors;
 pub(crate) mod device;
-mod edid;
 mod formats;
 mod gamma;
 mod head;
+mod mode;
 mod overlay;
-mod probe;
+mod present;
 mod report;
 mod scanout;
+mod vblank;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use drm::control::atomic::AtomicModeReq;
 use drm::control::{AtomicCommitFlags, Device as _, Event as DrmEvent, connector};
@@ -21,14 +22,17 @@ use crate::Error;
 use crate::backend::cursor::Picture;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::color::Correction;
-use crate::rect::Rect;
-use crate::render::NewTarget;
 use crate::render::texture::DmabufParams;
+use crate::render::{NewTarget, Presentation};
 use crate::surface::Shown;
+use crate::timer::{Timer, monotonic};
+pub(crate) use connectors::Detect;
 use device::Card;
-use head::{Head, Presented};
-use probe::Probe;
+use head::{Flipped, Head};
+use overlay::Flipping;
+use present::{Presented, Work};
 use report::PlaneLog;
+use vblank::Vblank;
 
 const DEFAULT_CURSOR_SIZE: u64 = 64;
 
@@ -38,6 +42,7 @@ pub(crate) struct Drm {
     heads: Vec<Head>,
     disabled: Vec<connector::Handle>,
     pending: Vec<Event>,
+    retry: Timer,
     cursor_size: (u32, u32),
     pub(crate) log: PlaneLog,
 }
@@ -59,6 +64,7 @@ impl Drm {
             heads: Vec::new(),
             disabled: Vec::new(),
             pending: Vec::new(),
+            retry: Timer::new()?,
             cursor_size,
             log: PlaneLog::default(),
         })
@@ -66,6 +72,10 @@ impl Drm {
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.card.as_fd()
+    }
+
+    pub(crate) fn retry_fd(&self) -> BorrowedFd<'_> {
+        self.retry.fd()
     }
 
     pub(crate) fn device_number(&self) -> Result<u64, Error> {
@@ -91,133 +101,16 @@ impl Drm {
         self.heads.iter_mut().find(|head| head.key() == key)
     }
 
-    pub(crate) fn probe(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
-        let probe = Probe::new(&self.card)?;
-        let connected = probe.connected()?;
-        let mut kept = Vec::new();
-        for head in std::mem::take(&mut self.heads) {
-            let still = connected
-                .iter()
-                .find(|info| info.handle() == head.connector);
-            let same = still
-                .and_then(|info| probe.assign(info, &[]).ok().flatten())
-                .is_some_and(|assignment| {
-                    assignment.info.preferred == head.info.preferred
-                        && assignment.info.model == head.info.model
-                        && assignment.info.serial == head.info.serial
-                });
-            if same {
-                kept.push(head);
-            } else {
-                events.push(Event::OutputRemoved(head.key()));
-                self.log.note(&head.info.name, || "unplugged".to_owned());
-                head.destroy(&self.card);
-            }
-        }
-        self.heads = kept;
-        let unplugged: Vec<connector::Handle> = self
-            .disabled
-            .iter()
-            .copied()
-            .filter(|&handle| !connected.iter().any(|info| info.handle() == handle))
-            .collect();
-        for handle in unplugged {
-            self.disabled.retain(|&disabled| disabled != handle);
-            events.push(Event::OutputRemoved(u32::from(handle)));
-        }
-        for info in &connected {
-            if self.disabled.contains(&info.handle())
-                || self
-                    .heads
-                    .iter()
-                    .any(|head| head.connector == info.handle())
-            {
-                continue;
-            }
-            let Some(assignment) = probe.assign(info, &self.heads)? else {
-                eprintln!("kestrel: no free CRTC for {:?}", info.interface());
-                continue;
-            };
-            let head = Head::new(&self.card, assignment, self.cursor_size)?;
-            eprintln!(
-                "kestrel: {} {} {} at {}x{} {:.2} Hz, scale {}%",
-                head.info.name,
-                head.info.make,
-                head.info.model,
-                head.info.mode.0,
-                head.info.mode.1,
-                f64::from(head.info.refresh) / 1000.0,
-                head.info.scale_120 * 100 / 120
-            );
-            events.push(Event::OutputAdded(head.info.clone()));
-            self.heads.push(head);
-        }
-        self.disable_unused(&probe)
-    }
-
-    fn disable_unused(&self, probe: &Probe<'_>) -> Result<(), Error> {
-        let mut request = AtomicModeReq::new();
-        for &crtc in probe.resources.crtcs() {
-            if self.heads.iter().any(|head| head.crtc == crtc) {
-                continue;
-            }
-            let props = self.card.props(crtc)?;
-            request.add_raw_property(crtc.into(), props.handle("ACTIVE")?, 0);
-            request.add_raw_property(crtc.into(), props.handle("MODE_ID")?, 0);
-        }
-        for &connector in probe.resources.connectors() {
-            if self.heads.iter().any(|head| head.connector == connector) {
-                continue;
-            }
-            let props = self.card.props(connector)?;
-            request.add_raw_property(connector.into(), props.handle("CRTC_ID")?, 0);
-        }
-        for plane in probe.plane_handles() {
-            if self.heads.iter().any(|head| head.owns_plane(plane)) {
-                continue;
-            }
-            let props = self.card.props(plane)?;
-            request.add_raw_property(plane.into(), props.handle("FB_ID")?, 0);
-            request.add_raw_property(plane.into(), props.handle("CRTC_ID")?, 0);
-        }
-        self.card
-            .atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request)
-            .map_err(|error| format!("could not turn off unused displays: {error}"))?;
-        Ok(())
-    }
-
-    pub(crate) fn set_enabled(
-        &mut self,
-        key: u32,
-        enabled: bool,
-        events: &mut Vec<Event>,
-    ) -> Result<(), Error> {
-        if enabled {
-            if self.disabled.iter().any(|&handle| u32::from(handle) == key) {
-                self.disabled.retain(|&handle| u32::from(handle) != key);
-                self.probe(events)?;
-            }
-            return Ok(());
-        }
-        let Some(index) = self.heads.iter().position(|head| head.key() == key) else {
-            return Ok(());
-        };
-        let head = self.heads.remove(index);
-        self.log.note(&head.info.name, || "turned off".to_owned());
-        self.disabled.push(head.connector);
-        head.destroy(&self.card);
-        events.push(Event::OutputDisabled(key));
-        self.disable_unused(&Probe::new(&self.card)?)
-    }
-
     pub(crate) fn take_pending(&mut self) -> Vec<Event> {
+        for head in &mut self.heads {
+            settle(head, &mut self.pending);
+        }
         std::mem::take(&mut self.pending)
     }
 
     pub(crate) fn ready(&self, key: u32) -> bool {
-        self.heads
-            .iter()
-            .any(|head| head.key() == key && !head.busy() && !head.asleep)
+        self.head(key)
+            .is_some_and(|head| !head.busy() && !head.asleep)
     }
 
     pub(crate) fn set_color(&mut self, key: u32, correction: &Correction) -> Result<bool, Error> {
@@ -232,32 +125,43 @@ impl Drm {
         Ok(applied)
     }
 
-    pub(crate) fn set_asleep(&mut self, asleep: bool) -> Result<(), Error> {
+    pub(crate) fn set_asleep(&mut self, asleep: bool) {
         if !asleep {
             for head in self.heads.iter_mut().filter(|head| head.asleep) {
                 head.wake();
             }
-            return Ok(());
+            return;
         }
+        let awake: Vec<&Head> = self.heads.iter().filter(|head| !head.asleep).collect();
+        if self.darken(&awake).is_err() {
+            for head in awake {
+                if let Err(error) = self.darken(&[head]) {
+                    eprintln!("kestrel: could not turn {} off: {error}", head.info.name);
+                }
+            }
+        }
+        for head in &mut self.heads {
+            head.asleep = true;
+            stop_waiting(head, &mut self.pending);
+            self.log.note(&head.info.name, || "asleep".to_owned());
+        }
+    }
+
+    fn darken(&self, heads: &[&Head]) -> Result<(), Error> {
         let mut request = AtomicModeReq::new();
-        for head in self.heads.iter().filter(|head| !head.asleep) {
+        for head in heads {
             request.add_raw_property(head.crtc.into(), head.crtc_props.handle("ACTIVE")?, 0);
         }
         self.card
-            .atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request)
-            .map_err(|error| format!("could not turn the displays off: {error}"))?;
-        for head in &mut self.heads {
-            head.asleep = true;
-            self.log.note(&head.info.name, || "asleep".to_owned());
-        }
+            .atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request)?;
         Ok(())
     }
 
-    pub(crate) fn add_target(&mut self, key: u32, target: NewTarget) -> Result<(), Error> {
-        let card = &self.card;
-        match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.add_target(card, target),
-            None => Ok(()),
+    pub(crate) fn add_target(&mut self, key: u32, target: NewTarget) {
+        if let Some(head) = self.heads.iter_mut().find(|head| head.key() == key)
+            && let Err(error) = head.add_target(&self.card, target)
+        {
+            eprintln!("kestrel: {} can't show a picture: {error}", head.info.name);
         }
     }
 
@@ -269,29 +173,81 @@ impl Drm {
         }
     }
 
-    pub(crate) fn present(
-        &mut self,
-        key: u32,
-        target: u32,
-        release: u64,
-        fence: OwnedFd,
-        damage: &[Rect],
-    ) -> Result<(), Error> {
-        let card = &self.card;
-        let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) else {
-            return Ok(());
+    pub(crate) fn present(&mut self, key: u32, frame: Presentation) {
+        let Some(index) = self.heads.iter().position(|head| head.key() == key) else {
+            return;
         };
-        if let Presented::Refused = head.present(card, target, release, fence, damage)? {
-            self.pending.push(Event::OutputChanged(head.info.clone()));
-            self.pending.push(Event::Frame {
-                output: key,
-                time: now(),
-                released: Some((target, release)),
-                left_screen: Vec::new(),
-                shown: None,
-            });
+        let head = &mut self.heads[index];
+        match head.present(&self.card, frame) {
+            Presented::Committed => {}
+            Presented::Recompose { released, dropped } => {
+                self.redraw(key, Some((released.target, released.release)), dropped);
+            }
+            Presented::Refused {
+                released,
+                lit: true,
+            } => self.redraw(key, Some((released.target, released.release)), Vec::new()),
+            Presented::Refused { lit: false, .. } => {
+                eprintln!(
+                    "kestrel: {} refused every mode, leaving it off",
+                    head.info.name
+                );
+                let mut settled = Vec::new();
+                settle(head, &mut settled);
+                let disabled = self.turn_off(index);
+                self.pending.push(disabled);
+                self.pending.append(&mut settled);
+            }
         }
-        Ok(())
+    }
+
+    fn redraw(&mut self, key: u32, released: Option<(u32, u64)>, dropped: Vec<u64>) {
+        let Some(head) = self.head(key) else {
+            return;
+        };
+        self.pending.push(Event::OutputChanged(head.info.clone()));
+        self.pending.push(unshown(key, released, dropped));
+    }
+
+    pub(crate) fn retry(&mut self, events: &mut Vec<Event>) {
+        self.retry.fired();
+        let due = Instant::now();
+        let keys: Vec<u32> = self.heads.iter().map(Head::key).collect();
+        for key in keys {
+            let Some(head) = self.head_mut(key) else {
+                continue;
+            };
+            if head.vblank_due(due) {
+                events.push(Event::Vblank {
+                    output: key,
+                    time: monotonic(),
+                });
+            }
+            let Some(waiting) = head.waiting.take_if(|waiting| waiting.until <= due) else {
+                continue;
+            };
+            match waiting.work {
+                Work::Frame(frame) => self.present(key, frame),
+                Work::Planes => {
+                    if !self.flip_planes(key) {
+                        events.push(unshown(key, None, Vec::new()));
+                    }
+                }
+                Work::Updates => {}
+            }
+        }
+    }
+
+    fn arm_retry(&mut self) {
+        self.retry.arm(
+            self.heads
+                .iter()
+                .flat_map(|head| {
+                    let waiting = head.waiting.as_ref().map(|waiting| waiting.until);
+                    waiting.into_iter().chain(head.vblank.due())
+                })
+                .min(),
+        );
     }
 
     pub(crate) fn scan_out(
@@ -299,27 +255,35 @@ impl Drm {
         key: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         let card = &self.card;
         match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.scan_out(card, buffer, params),
+            Some(head) => head.scan_out(card, buffer, params, tears),
             None => Ok(false),
         }
     }
 
-    pub(crate) fn place(&mut self, key: u32, placements: &[Placement]) -> Result<Placed, Error> {
+    pub(crate) fn place(&mut self, key: u32, placements: &[Placement]) -> Placed {
         let card = &self.card;
         match self.heads.iter_mut().find(|head| head.key() == key) {
             Some(head) => head.place(card, placements),
-            None => Ok(Placed::none(placements.len())),
+            None => Placed::none(placements.len()),
         }
     }
 
-    pub(crate) fn flip_planes(&mut self, key: u32) -> Result<bool, Error> {
+    pub(crate) fn flip_planes(&mut self, key: u32) -> bool {
         let card = &self.card;
-        match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.flip_planes(card),
-            None => Ok(false),
+        let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) else {
+            return false;
+        };
+        match head.flip_planes(card) {
+            Flipping::Unneeded => false,
+            Flipping::Committed => true,
+            Flipping::Refused(dropped) => {
+                self.redraw(key, None, dropped);
+                false
+            }
         }
     }
 
@@ -329,26 +293,22 @@ impl Drm {
         }
     }
 
-    pub(crate) fn set_mode(
-        &mut self,
-        key: u32,
-        mode: DisplayMode,
-        events: &mut Vec<Event>,
-    ) -> Result<(), Error> {
+    pub(crate) fn set_mode(&mut self, key: u32, mode: DisplayMode, events: &mut Vec<Event>) {
         let card = &self.card;
-        if let Some(head) = self.heads.iter_mut().find(|head| head.key() == key)
-            && head.set_mode(card, mode)?
-        {
-            events.push(Event::OutputChanged(head.info.clone()));
+        if let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) {
+            if head.set_mode(card, mode) {
+                events.push(Event::OutputChanged(head.info.clone()));
+                stop_waiting(head, events);
+            }
+            settle(head, events);
         }
-        Ok(())
     }
 
-    pub(crate) fn request_vblank(&mut self, key: u32) -> Result<(), Error> {
+    pub(crate) fn request_vblank(&mut self, key: u32) {
         let card = &self.card;
-        match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.request_vblank(card),
-            None => Ok(()),
+        if let Some(head) = self.heads.iter_mut().find(|head| head.key() == key) {
+            head.request_vblank(card);
+            self.arm_retry();
         }
     }
 
@@ -374,7 +334,7 @@ impl Drm {
                     else {
                         continue;
                     };
-                    let flipped = head.flipped(card)?;
+                    let flipped = head.flipped(card);
                     if !head.asleep {
                         self.log.note(&head.info.name, || head.describe());
                     }
@@ -388,6 +348,7 @@ impl Drm {
                             sequence: flip.frame.into(),
                             hardware: true,
                             zero_copy: flipped.zero_copy,
+                            torn: flipped.torn,
                         }),
                     });
                 }
@@ -396,11 +357,12 @@ impl Drm {
                     else {
                         continue;
                     };
-                    head.vblank_requested = false;
-                    events.push(Event::Vblank {
-                        output: head.key(),
-                        time: vblank.time,
-                    });
+                    if head.vblank_passed(vblank.frame) {
+                        events.push(Event::Vblank {
+                            output: head.key(),
+                            time: vblank.time,
+                        });
+                    }
                 }
                 DrmEvent::Unknown(_) => {}
             }
@@ -415,18 +377,39 @@ impl Drm {
         )
     }
 
-    pub(crate) fn pause(&mut self) {
+    pub(crate) fn pause(&mut self, events: &mut Vec<Event>) {
         for head in &mut self.heads {
-            head.paused();
+            let Flipped {
+                released,
+                left_screen,
+                ..
+            } = head.paused(&self.card);
+            events.push(unshown(head.key(), released, left_screen));
         }
+        self.arm_retry();
     }
 
-    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
-        let card = &self.card;
-        for head in &mut self.heads {
-            head.flush_updates(card)?;
+    fn head(&self, key: u32) -> Option<&Head> {
+        self.heads.iter().find(|head| head.key() == key)
+    }
+
+    pub(crate) fn blanking(&self, key: u32) -> Option<Duration> {
+        self.head(key)?.blanking()
+    }
+
+    pub(crate) fn updates_pending(&self, key: u32) -> bool {
+        self.head(key).is_some_and(Head::updates_pending)
+    }
+
+    pub(crate) fn flush_updates(&mut self, held: impl Fn(u32) -> bool) {
+        for index in 0..self.heads.len() {
+            let head = &mut self.heads[index];
+            if !held(head.key()) && !head.flush_updates(&self.card) {
+                let key = head.key();
+                self.redraw(key, None, Vec::new());
+            }
         }
-        Ok(())
+        self.arm_retry();
     }
 
     pub(crate) fn set_vrr(&mut self, key: u32, wanted: bool) {
@@ -436,9 +419,35 @@ impl Drm {
     }
 }
 
-fn now() -> Duration {
-    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+fn stop_waiting(head: &mut Head, events: &mut Vec<Event>) {
+    let wanted = std::mem::replace(&mut head.vblank, Vblank::Unwanted) != Vblank::Unwanted;
+    if head.waiting.is_some() || wanted {
+        let released = head.stop_waiting();
+        events.push(unshown(head.key(), released, Vec::new()));
+    }
+}
+
+fn unshown(output: u32, released: Option<(u32, u64)>, left_screen: Vec<u64>) -> Event {
+    Event::Frame {
+        output,
+        time: monotonic(),
+        released,
+        left_screen,
+        shown: None,
+    }
+}
+
+fn settle(head: &mut Head, events: &mut Vec<Event>) {
+    let output = head.key();
+    events.extend(
+        head.settled
+            .drain(..)
+            .map(|(mode, accepted)| Event::ModeSettled {
+                output,
+                mode,
+                accepted,
+            }),
+    );
 }
 
 impl Drop for Drm {

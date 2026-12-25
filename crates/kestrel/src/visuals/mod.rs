@@ -382,7 +382,7 @@ impl State {
                 self.visuals.loader.load(id, path);
             }
             if batch.ready {
-                self.upload_sheets()?;
+                self.upload_sheets();
             }
             for sprite in batch.sprites {
                 self.damage_sprite(&sprite);

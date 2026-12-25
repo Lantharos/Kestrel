@@ -20,6 +20,7 @@ gvdb = "0.10"
 input = { version = "0.10", features = ["libinput_1_30"] }
 libc = "0.2.191"
 libseat = "0.2"
+luft-dbus = { git = "https://github.com/Lantharos/Luft" }
 luft-identity = { git = "https://github.com/Lantharos/Luft" }
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 pipewire = "0.10"
@@ -31,7 +32,7 @@ rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "pro
 udev = { version = "0.9", features = ["hwdb"] }
 wayland-backend = "0.3"
 wayland-client = "0.31"
-wayland-server = "0.31"
+wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["server"] }
@@ -45,3 +46,7 @@ xkbcommon = "0.9"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

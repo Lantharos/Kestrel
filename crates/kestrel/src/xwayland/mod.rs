@@ -8,7 +8,6 @@ mod sockets;
 mod wm;
 
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
 
 use wayland_server::backend::ObjectId;
 use x11rb::connection::Connection;
@@ -17,6 +16,7 @@ use crate::Error;
 use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
 use crate::state::State;
+use crate::timer::Timer;
 use process::Process;
 pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
@@ -43,7 +43,7 @@ pub(crate) struct Xwayland {
     sockets: Option<Sockets>,
     process: Option<Process>,
     wm: Option<Wm>,
-    linger: Option<OwnedFd>,
+    linger: Option<Timer>,
     pub(crate) pending_serials: HashMap<ObjectId, u64>,
     committed_serials: HashMap<u64, ObjectId>,
 }
@@ -72,8 +72,8 @@ impl Xwayland {
     pub(crate) fn open(poller: &Poller, wayland: &std::ffi::OsStr) -> Self {
         match Sockets::open().and_then(|sockets| {
             listen(poller, &sockets)?;
-            let linger = linger::timer()?;
-            poller.watch(&linger, LINGERED)?;
+            let linger = Timer::new()?;
+            poller.watch(linger.fd(), LINGERED)?;
             Ok((sockets, linger))
         }) {
             Ok((sockets, linger)) => Self {
@@ -188,12 +188,12 @@ impl State {
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
         if let Some(sockets) = &self.xwayland.sockets {
-            match std::process::Command::new("/usr/libexec/ibus-x11")
-                .env("DISPLAY", format!(":{}", sockets.display))
+            let mut ibus = std::process::Command::new("/usr/libexec/ibus-x11");
+            ibus.env("DISPLAY", format!(":{}", sockets.display))
                 .env("GDK_BACKEND", "x11")
-                .env("WAYLAND_DISPLAY", &self.xwayland.wayland)
-                .spawn()
-            {
+                .env("WAYLAND_DISPLAY", &self.xwayland.wayland);
+            crate::limits::restore(&mut ibus);
+            match ibus.spawn() {
                 Ok(child) => process.ibus = Some(child),
                 Err(error) => eprintln!("kestrel: X11 input methods unavailable: {error}"),
             }

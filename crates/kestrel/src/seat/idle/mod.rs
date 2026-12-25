@@ -1,13 +1,9 @@
 mod session;
 
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use wayland_protocols::ext::idle_notify::v1::server::ext_idle_notification_v1::ExtIdleNotificationV1;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
@@ -18,6 +14,7 @@ use crate::health::Activity;
 use crate::settings::Settings;
 use crate::state::State;
 use crate::surface::Role;
+use crate::timer::Timer;
 
 pub(crate) struct Notification {
     pub(crate) resource: ExtIdleNotificationV1,
@@ -28,8 +25,7 @@ pub(crate) struct Notification {
 }
 
 pub(crate) struct Idle {
-    timer: OwnedFd,
-    armed: Option<Instant>,
+    timer: Timer,
     last_input: Instant,
     pub(crate) activity: Arc<Activity>,
     delay: Option<Duration>,
@@ -44,11 +40,7 @@ impl Idle {
     pub(crate) fn new(settings: &Settings) -> Result<Self, Error> {
         let now = Instant::now();
         let mut idle = Self {
-            timer: timerfd_create(
-                TimerfdClockId::Monotonic,
-                TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-            )?,
-            armed: None,
+            timer: Timer::new()?,
             last_input: now,
             activity: Arc::new(Activity::new(now)),
             delay: None,
@@ -77,7 +69,7 @@ impl Idle {
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.timer.as_fd()
+        self.timer.fd()
     }
 
     pub(crate) fn session_fd(&self) -> BorrowedFd<'_> {
@@ -166,9 +158,7 @@ impl Idle {
     }
 
     fn expire(&mut self, inhibited: bool) {
-        let mut buffer = [0u8; 8];
-        let _ = rustix::io::read(&self.timer, &mut buffer);
-        self.armed = None;
+        self.timer.fired();
         let now = Instant::now();
         let mut earliest = None::<Instant>;
         if let Some(delay) = self.delay
@@ -202,22 +192,9 @@ impl Idle {
     }
 
     fn arm(&mut self, deadline: Instant) {
-        if self.armed.is_some_and(|armed| armed <= deadline) {
-            return;
+        if self.timer.armed().is_none_or(|armed| deadline < armed) {
+            self.timer.arm(Some(deadline));
         }
-        self.armed = Some(deadline);
-        let wait = deadline
-            .saturating_duration_since(Instant::now())
-            .max(Duration::from_nanos(1));
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(wait).expect("idle timeouts fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("an idle timer can always be armed");
     }
 }
 
