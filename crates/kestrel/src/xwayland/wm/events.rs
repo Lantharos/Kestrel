@@ -3,6 +3,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent,
     ConfigureRequestEvent, ConnectionExt, EventMask, FocusInEvent, NotifyDetail, NotifyMode,
+    ReparentNotifyEvent,
 };
 
 use crate::rect::Rect;
@@ -34,28 +35,16 @@ impl State {
             Event::CreateNotify(event)
                 if ![wm.window, wm.settings_window].contains(&event.window) =>
             {
-                wm.client_seen(event.window, self.activation.inputs);
-                wm.windows.insert(
-                    event.window,
-                    X11Window::new(
-                        event.override_redirect,
-                        Rect::new(
-                            event.x.into(),
-                            event.y.into(),
-                            event.width.into(),
-                            event.height.into(),
-                        ),
-                    ),
+                let geometry = Rect::new(
+                    event.x.into(),
+                    event.y.into(),
+                    event.width.into(),
+                    event.height.into(),
                 );
-                self.x11_windows_changed();
+                self.x11_window_appeared(event.window, event.override_redirect, geometry);
             }
-            Event::DestroyNotify(event) => {
-                self.dissociate(event.window);
-                if let Some(wm) = self.xwayland.wm.as_mut() {
-                    wm.window_gone(event.window);
-                }
-                self.x11_windows_changed();
-            }
+            Event::ReparentNotify(event) => self.x11_reparented(event),
+            Event::DestroyNotify(event) => self.x11_window_left(event.window),
             Event::MapRequest(event) => {
                 let _ = wm.connection.change_window_attributes(
                     event.window,
@@ -104,6 +93,55 @@ impl State {
             }
             _ => {}
         }
+    }
+
+    fn x11_window_appeared(&mut self, id: u32, override_redirect: bool, geometry: Rect) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        wm.client_seen(id, self.activation.inputs);
+        wm.windows
+            .insert(id, X11Window::new(override_redirect, geometry));
+        self.x11_windows_changed();
+    }
+
+    fn x11_window_left(&mut self, id: u32) {
+        self.dissociate(id);
+        if let Some(wm) = self.xwayland.wm.as_mut() {
+            wm.window_gone(id);
+        }
+        self.x11_windows_changed();
+    }
+
+    fn x11_reparented(&mut self, event: ReparentNotifyEvent) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let known = wm.windows.contains_key(&event.window);
+        if event.parent != wm.root {
+            if known {
+                self.x11_window_left(event.window);
+            }
+            return;
+        }
+        if known {
+            return;
+        }
+        let Some(geometry) = wm
+            .connection
+            .get_geometry(event.window)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+        else {
+            return;
+        };
+        let geometry = Rect::new(
+            geometry.x.into(),
+            geometry.y.into(),
+            geometry.width.into(),
+            geometry.height.into(),
+        );
+        self.x11_window_appeared(event.window, event.override_redirect, geometry);
     }
 
     pub(crate) fn x11_surface(&self, id: u32) -> Option<ObjectId> {
