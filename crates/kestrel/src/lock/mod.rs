@@ -87,6 +87,7 @@ impl State {
         self.cancel_gesture();
         self.dismiss_grabbed_popups();
         self.input_sources.lock();
+        self.set_selection(None);
         self.lock_changed();
     }
 
@@ -107,6 +108,7 @@ impl State {
         }
         self.recovery.note_locked(false);
         self.input_sources.unlock();
+        self.announce_to_controls();
         self.lock_changed();
     }
 
