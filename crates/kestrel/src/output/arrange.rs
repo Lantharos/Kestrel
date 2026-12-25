@@ -5,6 +5,7 @@ use crate::state::State;
 impl State {
     pub(crate) fn layout_changed(&mut self) {
         self.place_outputs();
+        let returned = self.follow_displays();
         self.corners.arrange(&self.outputs);
         let bounds = self.layout_bounds();
         if !bounds.is_empty() && !bounds.contains(self.seat.position.0, self.seat.position.1) {
@@ -17,9 +18,12 @@ impl State {
         self.follow_magnifier();
         self.cursor_moved = true;
         self.arrange();
-        self.refresh_fullscreen_outputs();
-        self.fit_windows();
-        self.fit_floating_windows();
+        if !self.outputs.is_empty() {
+            self.refresh_fullscreen_outputs();
+            self.fit_windows();
+            self.fit_floating_windows();
+        }
+        self.settle_windows(returned);
         self.damaged = true;
         self.workspaces.dirty = true;
         self.displays_changed();

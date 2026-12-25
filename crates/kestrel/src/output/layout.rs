@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::backend::{DisplayMode, OutputInfo};
-use crate::output::from_wire;
+use crate::output::{Shown, from_wire};
 use crate::settings::config_dir;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,6 +29,7 @@ pub(crate) struct Layouts {
     path: Option<PathBuf>,
     pub(crate) saved: Vec<Saved>,
     pub(super) primary: Option<u32>,
+    pub(super) shown: Vec<Shown>,
 }
 
 impl Layouts {
@@ -45,6 +46,7 @@ impl Layouts {
             path,
             saved,
             primary: None,
+            shown: Vec::new(),
         }
     }
 

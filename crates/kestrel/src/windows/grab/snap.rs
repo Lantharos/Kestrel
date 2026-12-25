@@ -14,6 +14,16 @@ pub(crate) struct Snapped {
     pub(crate) restore: (i32, i32),
 }
 
+impl Snapped {
+    pub(crate) fn translate(self, x: i32, y: i32) -> Self {
+        Self {
+            tile: self.tile.translate(x, y),
+            edges: self.edges,
+            restore: self.restore,
+        }
+    }
+}
+
 fn zone_at((x, y): (i32, i32), output: Rect, usable: Rect) -> Option<Rect> {
     let at_left = x <= output.x0 + EDGE_REACH;
     let at_right = x >= output.x1 - 1 - EDGE_REACH;

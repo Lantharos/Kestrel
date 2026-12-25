@@ -2,7 +2,9 @@ mod arrange;
 mod crossing;
 mod global;
 mod handoff;
+mod homes;
 pub(crate) use handoff::Handoff;
+pub(crate) use homes::{Home, Shown};
 mod layout;
 mod relight;
 pub(crate) use relight::Relight;
@@ -179,13 +181,7 @@ impl State {
     pub(crate) fn output_for(&self, rect: Rect) -> Option<&Output> {
         self.outputs
             .iter()
-            .map(|output| {
-                let overlap = rect.intersect(output.rect());
-                (
-                    output,
-                    i64::from(overlap.width()) * i64::from(overlap.height()),
-                )
-            })
+            .map(|output| (output, rect.intersect(output.rect()).area()))
             .filter(|&(_, area)| area > 0)
             .max_by_key(|&(_, area)| area)
             .map(|(output, _)| output)
