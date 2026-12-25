@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use rustix::time::{ClockId, clock_gettime};
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::{
     Kind, WpPresentationFeedback,
 };
@@ -78,7 +79,7 @@ impl State {
         let Some(output) = self.outputs.iter_mut().find(|known| known.key() == output) else {
             return;
         };
-        let refresh = 1_000_000_000_000 / u64::from(output.info.refresh.max(1));
+        let refresh = output.refresh_interval().as_nanos() as u32;
         let mut flags = Kind::empty();
         if shown.hardware {
             flags |= Kind::HwClock | Kind::HwCompletion;
@@ -102,7 +103,7 @@ impl State {
                 (seconds >> 32) as u32,
                 seconds as u32,
                 shown.time.subsec_nanos(),
-                refresh as u32,
+                refresh,
                 (shown.sequence >> 32) as u32,
                 shown.sequence as u32,
                 flags,
@@ -110,18 +111,20 @@ impl State {
         }
     }
 
-    pub(crate) fn release_timed(&mut self, output: u32, time: Duration) {
-        let Some(refresh) = self
-            .outputs
+    pub(super) fn makes_next_refresh(&self, id: &ObjectId, target: Duration) -> bool {
+        let time = clock_gettime(ClockId::Monotonic);
+        let now = Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
+        self.outputs
             .iter()
-            .find(|known| known.key() == output)
-            .map(|known| {
-                Duration::from_nanos(1_000_000_000_000 / u64::from(known.info.refresh.max(1)))
-            })
-        else {
+            .any(|output| target <= output.next_refresh(now) && self.shown_on(id, output.key()))
+    }
+
+    pub(crate) fn release_timed(&mut self, output: u32, time: Duration) {
+        let Some(refreshed) = self.output_mut(output) else {
             return;
         };
-        let latest = time + refresh;
+        refreshed.refreshed = time;
+        let latest = time + refreshed.refresh_interval();
         let due: Vec<ObjectId> = self
             .surfaces
             .iter()

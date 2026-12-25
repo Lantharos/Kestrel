@@ -35,7 +35,9 @@ impl State {
             return;
         };
         let mut pending = std::mem::take(&mut surface.pending);
-        if self.outputs.is_empty() {
+        if let Some(target) = pending.timing.target
+            && (self.outputs.is_empty() || self.makes_next_refresh(id, target))
+        {
             pending.timing.target = None;
         }
         let blocker = self.blocker_for(id, &pending);

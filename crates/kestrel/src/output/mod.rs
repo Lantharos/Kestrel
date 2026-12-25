@@ -11,6 +11,8 @@ mod scale;
 mod transform;
 mod xdg;
 
+use std::time::Duration;
+
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::WpPresentationFeedback;
 use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::DisplayHandle;
@@ -51,6 +53,7 @@ pub(crate) struct Output {
     pub(crate) lifted: Vec<Lifted>,
     pub(crate) recolored: bool,
     pub(crate) wallpaper_changed: bool,
+    pub(crate) refreshed: Duration,
     default_scale_120: u32,
 }
 
@@ -83,6 +86,7 @@ impl Output {
             lifted: Vec::new(),
             recolored: false,
             wallpaper_changed: true,
+            refreshed: Duration::ZERO,
             default_scale_120,
         };
         output.apply_scale();
@@ -93,6 +97,16 @@ impl Output {
 
     pub(crate) fn key(&self) -> u32 {
         self.info.key
+    }
+
+    pub(crate) fn refresh_interval(&self) -> Duration {
+        Duration::from_secs(1000) / self.info.refresh.max(1)
+    }
+
+    pub(crate) fn next_refresh(&self, now: Duration) -> Duration {
+        let interval = self.refresh_interval();
+        let passed = now.saturating_sub(self.refreshed).as_nanos() / interval.as_nanos();
+        self.refreshed + interval * (passed as u32 + 1)
     }
 
     pub(crate) fn scale_120(&self) -> u32 {
