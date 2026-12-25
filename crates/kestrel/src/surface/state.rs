@@ -82,6 +82,7 @@ pub(crate) struct Pending {
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
     pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
     pub(crate) shows: Option<Shows>,
+    pub(crate) tears: Option<bool>,
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
     pub(crate) timing: PendingTiming,
@@ -136,6 +137,9 @@ impl Pending {
         self.timing.merge(newer.timing);
         if newer.shows.is_some() {
             self.shows = newer.shows;
+        }
+        if newer.tears.is_some() {
+            self.tears = newer.tears;
         }
     }
 }

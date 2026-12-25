@@ -132,6 +132,7 @@ impl Head {
                 content: Some(Content::Target(frame.target, frame.release)),
                 damage_blob,
                 overlays: Some(self.planned_overlays()),
+                torn: false,
             },
             vrr,
         );
@@ -187,7 +188,7 @@ impl Head {
         Ok(Some(blob))
     }
 
-    fn updates_pending(&self) -> bool {
+    pub(super) fn updates_pending(&self) -> bool {
         (self.cursor_dirty && self.cursor.is_some()) || self.color_pending()
     }
 
@@ -239,6 +240,7 @@ impl Head {
             content: None,
             damage_blob: None,
             overlays: None,
+            torn: false,
         });
         Ok(())
     }

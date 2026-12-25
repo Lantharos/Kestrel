@@ -80,7 +80,7 @@ impl State {
         }
         let (key, view) = (output.key(), output.view);
         let buffer = content.texture.raw();
-        if !backend.scan_out(key, buffer, &dmabuf.params)? {
+        if !backend.scan_out(key, buffer, &dmabuf.params, surface.tears)? {
             return Ok(false);
         }
         if !self.scanned.contains(&(key, buffer)) {

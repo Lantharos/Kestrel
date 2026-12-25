@@ -196,6 +196,7 @@ impl Dispatch<wl_callback::WlCallback, u32> for HostState {
                     sequence: 0,
                     hardware: false,
                     zero_copy: false,
+                    torn: false,
                 }),
             });
         }

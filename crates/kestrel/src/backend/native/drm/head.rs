@@ -36,6 +36,7 @@ pub(super) struct Flip {
     pub(super) content: Option<Content>,
     pub(super) damage_blob: Option<u64>,
     pub(super) overlays: Option<Vec<Option<u64>>>,
+    pub(super) torn: bool,
 }
 
 pub(crate) struct Flipped {
@@ -43,6 +44,7 @@ pub(crate) struct Flipped {
     pub(crate) left_screen: Vec<u64>,
     pub(crate) content: bool,
     pub(crate) zero_copy: bool,
+    pub(crate) torn: bool,
 }
 
 pub(crate) struct Head {
@@ -294,6 +296,7 @@ impl Head {
             left_screen: Vec::new(),
             content: false,
             zero_copy: false,
+            torn: false,
         };
         let Some(flip) = self.in_flight.take() else {
             return flipped;
@@ -305,6 +308,7 @@ impl Head {
         if let Some(content) = flip.content {
             flipped.content = true;
             flipped.zero_copy = matches!(content, Content::Client(_));
+            flipped.torn = flip.torn;
             match self.shown.replace(content) {
                 Some(Content::Target(target, point)) => flipped.released = Some((target, point)),
                 Some(Content::Client(key)) if content != Content::Client(key) => {

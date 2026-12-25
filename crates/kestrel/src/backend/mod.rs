@@ -117,10 +117,11 @@ impl Backend {
         output: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         match self {
             Self::Host(_) | Self::Headless(_) => Ok(false),
-            Self::Native(native) => native.scan_out(output, buffer, params),
+            Self::Native(native) => native.scan_out(output, buffer, params, tears),
         }
     }
 

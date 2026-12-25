@@ -15,6 +15,8 @@ pub(crate) struct ClientFramebuffer {
     framebuffer: framebuffer::Handle,
     gems: Vec<GemHandle>,
     fits: Option<bool>,
+    tears: bool,
+    format: (u32, u64),
 }
 
 impl ClientFramebuffer {
@@ -48,6 +50,8 @@ impl ClientFramebuffer {
                 framebuffer,
                 gems,
                 fits: None,
+                tears: card.tears,
+                format: (params.fourcc, params.modifier),
             }),
             Err(error) => {
                 close_all(card, &gems);
@@ -78,6 +82,7 @@ impl Head {
         card: &Card,
         key: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         if params.size != self.info.mode || self.busy() {
             return Ok(false);
@@ -88,6 +93,9 @@ impl Head {
         let known = self.clients.get(&key).and_then(|client| client.fits);
         if !known.unwrap_or_else(|| self.test_client(card, key, framebuffer)) {
             return Ok(false);
+        }
+        if tears && self.can_tear(key) && self.tear(card, key, framebuffer)? {
+            return Ok(true);
         }
         let mut request = self.client_request(framebuffer)?;
         self.add_cursor(&mut request);
@@ -108,9 +116,55 @@ impl Head {
                 content: Some(Content::Client(key)),
                 damage_blob: None,
                 overlays: Some(self.planned_overlays()),
+                torn: false,
             },
             self.wants_vrr,
         );
+        Ok(true)
+    }
+
+    fn can_tear(&self, key: u64) -> bool {
+        let Some(Content::Client(shown)) = self.shown else {
+            return false;
+        };
+        let formats = self.clients.get(&shown).zip(self.clients.get(&key));
+        formats.is_some_and(|(shown, next)| next.tears && shown.format == next.format)
+            && !self.modeset
+            && !self.updates_pending()
+            && !self.overlays_on_screen()
+            && self.vrr == (self.wants_vrr && self.vrr_capable())
+    }
+
+    fn tear(
+        &mut self,
+        card: &Card,
+        key: u64,
+        framebuffer: framebuffer::Handle,
+    ) -> Result<bool, Error> {
+        let mut request = AtomicModeReq::new();
+        request.add_raw_property(
+            self.primary.into(),
+            self.primary_props.handle("FB_ID")?,
+            u32::from(framebuffer).into(),
+        );
+        let flags = AtomicCommitFlags::NONBLOCK
+            | AtomicCommitFlags::PAGE_FLIP_EVENT
+            | AtomicCommitFlags::PAGE_FLIP_ASYNC;
+        if let Err(error) = card.atomic_commit(flags, request) {
+            if !self.passes(&error.into())
+                && let Some(client) = self.clients.get_mut(&key)
+            {
+                client.tears = false;
+            }
+            return Ok(false);
+        }
+        self.drop_overlays();
+        self.committed(Flip {
+            content: Some(Content::Client(key)),
+            damage_blob: None,
+            overlays: None,
+            torn: true,
+        });
         Ok(true)
     }
 

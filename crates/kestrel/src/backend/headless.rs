@@ -167,6 +167,7 @@ impl Headless {
                             sequence,
                             hardware: false,
                             zero_copy: false,
+                            torn: false,
                         }),
                     }
                 }),

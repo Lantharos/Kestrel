@@ -21,6 +21,7 @@ const CONNECTED: u32 = 1;
 pub(crate) struct Card {
     fd: OwnedFd,
     pub(crate) modifiers: bool,
+    pub(super) tears: bool,
 }
 
 impl AsFd for Card {
@@ -37,14 +38,22 @@ impl Card {
         let mut card = Self {
             fd,
             modifiers: false,
+            tears: false,
         };
         card.set_client_capability(ClientCapability::UniversalPlanes, true)?;
         card.set_client_capability(ClientCapability::Atomic, true)
             .map_err(|_| "the display driver has no atomic modesetting")?;
         let _ = card.set_client_capability(ClientCapability::CursorPlaneHotspot, true);
-        card.modifiers = card
-            .get_driver_capability(DriverCapability::AddFB2Modifiers)
-            .is_ok_and(|supported| supported == 1);
+        let supports = |capability| {
+            card.get_driver_capability(capability)
+                .is_ok_and(|supported| supported == 1)
+        };
+        let (modifiers, tears) = (
+            supports(DriverCapability::AddFB2Modifiers),
+            supports(DriverCapability::AtomicASyncPageFlip),
+        );
+        card.modifiers = modifiers;
+        card.tears = tears;
         Ok(card)
     }
 

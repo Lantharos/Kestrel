@@ -210,11 +210,12 @@ impl Native {
         output: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         if !self.session.borrow().active() {
             return Ok(false);
         }
-        self.drm.scan_out(output, buffer, params)
+        self.drm.scan_out(output, buffer, params, tears)
     }
 
     pub(crate) fn place(&mut self, output: u32, placements: &[Placement]) -> Placed {

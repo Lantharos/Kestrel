@@ -205,6 +205,10 @@ impl Head {
             .collect()
     }
 
+    pub(super) fn overlays_on_screen(&self) -> bool {
+        self.overlays.iter().any(|overlay| overlay.on_screen)
+    }
+
     pub(super) fn overlays_changed(&self) -> bool {
         self.overlays
             .iter()
@@ -256,6 +260,7 @@ impl Head {
             content: None,
             damage_blob: None,
             overlays: Some(self.planned_overlays()),
+            torn: false,
         });
         Ok(())
     }

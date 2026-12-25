@@ -56,6 +56,7 @@ pub(crate) struct Shown {
     pub(crate) sequence: u64,
     pub(crate) hardware: bool,
     pub(crate) zero_copy: bool,
+    pub(crate) torn: bool,
 }
 
 impl State {
@@ -78,11 +79,13 @@ impl State {
             return;
         };
         let refresh = 1_000_000_000_000 / u64::from(output.info.refresh.max(1));
-        let mut flags = if shown.hardware {
-            Kind::Vsync | Kind::HwClock | Kind::HwCompletion
-        } else {
-            Kind::empty()
-        };
+        let mut flags = Kind::empty();
+        if shown.hardware {
+            flags |= Kind::HwClock | Kind::HwCompletion;
+        }
+        if shown.hardware && !shown.torn {
+            flags |= Kind::Vsync;
+        }
         if shown.zero_copy {
             flags |= Kind::ZeroCopy;
         }

@@ -175,6 +175,9 @@ impl State {
         if let Some(shows) = pending.shows {
             surface.shows = shows;
         }
+        if let Some(tears) = pending.tears {
+            surface.tears = tears;
+        }
         if let Some(input) = pending.input {
             surface.input = input;
         }

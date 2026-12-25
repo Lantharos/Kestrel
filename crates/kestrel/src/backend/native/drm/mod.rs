@@ -256,10 +256,11 @@ impl Drm {
         key: u32,
         buffer: u64,
         params: &DmabufParams,
+        tears: bool,
     ) -> Result<bool, Error> {
         let card = &self.card;
         match self.heads.iter_mut().find(|head| head.key() == key) {
-            Some(head) => head.scan_out(card, buffer, params),
+            Some(head) => head.scan_out(card, buffer, params, tears),
             None => Ok(false),
         }
     }
@@ -348,6 +349,7 @@ impl Drm {
                             sequence: flip.frame.into(),
                             hardware: true,
                             zero_copy: flipped.zero_copy,
+                            torn: flipped.torn,
                         }),
                     });
                 }
