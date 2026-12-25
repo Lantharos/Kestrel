@@ -41,6 +41,7 @@ impl Connection {
         aims: &[Aim],
         sizes: &[Option<(u32, u32)>],
         keymap: Option<&Keymap>,
+        modifiers: [u32; 4],
     ) {
         let devices = &mut self.devices;
         for device in devices
@@ -58,17 +59,12 @@ impl Connection {
         let Some(seat) = devices.seat.clone() else {
             return;
         };
-        if devices.bound.contains(DeviceCapability::Keyboard)
-            && let Some(keymap) = keymap
-        {
-            devices.keyboard = Some(keyboard(&seat, keymap));
-        }
         if devices.bound.contains(DeviceCapability::Pointer) {
             let wanted =
                 DeviceCapability::Pointer | DeviceCapability::Button | DeviceCapability::Scroll;
             devices.pointer = Some(add(&seat, "pointer", wanted, |_| {}));
         }
-        self.update(aims, sizes, keymap);
+        self.update(aims, sizes, keymap, modifiers);
     }
 
     pub(super) fn update(
@@ -76,6 +72,7 @@ impl Connection {
         aims: &[Aim],
         sizes: &[Option<(u32, u32)>],
         keymap: Option<&Keymap>,
+        modifiers: [u32; 4],
     ) {
         let devices = &mut self.devices;
         let Some(seat) = devices.seat.clone() else {
@@ -86,7 +83,9 @@ impl Connection {
             && let Some(keymap) = keymap
         {
             devices.keyboard = Some(keyboard(&seat, keymap));
+            self.send_modifiers(modifiers);
         }
+        let devices = &mut self.devices;
         let mut kept = Vec::new();
         for screen in devices.screens.drain(..) {
             let current = aims
@@ -112,7 +111,7 @@ impl Connection {
         }
     }
 
-    pub(super) fn change_keymap(&mut self, keymap: &Keymap) {
+    pub(super) fn change_keymap(&mut self, keymap: &Keymap, modifiers: [u32; 4]) {
         let devices = &mut self.devices;
         let Some(old) = devices.keyboard.take() else {
             return;
@@ -120,6 +119,20 @@ impl Connection {
         old.remove();
         if let Some(seat) = &devices.seat {
             devices.keyboard = Some(keyboard(seat, keymap));
+            self.send_modifiers(modifiers);
+        }
+    }
+
+    pub(super) fn send_modifiers(&self, [depressed, latched, locked, group]: [u32; 4]) {
+        let Some(handle) = self.handle() else {
+            return;
+        };
+        if let Some(device) = &self.devices.keyboard
+            && let Some(keyboard) = device.interface::<eis::Keyboard>()
+        {
+            handle.with_next_serial(|serial| {
+                keyboard.modifiers(serial, depressed, locked, latched, group);
+            });
         }
     }
 }

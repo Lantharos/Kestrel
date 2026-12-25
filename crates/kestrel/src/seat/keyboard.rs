@@ -154,6 +154,7 @@ impl State {
 
     pub(crate) fn modifiers_changed(&mut self, modifiers: [u32; 4]) {
         self.seat.modifiers = modifiers;
+        self.remote_modifiers_changed();
         self.held_modifiers_changed();
         self.announce_lock_keys();
         self.grab_modifiers(modifiers);
