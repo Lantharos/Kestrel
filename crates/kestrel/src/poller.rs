@@ -1,7 +1,8 @@
 use std::collections::HashMap;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::event::epoll::{self, CreateFlags, Event, EventData, EventFlags};
+use rustix::io::Errno;
 use rustix::time::Timespec;
 
 use crate::Error;
@@ -34,7 +35,8 @@ pub(crate) const TANDEM_INK: u64 = TANDEM_LABELS + 1;
 pub(crate) const TANDEM_TIMER: u64 = TANDEM_INK + 1;
 pub(crate) const WALLPAPER: u64 = TANDEM_TIMER + 1;
 pub(crate) const DISPLAY_TRIAL: u64 = WALLPAPER + 1;
-const FIRST_DYNAMIC: u64 = DISPLAY_TRIAL + 1;
+pub(crate) const CLIENT_READY: u64 = DISPLAY_TRIAL + 1;
+const FIRST_DYNAMIC: u64 = CLIENT_READY + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,
@@ -60,6 +62,15 @@ impl Poller {
             EventData::new_u64(token),
             EventFlags::IN,
         )?)
+    }
+
+    pub(crate) fn wake_when_writable(&self, fd: BorrowedFd<'_>) -> Result<(), Error> {
+        let token = EventData::new_u64(CLIENT_READY);
+        let once = EventFlags::OUT | EventFlags::ONESHOT;
+        match epoll::modify(&self.epoll, fd, token, once) {
+            Err(Errno::NOENT) => Ok(epoll::add(&self.epoll, fd, token, once)?),
+            result => Ok(result?),
+        }
     }
 
     pub(crate) fn unwatch(&self, fd: impl AsFd) -> Result<(), Error> {
@@ -97,7 +108,7 @@ impl Poller {
                 rustix::buffer::spare_capacity(&mut self.events),
                 (!settled).then_some(&at_once),
             ) {
-                Err(rustix::io::Errno::INTR) => continue,
+                Err(Errno::INTR) => continue,
                 result => result?,
             };
             break;

@@ -2,7 +2,6 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
-use std::sync::Arc;
 
 use rustix::io::FdFlags;
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
@@ -57,14 +56,7 @@ impl Process {
             });
         }
         let child = command.spawn()?;
-        display.insert_client(
-            UnixStream::from(wayland),
-            Arc::new(ClientState {
-                inputs,
-                xwayland: true,
-                trust: Trust::outside(),
-            }),
-        )?;
+        ClientState::connect(display, wayland.into(), inputs, true, Trust::outside())?;
         let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
         Ok(Self {
             child,

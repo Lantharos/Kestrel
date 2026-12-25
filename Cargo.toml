@@ -31,7 +31,7 @@ rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "pro
 udev = { version = "0.9", features = ["hwdb"] }
 wayland-backend = "0.3"
 wayland-client = "0.31"
-wayland-server = "0.31"
+wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["server"] }

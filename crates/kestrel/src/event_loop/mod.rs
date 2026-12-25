@@ -2,8 +2,6 @@ mod events;
 mod faults;
 mod session;
 
-use std::sync::Arc;
-
 use wayland_server::Display;
 
 use crate::Error;
@@ -23,7 +21,7 @@ use crate::seat::{Ibus, InputSources, KeyboardRequest};
 use crate::settings::Settings;
 use crate::state::State;
 use crate::trust::{Permitted, Trust};
-use crate::wayland::{self, ClientState, Listener};
+use crate::wayland::{self, ClientState, Flusher, Listener};
 use crate::xwayland::Xwayland;
 use events::handle_events;
 pub(crate) use faults::Faults;
@@ -46,6 +44,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let renderer = Renderer::new(backend.main_device()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
+    handle.set_default_max_buffer_size(wayland::MOST_UNSENT);
+    let mut flusher = Flusher::new(&handle);
     let permitted = Permitted::follow();
     wayland::create_globals(&handle, &permitted);
     if backend.is_headless() {
@@ -199,7 +199,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             }
         }
         state.sync_xwayland();
-        display.flush_clients()?;
+        flusher.flush(&state.poller);
         backend.flush()?;
 
         let settled = settled && state.display_requests.is_empty();
@@ -256,6 +256,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 PROFILES => state.color.profiles_changed(),
                 POWER_PROFILE => state.power_profile_changed(),
                 PALETTE => state.palette_changed(),
+                crate::poller::CLIENT_READY => {}
                 token => {
                     if let Some(delivery) = state.remote_ready(token) {
                         deliver_remote(&mut state, &mut backend, delivery);
@@ -296,12 +297,14 @@ fn welcome(state: &mut State, listener: &Listener) {
                 return;
             }
         };
-        let client = ClientState {
-            inputs: state.activation.inputs,
-            xwayland: false,
-            trust: Trust::of_peer(&stream, &state.permitted),
-        };
-        if let Err(error) = state.display.insert_client(stream, Arc::new(client)) {
+        let trust = Trust::of_peer(&stream, &state.permitted);
+        if let Err(error) = ClientState::connect(
+            &mut state.display,
+            stream,
+            state.activation.inputs,
+            false,
+            trust,
+        ) {
             eprintln!("kestrel: an app couldn't connect: {error}");
         }
     }

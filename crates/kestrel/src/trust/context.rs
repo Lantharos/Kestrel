@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use wayland_protocols::wp::security_context::v1::server::{
     wp_security_context_manager_v1::{self, WpSecurityContextManagerV1},
@@ -61,12 +61,14 @@ impl State {
             return false;
         };
         while let Ok((stream, _)) = context.listener.accept() {
-            let client = ClientState {
-                inputs: self.activation.inputs,
-                xwayland: false,
-                trust: Trust::of_context(context.sandboxed.clone(), &self.permitted),
-            };
-            if let Err(error) = self.display.insert_client(stream, Arc::new(client)) {
+            let trust = Trust::of_context(context.sandboxed.clone(), &self.permitted);
+            if let Err(error) = ClientState::connect(
+                &mut self.display,
+                stream,
+                self.activation.inputs,
+                false,
+                trust,
+            ) {
                 eprintln!("kestrel: a sandboxed app couldn't connect: {error}");
             }
         }
