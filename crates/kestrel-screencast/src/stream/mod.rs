@@ -29,7 +29,7 @@ use wayland_client::delegate_noop;
 use crate::Error;
 use crate::stream::buffers::{Allocator, Slot};
 use crate::stream::params::{Chosen, Memory};
-use crate::wayland::capture::{Capture, Constraints, Events, Outcome};
+use crate::wayland::capture::{Capture, Constraints, Events, Outcome, Outdated};
 use crate::wayland::cursor::CursorImage;
 use crate::wayland::source::{CursorMode, Subject};
 
@@ -244,10 +244,10 @@ impl Streamer {
 
     fn refresh(&mut self) -> Result<(), Error> {
         self.capture.restart()?;
-        if let Some(buffer) = self.in_flight {
-            self.capture.capture(&self.slots[&buffer].buffer)?;
+        match self.in_flight {
+            Some(buffer) => self.request(buffer),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn format_changed(&mut self, stream: &Stream, format: &Pod) -> Result<(), Error> {
@@ -302,17 +302,35 @@ impl Streamer {
         let triggered = match (outcome, self.in_flight) {
             (Outcome::Ready, Some(buffer)) => {
                 self.in_flight = None;
+                self.filled(buffer);
                 self.send(stream, buffer, true);
                 true
             }
             (Outcome::Failed, Some(buffer)) => {
-                self.capture.capture(&self.slots[&buffer].buffer)?;
+                self.request(buffer)?;
                 false
             }
             _ => self.send_cursor(stream),
         };
         self.kick(stream)?;
         Ok(triggered)
+    }
+
+    fn request(&mut self, buffer: *mut pw_buffer) -> Result<(), Error> {
+        let slot = self.slots.get_mut(&buffer).ok_or(Error::Format)?;
+        self.capture.capture(&slot.buffer, &slot.outdated)?;
+        slot.outdated = Outdated::Whole;
+        Ok(())
+    }
+
+    fn filled(&mut self, buffer: *mut pw_buffer) {
+        for (&other, slot) in &mut self.slots {
+            if other == buffer {
+                slot.outdated = Outdated::Areas(Vec::new());
+            } else {
+                slot.outdated.add(&self.capture.events.picture.damage);
+            }
+        }
     }
 
     fn renegotiate(&mut self, stream: &Stream) -> Result<(), Error> {
@@ -341,7 +359,7 @@ impl Streamer {
         let Some(buffer) = self.dequeue(stream) else {
             return Ok(());
         };
-        self.capture.capture(&self.slots[&buffer].buffer)?;
+        self.request(buffer)?;
         self.in_flight = Some(buffer);
         self.captured = Some(Instant::now());
         Ok(())

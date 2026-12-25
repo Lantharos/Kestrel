@@ -4,6 +4,8 @@ mod settle;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use crate::Error;
 use crate::wayland::capture::{Capture, Constraints};
@@ -62,19 +64,43 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
 }
 
 fn save_each(targets: &[Target], paints_cursor: bool, folder: &Path) -> Result<(), Error> {
-    for (index, target) in targets.iter().enumerate() {
-        let shot = Capture::new(target, paints_cursor).and_then(|mut capture| capture.shot());
-        let Ok((constraints, bgra)) = shot else {
-            continue;
-        };
-        let image = Image::from_capture(&constraints, bgra);
-        write_png(
-            &folder.join(format!("{index}.png")),
-            &image,
-            png::Compression::Fastest,
-        )?;
-        println!("{index} {} {}", image.width, image.height);
-    }
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let next = AtomicUsize::new(0);
+    let save_next = || {
+        while let index = next.fetch_add(1, Ordering::Relaxed)
+            && let Some(target) = targets.get(index)
+        {
+            save_one(index, target, paints_cursor, folder)?;
+        }
+        Ok(())
+    };
+    thread::scope(|scope| {
+        let savers: Vec<_> = (0..targets.len().min(cores.div_ceil(2)))
+            .map(|_| scope.spawn(save_next))
+            .collect();
+        savers
+            .into_iter()
+            .try_for_each(|saver| saver.join().expect("saving a picture doesn't panic"))
+    })
+}
+
+fn save_one(
+    index: usize,
+    target: &Target,
+    paints_cursor: bool,
+    folder: &Path,
+) -> Result<(), Error> {
+    let shot = Capture::new(target, paints_cursor).and_then(|mut capture| capture.shot());
+    let Ok((constraints, bgra)) = shot else {
+        return Ok(());
+    };
+    let image = Image::from_capture(&constraints, bgra);
+    write_png(
+        &folder.join(format!("{index}.png")),
+        &image,
+        png::Compression::Fastest,
+    )?;
+    println!("{index} {} {}", image.width, image.height);
     Ok(())
 }
 

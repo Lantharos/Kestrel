@@ -14,7 +14,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 
 use crate::Error;
 use crate::stream::params::Memory;
-use crate::wayland::capture::{Capture, Constraints, DmabufOffer, Events};
+use crate::wayland::capture::{Capture, Constraints, DmabufOffer, Events, Outdated};
 use crate::wayland::shm::Shm;
 
 const RENDER_NODES: &str = "/dev/dri";
@@ -25,6 +25,7 @@ pub(crate) struct Allocator {
 
 pub(crate) struct Slot {
     pub(crate) buffer: WlBuffer,
+    pub(crate) outdated: Outdated,
     backing: Backing,
 }
 
@@ -103,7 +104,11 @@ impl Allocator {
             }
             _ => return Err(Error::Format),
         };
-        Ok(Slot { buffer, backing })
+        Ok(Slot {
+            buffer,
+            outdated: Outdated::Whole,
+            backing,
+        })
     }
 }
 

@@ -4,7 +4,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use wayland_client::protocol::wl_buffer::WlBuffer;
 
 use crate::Error;
-use crate::wayland::capture::{Capture, Constraints, Outcome};
+use crate::wayland::capture::{Capture, Constraints, Outcome, Outdated};
 use crate::wayland::shm::Shm;
 
 const FIRST_CHANGE: Duration = Duration::from_secs(1);
@@ -60,7 +60,7 @@ impl Capture {
             });
         }
         let kept = scratch.as_ref().expect("scratch buffer initialized");
-        self.capture(&kept.buffer)?;
+        self.capture(&kept.buffer, &Outdated::Whole)?;
         loop {
             match self.dispatch()? {
                 Outcome::Ready => {
