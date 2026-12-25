@@ -39,13 +39,6 @@ impl State {
         self.damaged = true;
     }
 
-    pub(crate) fn clear_drag_lifts(&mut self) {
-        if !self.motions.lifts.is_empty() {
-            self.motions.lifts.clear();
-            self.damaged = true;
-        }
-    }
-
     pub(crate) fn drag_lift_of(&self, window: &ObjectId) -> f32 {
         match (self.motions.lifts.get(window), self.motions.now) {
             (Some(lift), Some(now)) => lift.channel.value(now).clamp(0.0, 1.0),

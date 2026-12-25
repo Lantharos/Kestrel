@@ -125,12 +125,13 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let killed = window
-            .pid
-            .and_then(Pid::from_raw)
-            .is_some_and(|pid| kill_process(pid, Signal::KILL).is_ok());
-        if !killed && let Shell::X11(window) = window.shell {
-            self.xwayland.kill(window);
+        match window.shell {
+            Shell::X11(window) => self.xwayland.force_quit(window),
+            Shell::Xdg { .. } => {
+                if let Some(pid) = window.pid.and_then(Pid::from_raw) {
+                    let _ = kill_process(pid, Signal::KILL);
+                }
+            }
         }
     }
 

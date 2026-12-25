@@ -1,5 +1,7 @@
 use std::os::fd::{AsFd, OwnedFd};
+use std::time::Instant;
 
+use rustix::fs::{OFlags, fcntl_setfl};
 use rustix::io::Errno;
 use rustix::pipe::PipeFlags;
 use x11rb::connection::{Connection, RequestConnection};
@@ -11,24 +13,57 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use crate::seat::Selection;
 use crate::state::State;
-use crate::xwayland::selection::NONE;
+use crate::xwayland::selection::{NONE, TRANSFER_TIMEOUT};
 use crate::xwayland::wm::Wm;
 
 const READ_CHUNK: usize = 64 * 1024;
+const SEND_CHUNK: usize = 1024 * 1024;
 const REQUEST_HEADROOM: usize = 1024;
 
 pub(super) struct Outgoing {
     pipe: OwnedFd,
     data: Vec<u8>,
     request: SelectionRequestEvent,
+    ended: bool,
+    ready: bool,
+    incremental: bool,
+    asked: bool,
+    pub(super) deadline: Instant,
 }
 
-pub(super) struct Incremental {
-    requestor: u32,
-    property: u32,
-    target: u32,
-    data: Vec<u8>,
-    sent: usize,
+impl Outgoing {
+    fn new(pipe: OwnedFd, request: SelectionRequestEvent) -> Self {
+        Self {
+            pipe,
+            data: Vec::new(),
+            request,
+            ended: false,
+            ready: false,
+            incremental: false,
+            asked: true,
+            deadline: Instant::now() + TRANSFER_TIMEOUT,
+        }
+    }
+
+    fn fill(&mut self, limit: usize) -> Result<(), Errno> {
+        while self.data.len() < limit {
+            let held = self.data.len();
+            self.data.resize(limit.min(held + READ_CHUNK), 0);
+            let read = rustix::io::read(&self.pipe, &mut self.data[held..]);
+            self.data.truncate(held + read.unwrap_or(0));
+            match read {
+                Ok(0) => {
+                    self.ended = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(Errno::AGAIN) => return Ok(()),
+                Err(error) => return Err(error),
+            }
+        }
+        self.ready = true;
+        Ok(())
+    }
 }
 
 impl Wm {
@@ -47,21 +82,18 @@ impl Wm {
             .send_event(false, request.requestor, EventMask::NO_EVENT, event);
     }
 
-    fn chunk_size(&self) -> usize {
-        self.connection.maximum_request_bytes() - REQUEST_HEADROOM
+    pub(super) fn refuse(&self, transfer: &Outgoing) {
+        if !transfer.incremental {
+            self.notify(&transfer.request, NONE);
+        }
+        let _ = self.connection.flush();
     }
 
-    fn deliver(&mut self, request: SelectionRequestEvent, data: Vec<u8>) {
-        if data.len() <= self.chunk_size() {
-            let _ = self.connection.change_property8(
-                PropMode::REPLACE,
-                request.requestor,
-                request.property,
-                request.target,
-                &data,
-            );
-            return self.notify(&request, request.property);
-        }
+    fn chunk_size(&self) -> usize {
+        SEND_CHUNK.min(self.connection.maximum_request_bytes() - REQUEST_HEADROOM)
+    }
+
+    fn announce_increments(&self, request: &SelectionRequestEvent, least: usize) {
         let mask = self
             .connection
             .get_window_attributes(request.requestor)
@@ -77,16 +109,34 @@ impl Wm {
             request.requestor,
             request.property,
             self.atoms.INCR,
-            &[u32::try_from(data.len()).unwrap_or(u32::MAX)],
+            &[u32::try_from(least).unwrap_or(u32::MAX)],
         );
-        self.selections.incremental.push(Incremental {
-            requestor: request.requestor,
-            property: request.property,
-            target: request.target,
-            data,
-            sent: 0,
-        });
-        self.notify(&request, request.property);
+        self.notify(request, request.property);
+    }
+
+    fn deliver(&self, transfer: &mut Outgoing) -> bool {
+        let request = transfer.request;
+        transfer.asked = false;
+        if !transfer.incremental && !transfer.ended {
+            self.announce_increments(&request, transfer.data.len());
+            transfer.incremental = true;
+            return true;
+        }
+        let _ = self.connection.change_property8(
+            PropMode::REPLACE,
+            request.requestor,
+            request.property,
+            request.target,
+            &transfer.data,
+        );
+        if !transfer.incremental {
+            self.notify(&request, request.property);
+            return false;
+        }
+        let last = transfer.data.is_empty();
+        transfer.data.clear();
+        transfer.ready = transfer.ended;
+        !last
     }
 }
 
@@ -142,24 +192,22 @@ impl State {
         let Some(mime_type) = wm.mime_type_for(request.target, &mime_types) else {
             return wm.notify(&request, NONE);
         };
-        let Ok((pipe, writer)) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)
-        else {
+        let Ok((pipe, writer)) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC) else {
             return wm.notify(&request, NONE);
         };
+        if fcntl_setfl(&pipe, OFlags::NONBLOCK).is_err() {
+            return wm.notify(&request, NONE);
+        }
         source.send(mime_type, writer.as_fd());
         let token = self.poller.reserve();
         if self.poller.watch(&pipe, token).is_err() {
             return wm.notify(&request, NONE);
         }
         if let Some(wm) = self.xwayland.wm.as_mut() {
-            wm.selections.outgoing.insert(
-                token,
-                Outgoing {
-                    pipe,
-                    data: Vec::new(),
-                    request,
-                },
-            );
+            wm.selections
+                .outgoing
+                .insert(token, Outgoing::new(pipe, request));
+            wm.arm_transfers();
         }
     }
 
@@ -167,31 +215,42 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return false;
         };
-        let Some(outgoing) = wm.selections.outgoing.get_mut(&token) else {
+        let limit = wm.chunk_size();
+        let Some(transfer) = wm.selections.outgoing.get_mut(&token) else {
             return false;
         };
-        let mut chunk = vec![0; READ_CHUNK];
-        let complete = loop {
-            match rustix::io::read(&outgoing.pipe, &mut chunk) {
-                Ok(0) => break true,
-                Ok(read) => {
-                    if outgoing.data.len().saturating_add(read) > 16 * 1024 * 1024 {
-                        break false;
-                    }
-                    outgoing.data.extend_from_slice(&chunk[..read]);
-                }
-                Err(Errno::AGAIN) => return true,
-                Err(_) => break false,
-            }
-        };
-        let outgoing = wm.selections.outgoing.remove(&token).expect("found above");
-        if complete {
-            wm.deliver(outgoing.request, outgoing.data);
-        } else {
-            wm.notify(&outgoing.request, NONE);
+        transfer.deadline = Instant::now() + TRANSFER_TIMEOUT;
+        if transfer.fill(limit).is_err() {
+            let transfer = wm.selections.outgoing.remove(&token).expect("found above");
+            wm.refuse(&transfer);
+            wm.arm_transfers();
+        } else if transfer.ready {
+            let _ = self.poller.unwatch(&transfer.pipe);
+            self.continue_x11_transfer(token);
         }
-        let _ = wm.connection.flush();
         true
+    }
+
+    fn continue_x11_transfer(&mut self, token: u64) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let outgoing = &mut wm.selections.outgoing;
+        if !outgoing
+            .get(&token)
+            .is_some_and(|transfer| transfer.ready && transfer.asked)
+        {
+            return;
+        }
+        let mut transfer = outgoing.remove(&token).expect("found above");
+        if wm.deliver(&mut transfer) {
+            if !transfer.ready {
+                let _ = self.poller.watch(&transfer.pipe, token);
+            }
+            wm.selections.outgoing.insert(token, transfer);
+        }
+        wm.arm_transfers();
+        let _ = wm.connection.flush();
     }
 
     pub(super) fn x11_outgoing_chunk(&mut self, event: &PropertyNotifyEvent) -> bool {
@@ -201,28 +260,17 @@ impl State {
         if event.state != Property::DELETE {
             return false;
         }
-        let Some(index) = wm.selections.incremental.iter().position(|transfer| {
-            transfer.requestor == event.window && transfer.property == event.atom
-        }) else {
+        let taken = wm.selections.outgoing.iter_mut().find(|(_, transfer)| {
+            transfer.incremental
+                && transfer.request.requestor == event.window
+                && transfer.request.property == event.atom
+        });
+        let Some((&token, transfer)) = taken else {
             return false;
         };
-        let chunk_size = wm.chunk_size();
-        let transfer = &mut wm.selections.incremental[index];
-        let end = transfer.data.len().min(transfer.sent + chunk_size);
-        let chunk = &transfer.data[transfer.sent..end];
-        let _ = wm.connection.change_property8(
-            PropMode::REPLACE,
-            transfer.requestor,
-            transfer.property,
-            transfer.target,
-            chunk,
-        );
-        if chunk.is_empty() {
-            wm.selections.incremental.remove(index);
-        } else {
-            transfer.sent = end;
-        }
-        let _ = wm.connection.flush();
+        transfer.asked = true;
+        transfer.deadline = Instant::now() + TRANSFER_TIMEOUT;
+        self.continue_x11_transfer(token);
         true
     }
 }

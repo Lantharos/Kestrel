@@ -2,11 +2,13 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
+use std::thread;
+use std::time::Instant;
 
 use rustix::io::FdFlags;
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
 use rustix::pipe::PipeFlags;
-use rustix::process::{Pid, PidfdFlags};
+use rustix::process::{Pid, PidfdFlags, WaitOptions, waitpid};
 use wayland_server::DisplayHandle;
 
 use crate::Error;
@@ -20,6 +22,7 @@ pub(crate) struct Process {
     pub(crate) exited: OwnedFd,
     pub(crate) ready: OwnedFd,
     pub(crate) wm: Option<UnixStream>,
+    pub(super) started: Instant,
 }
 
 impl Process {
@@ -65,18 +68,25 @@ impl Process {
             exited,
             ready,
             wm: Some(UnixStream::from(wm)),
+            started: Instant::now(),
         })
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if let Some(ibus) = &mut self.ibus {
-            let _ = ibus.kill();
-            let _ = ibus.wait();
+        let mut ended = Vec::with_capacity(2);
+        for child in self.ibus.iter_mut().chain([&mut self.child]) {
+            let _ = child.kill();
+            ended.push(Pid::from_child(child));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = thread::Builder::new()
+            .name("kestrel-x11-ended".into())
+            .spawn(move || {
+                for pid in ended {
+                    let _ = waitpid(Some(pid), WaitOptions::empty());
+                }
+            });
     }
 }
 

@@ -4,6 +4,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 
 use crate::Error;
@@ -42,6 +43,20 @@ impl Sockets {
             }
         }
         Err("there is no free X11 display".into())
+    }
+
+    pub(crate) fn turn_away(&self) {
+        let now = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        while poll(
+            &mut [PollFd::new(&self.listener, PollFlags::IN)],
+            Some(&now),
+        )
+        .is_ok_and(|waiting| waiting > 0)
+            && rustix::net::accept(&self.listener).is_ok()
+        {}
     }
 }
 

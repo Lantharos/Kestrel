@@ -64,7 +64,6 @@ impl State {
             positioner,
             placement: Rect::default(),
             pending_placements: Vec::new(),
-            acked: None,
             geometry: None,
             pending_geometry: None,
             configured: false,

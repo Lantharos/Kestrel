@@ -148,12 +148,21 @@ impl Positioner {
 }
 
 impl State {
-    pub(crate) fn place_popup(&mut self, id: &ObjectId) -> Option<Rect> {
+    fn place_popup(&self, id: &ObjectId) -> Option<Rect> {
         let popup = self.windows.popup(id)?;
         let parent = popup.parent.as_ref()?;
         let origin = self.windows.geometry_origin(parent)?;
+        let (width, height) = self.surfaces.get(parent)?.size()?;
+        let anchor = popup.positioner.anchor_rect.translate(origin.0, origin.1);
+        let center = (
+            f64::from(anchor.x0 + anchor.x1) / 2.0,
+            f64::from(anchor.y0 + anchor.y1) / 2.0,
+        );
         let bounds = self
-            .output_at((f64::from(origin.0), f64::from(origin.1)))?
+            .outputs
+            .iter()
+            .find(|output| output.rect().contains(center.0, center.1))
+            .or_else(|| self.output_for(Rect::new(origin.0, origin.1, width, height)))?
             .rect()
             .inset(SCREEN_MARGIN)
             .translate(-origin.0, -origin.1);
@@ -162,6 +171,7 @@ impl State {
 
     pub(crate) fn configure_popup(&mut self, id: &ObjectId, token: Option<u32>) {
         let Some(placement) = self.place_popup(id) else {
+            self.dismiss_popup(id);
             return;
         };
         let serial = self.next_serial();
@@ -183,11 +193,28 @@ impl State {
         self.damaged = true;
     }
 
+    pub(crate) fn popups_follow(&mut self) {
+        for index in 0..self.windows.popups.len() {
+            let popup = &self.windows.popups[index];
+            if !popup.positioner.reactive || !popup.mapped || popup.dismissed {
+                continue;
+            }
+            let id = popup.surface.clone();
+            let told = popup
+                .pending_placements
+                .last()
+                .map_or(popup.placement, |&(_, placement)| placement);
+            if self.place_popup(&id).is_some_and(|wanted| wanted != told) {
+                self.configure_popup(&id, None);
+            }
+        }
+    }
+
     pub(crate) fn popup_committed(&mut self, id: &ObjectId) {
-        let has_content = self
-            .surfaces
-            .get(id)
-            .is_some_and(|surface| surface.content.is_some());
+        let Some(surface) = self.surfaces.get(id) else {
+            return;
+        };
+        let (has_content, acked) = (surface.content.is_some(), surface.acked);
         let Some(popup) = self.windows.popup(id) else {
             return;
         };
@@ -212,7 +239,7 @@ impl State {
         if let Some(geometry) = popup.pending_geometry.take() {
             popup.geometry = Some(geometry);
         }
-        let moved = popup.apply_acked_placement();
+        let moved = popup.apply_acked_placement(acked);
         if has_content && !popup.mapped && parent_mapped {
             popup.mapped = true;
             if popup.grabbed {
@@ -230,7 +257,6 @@ impl State {
     pub(crate) fn dismiss_popup(&mut self, id: &ObjectId) {
         self.dismiss_popups_above(id);
         if let Some(popup) = self.windows.popup_mut(id)
-            && popup.mapped
             && !popup.dismissed
         {
             popup.dismissed = true;
@@ -246,6 +272,8 @@ impl State {
     fn unmap_popup(&mut self, id: &ObjectId) {
         self.dismiss_popups_above(id);
         if let Some(popup) = self.windows.popup_mut(id) {
+            popup.configured = false;
+            popup.pending_placements.clear();
             popup.mapped = false;
             popup.grabbed = false;
             popup.agent_grab = false;

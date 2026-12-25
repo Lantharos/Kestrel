@@ -35,6 +35,9 @@ impl State {
             }
             self.start_move(id);
         }
+        if self.windows.grab.is_none() {
+            return;
+        }
         self.windows.keyboard_grab = Some(KeyboardGrab {
             original,
             snapped,

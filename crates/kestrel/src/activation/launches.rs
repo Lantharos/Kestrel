@@ -113,6 +113,16 @@ impl State {
             .map(|launch| launch.workspace)
     }
 
+    pub(crate) fn launch_token(&self, app_id: &str) -> Option<String> {
+        let shown = launched_as(app_id);
+        self.activation
+            .launches
+            .pending
+            .iter()
+            .find(|launch| launch.app_id == shown)
+            .map(|launch| launch.token.clone())
+    }
+
     pub(crate) fn launch_workspaces(&self) -> impl Iterator<Item = u64> + '_ {
         self.activation
             .launches

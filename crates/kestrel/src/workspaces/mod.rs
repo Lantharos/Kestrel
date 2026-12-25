@@ -138,6 +138,7 @@ impl State {
 
     pub(crate) fn everywhere(&self, window: &Window) -> bool {
         window.sticky
+            || self.windows.ancestors(window).any(|parent| parent.sticky)
             || (!window.tandem && window.tandem_home.is_none() && !self.on_main_output(window))
     }
 
@@ -321,6 +322,7 @@ impl State {
         let Some(&target) = self.workspaces.ids.get(index) else {
             return;
         };
+        let id = &self.windows.blocked_by(id);
         if target != self.workspaces.home(target)
             || self
                 .windows
@@ -329,8 +331,8 @@ impl State {
         {
             return;
         }
+        self.move_family(id, target);
         let window = self.windows.window_mut(id).expect("checked above");
-        window.workspace = target;
         if window.tandem_home.take().is_some() {
             self.window_state_changed(id);
         }

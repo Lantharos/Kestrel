@@ -1,4 +1,5 @@
 use super::{Canvas, ObjectId, Rect, State, View};
+use crate::windows::{EDGE_LEFT, EDGE_TOP};
 
 const GAP: i32 = 32;
 
@@ -56,6 +57,24 @@ impl Canvas {
         best
     }
 
+    fn fit_box(&mut self, id: &ObjectId, (width, height): (i32, i32), edges: u32) {
+        let old = self.boxes[id];
+        if (old.width(), old.height()) == (width, height) {
+            return;
+        }
+        let x = if edges & EDGE_LEFT != 0 {
+            old.x1 - width
+        } else {
+            old.x0
+        };
+        let y = if edges & EDGE_TOP != 0 {
+            old.y1 - height
+        } else {
+            old.y0
+        };
+        self.move_window(id, Rect::new(x, y, width, height));
+    }
+
     pub(super) fn arrange(&mut self, state: &State, screen: Rect) {
         let first = self.viewport.is_empty();
         let resized = self.viewport != screen;
@@ -79,26 +98,8 @@ impl Canvas {
             count += 1;
             let (w, h) = (frame.width(), frame.height());
             let id = &window.surface;
-            if let Some(old) = self.boxes.get(id).copied() {
-                if old.width() != w || old.height() != h {
-                    let edges = state
-                        .windows
-                        .grab
-                        .as_ref()
-                        .and_then(|g| g.resize_anchor(id))
-                        .map_or(0, |(_, edges)| edges);
-                    let x = if edges & crate::windows::EDGE_LEFT != 0 {
-                        old.x1 - w
-                    } else {
-                        old.x0
-                    };
-                    let y = if edges & crate::windows::EDGE_TOP != 0 {
-                        old.y1 - h
-                    } else {
-                        old.y0
-                    };
-                    self.move_window(id, Rect::new(x, y, w, h));
-                }
+            if self.boxes.contains_key(id) {
+                self.fit_box(id, (w, h), 0);
                 continue;
             }
             let wanted = if first {
@@ -249,6 +250,15 @@ impl State {
         }
         let c = self.boards.spaces.get(&self.workspaces.active)?;
         Some((*c.boxes.get(id)?, f64::from(c.shown_view.scale)))
+    }
+
+    pub(crate) fn fit_board_box(&mut self, id: &ObjectId, edges: u32) {
+        if self.board_box(id).is_some()
+            && let Some(frame) = self.window_frame(id)
+            && let Some(canvas) = self.boards.spaces.get_mut(&self.workspaces.active)
+        {
+            canvas.fit_box(id, (frame.width(), frame.height()), edges);
+        }
     }
 
     pub(crate) fn move_on_board(

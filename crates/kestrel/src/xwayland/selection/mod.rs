@@ -3,6 +3,7 @@ mod outgoing;
 mod targets;
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
@@ -12,9 +13,10 @@ use crate::seat::Selection;
 use crate::state::State;
 use crate::xwayland::wm::Wm;
 use incoming::Incoming;
-use outgoing::{Incremental, Outgoing};
+use outgoing::Outgoing;
 
 const NONE: u32 = 0;
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(crate) struct Selections {
@@ -24,10 +26,31 @@ pub(crate) struct Selections {
     properties: HashMap<(u32, u32), u32>,
     incoming: HashMap<u32, Incoming>,
     outgoing: HashMap<u64, Outgoing>,
-    incremental: Vec<Incremental>,
 }
 
 impl Wm {
+    fn arm_transfers(&mut self) {
+        let incoming = self.selections.incoming.values().map(|t| t.deadline);
+        let outgoing = self.selections.outgoing.values().map(|t| t.deadline);
+        self.transfer_timer.arm(incoming.chain(outgoing).min());
+    }
+
+    pub(crate) fn expire_transfers(&mut self) {
+        self.transfer_timer.fired();
+        let now = Instant::now();
+        self.selections.incoming.retain(|_, t| t.deadline > now);
+        let expired: Vec<Outgoing> = self
+            .selections
+            .outgoing
+            .extract_if(|_, t| t.deadline <= now)
+            .map(|(_, transfer)| transfer)
+            .collect();
+        for transfer in &expired {
+            self.refuse(transfer);
+        }
+        self.arm_transfers();
+    }
+
     fn property_for(&mut self, selection: u32, target: u32) -> Option<u32> {
         if let Some(&property) = self.selections.properties.get(&(selection, target)) {
             return Some(property);
@@ -52,24 +75,30 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let atom = wm.atoms.CLIPBOARD;
-        let bridge = &mut wm.selections;
-        let owner = match &self.seat.selection {
-            Some(Selection::Client(_) | Selection::Control(_) | Selection::Saved(_)) => {
-                Some(wm.window)
-            }
-            Some(Selection::X11(_, _)) => {
-                bridge.owned = false;
-                None
-            }
-            None if bridge.owned => Some(NONE),
-            None => None,
-        };
-        if let Some(owner) = owner {
-            bridge.owned = owner != NONE;
-            let _ = wm.connection.set_selection_owner(owner, atom, CURRENT_TIME);
-            let _ = wm.connection.flush();
+        match &self.seat.selection {
+            Some(Selection::X11(_, _)) => wm.selections.owned = false,
+            None if !wm.selections.owned => {}
+            _ => self.replace_x11_selection(),
         }
+    }
+
+    fn replace_x11_selection(&mut self) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let owned = self.seat.selection.is_some();
+        wm.selections.owned = owned;
+        let _ = wm.connection.set_selection_owner(
+            if owned { wm.window } else { NONE },
+            wm.atoms.CLIPBOARD,
+            CURRENT_TIME,
+        );
+        let _ = wm.connection.flush();
+    }
+
+    fn refuse_x11_selection(&mut self) {
+        self.forget_x11_selections();
+        self.replace_x11_selection();
     }
 
     pub(crate) fn forget_x11_selections(&mut self) {

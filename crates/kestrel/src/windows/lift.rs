@@ -2,6 +2,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::motion::Kind;
+use crate::output::Output;
 use crate::state::State;
 
 const FIELD_CLEARANCE: i32 = 16;
@@ -52,8 +53,7 @@ impl State {
         let (_, y, _, height) = input.current.cursor?;
         let surface = input.focus.as_ref()?;
         let root = self.windows.root_of(surface);
-        let window = self
-            .windows
+        self.windows
             .window(&root)
             .filter(|window| window.visible() && !window.maximized && !window.fullscreen)?;
         let lifted = self
@@ -64,13 +64,14 @@ impl State {
             .map_or(0, |(_, by)| *by);
         let (_, top) = self.windows.surface_origin(surface)?;
         let field_bottom = top + lifted + y + height + FIELD_CLEARANCE;
-        let (output, _) = self.window_rects(window);
-        let keyboard_top = self.input_method_top(output.x0, output.x1)?;
-        let by = (field_bottom - keyboard_top).clamp(0, output.y1 - keyboard_top);
+        let output = self.output_for(self.window_frame(&root)?.translate(0, lifted))?;
+        let keyboard_top = self.input_method_top(output.key())?;
+        let by = field_bottom.min(output.rect().y1) - keyboard_top;
         (by > 0).then_some((root, by))
     }
 
-    fn input_method_top(&self, left: i32, right: i32) -> Option<i32> {
+    fn input_method_top(&self, output: u32) -> Option<i32> {
+        let fallback = self.outputs.first().map(Output::key);
         let owner = |client: wayland_server::Client| {
             client
                 .get_credentials(&self.display)
@@ -83,8 +84,7 @@ impl State {
             .filter(|layer| {
                 layer.mapped
                     && layer.current.reserves_bottom_overlay()
-                    && layer.rect.x0 < right
-                    && layer.rect.x1 > left
+                    && layer.output.or(fallback) == Some(output)
             })
             .filter(|layer| {
                 layer.resource.client().and_then(owner).is_some_and(|pid| {

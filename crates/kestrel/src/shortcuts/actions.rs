@@ -1,7 +1,7 @@
 use crate::settings::Settings;
 use crate::shortcuts::accelerator::Accelerator;
 use crate::state::State;
-use crate::workspaces::{self, WorkspaceKey};
+use crate::workspaces::{self, DOWN, LEFT, RIGHT, UP, WorkspaceKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -18,6 +18,9 @@ pub(crate) enum Action {
     ToggleMaximized,
     Maximize,
     Unmaximize,
+    ToggleFullscreen,
+    WindowMenu,
+    ToDisplay(u32),
     RestoreShortcuts,
     Relight,
     Workspace(WorkspaceKey),
@@ -26,7 +29,7 @@ pub(crate) enum Action {
 const WM: &str = "org.gnome.desktop.wm.keybindings";
 const LUFT: &str = "com.lantharos.luft.keybindings";
 
-const BINDINGS: [(&str, &str, Action, &[&str]); 15] = [
+const BINDINGS: [(&str, &str, Action, &[&str]); 21] = [
     (
         LUFT,
         "board-zoom-in",
@@ -80,6 +83,37 @@ const BINDINGS: [(&str, &str, Action, &[&str]); 15] = [
         "unmaximize",
         Action::Unmaximize,
         &["<Super>Down", "<Alt>F5"],
+    ),
+    (WM, "toggle-fullscreen", Action::ToggleFullscreen, &[]),
+    (
+        WM,
+        "activate-window-menu",
+        Action::WindowMenu,
+        &["<Alt>space"],
+    ),
+    (
+        WM,
+        "move-to-monitor-left",
+        Action::ToDisplay(LEFT),
+        &["<Super><Shift>Left"],
+    ),
+    (
+        WM,
+        "move-to-monitor-right",
+        Action::ToDisplay(RIGHT),
+        &["<Super><Shift>Right"],
+    ),
+    (
+        WM,
+        "move-to-monitor-up",
+        Action::ToDisplay(UP),
+        &["<Super><Shift>Up"],
+    ),
+    (
+        WM,
+        "move-to-monitor-down",
+        Action::ToDisplay(DOWN),
+        &["<Super><Shift>Down"],
     ),
     (
         LUFT,
@@ -163,7 +197,7 @@ impl State {
         let Some(window) = self.windows.window(&id) else {
             return true;
         };
-        let maximized = window.maximized;
+        let (maximized, fullscreen) = (window.maximized, window.fullscreen);
         match action {
             Action::SnapLeft | Action::SnapRight => {
                 if !self.edge_tiling {
@@ -178,6 +212,14 @@ impl State {
             Action::Maximize => self.set_maximized(&id, true),
             Action::Unmaximize if !maximized && window.snapped.is_some() => self.unsnap(&id),
             Action::Unmaximize => self.set_maximized(&id, false),
+            Action::ToggleFullscreen => self.set_fullscreen(&id, !fullscreen, None),
+            Action::WindowMenu => {
+                let corner = window
+                    .geometry
+                    .map_or((0, 0), |geometry| (geometry.x0, geometry.y0));
+                self.show_window_menu(&id, corner);
+            }
+            Action::ToDisplay(direction) => self.move_to_display(&id, direction),
             Action::BoardZoomIn
             | Action::BoardZoomOut
             | Action::BoardEnter

@@ -1,8 +1,7 @@
 use wayland_server::backend::ObjectId;
 
-use crate::motion::Kind;
 use crate::state::State;
-use crate::windows::{KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_TOP, Windows};
+use crate::windows::{KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_TOP, Window, Windows};
 
 impl Windows {
     pub(crate) fn exclusive_focus(&self) -> Option<&ObjectId> {
@@ -27,13 +26,17 @@ impl Windows {
             .map(|layer| &layer.surface)
     }
 
-    pub(crate) fn restack(&mut self) {
-        self.stack.sort_by_key(|window| {
-            (
-                window.always_on_top,
-                window.floating.is_none() || window.maximized || window.fullscreen,
-            )
-        });
+    fn next_focus(&self) -> Option<&ObjectId> {
+        let left = self.focused.as_ref().and_then(|id| self.window(id));
+        left.and_then(|window| self.window(window.parent.as_ref()?))
+            .filter(|parent| parent.visible())
+            .or_else(|| {
+                self.stack
+                    .iter()
+                    .filter(|window| window.visible())
+                    .max_by_key(|window| window.focused_at)
+            })
+            .map(|window| &window.surface)
     }
 }
 
@@ -53,23 +56,19 @@ impl State {
     }
 
     pub(crate) fn focus(&mut self, window: Option<ObjectId>) {
-        if let Some(id) = &window
-            && let Some(index) = self
-                .windows
-                .stack
-                .iter()
-                .position(|window| window.surface == *id)
-        {
-            let raised = self.windows.stack.remove(index);
-            self.windows.stack.push(raised);
-            self.windows.restack();
-            self.damaged = true;
-        }
+        let window = window.map(|id| self.windows.blocking_dialog(&id).cloned().unwrap_or(id));
         if let Some(id) = &window {
+            self.windows.raise(id);
+            self.damaged = true;
             self.set_urgent(id, false);
         }
         self.windows.focused_layer = None;
+        self.windows.focuses += 1;
+        let turn = self.windows.focuses;
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());
+        if let Some(window) = window.as_ref().and_then(|id| self.windows.window_mut(id)) {
+            window.focused_at = turn;
+        }
         if previous != window {
             let left = previous
                 .as_ref()
@@ -127,11 +126,7 @@ impl State {
             return;
         };
         window.parked = false;
-        let restored = std::mem::replace(&mut window.minimized, false);
-        if restored {
-            self.animate(id, Kind::Restore);
-            self.window_state_changed(id);
-        }
+        self.restore_with_parents(id);
         self.focus(Some(id.clone()));
         self.check_alive(id);
     }
@@ -140,18 +135,14 @@ impl State {
         if crate::confinement::kiosk() {
             return;
         }
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
-        if window.minimized {
-            return;
+        self.set_minimized(&self.windows.blocked_by(id), true);
+        let focused = self.windows.focused.as_ref();
+        if focused
+            .and_then(|id| self.windows.window(id))
+            .is_some_and(Window::hidden)
+        {
+            self.focus(self.windows.next_focus().cloned());
         }
-        window.minimized = true;
-        self.animate(id, Kind::Minimize);
-        if self.windows.focused.as_ref() == Some(id) {
-            self.focus(None);
-        }
-        self.window_state_changed(id);
     }
 
     pub(crate) fn refocus(&mut self) {
@@ -185,15 +176,9 @@ impl State {
             .or_else(chosen_layer)
             .or_else(window);
         if target.is_none()
-            && let Some(top) = self
-                .windows
-                .stack
-                .iter()
-                .rev()
-                .find(|window| window.visible())
-                .map(|window| window.surface.clone())
+            && let Some(next) = self.windows.next_focus().cloned()
         {
-            self.focus(Some(top));
+            self.focus(Some(next));
             return;
         }
         let target = target.map(|target| self.sheet_focus(&target));

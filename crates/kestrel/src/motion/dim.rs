@@ -23,12 +23,16 @@ impl State {
         else {
             return;
         };
+        self.dim_behind_dialogs(&parent);
+    }
+
+    pub(crate) fn dim_behind_dialogs(&mut self, parent: &ObjectId) {
         let dimmed =
             self.windows.stack.iter().any(|window| {
-                window.mapped && window.modal && window.parent.as_ref() == Some(&parent)
+                window.mapped && window.modal && window.parent.as_ref() == Some(parent)
             });
         let now = Instant::now();
-        let current = self.motions.dims.get(&parent);
+        let current = self.motions.dims.get(parent);
         if current.is_some_and(|dim| dim.dimmed == dimmed) || current.is_none() && !dimmed {
             return;
         }
@@ -40,7 +44,9 @@ impl State {
         } else {
             Channel::tween(from, to, seconds, curve::GENTLE, now)
         };
-        self.motions.dims.insert(parent, Dim { dimmed, channel });
+        self.motions
+            .dims
+            .insert(parent.clone(), Dim { dimmed, channel });
         self.damaged = true;
     }
 

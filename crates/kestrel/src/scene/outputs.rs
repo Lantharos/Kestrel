@@ -171,7 +171,7 @@ impl State {
                 let owner = self.windows.root_of(&root);
                 let window = self.windows.window(&owner)?;
                 (window.mapped
-                    && !window.minimized
+                    && !window.hidden()
                     && !window.parked
                     && (window.tandem
                         || window.tandem_home.is_some()
@@ -184,6 +184,7 @@ impl State {
         if self.visual_frame_due(output) {
             self.visuals.tick(time, self.idle.effects_resting());
         }
+        self.resize_shown(output);
         let time = time.as_millis() as u32;
         let seen: Vec<ObjectId> = self
             .awaiting_frame(output)
@@ -209,6 +210,7 @@ impl State {
             return false;
         }
         self.visual_frame_due(output)
+            || self.resize_waits(output)
             || self.animating()
             || self.color.transitioning()
             || self

@@ -193,8 +193,8 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for State {
                 }
             }
             xdg_surface::Request::AckConfigure { serial } => {
-                if let Some(popup) = state.windows.popup_mut(surface) {
-                    popup.acked = Some(serial);
+                if let Some(surface) = state.surfaces.get_mut(surface) {
+                    surface.pending.acked = Some(serial);
                 }
             }
             _ => {}

@@ -298,6 +298,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 }
             }
         }
+        state.dispatch_x11();
     }
     if let Some(session) = session
         && session.end()?

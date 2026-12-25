@@ -128,18 +128,23 @@ impl State {
         }
         let was_game = window.game;
         if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
-            let sandbox = match &window.shell {
-                Shell::Xdg { toplevel, .. } => toplevel
-                    .client()
-                    .and_then(|client| {
-                        Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
-                    })
-                    .unwrap_or_else(Sandbox::unknown),
-                Shell::X11(_) => Sandbox::of_pid(window.pid),
+            let identity = match &window.shell {
+                Shell::Xdg { toplevel, .. } => {
+                    let sandbox = toplevel
+                        .client()
+                        .and_then(|client| {
+                            Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
+                        })
+                        .unwrap_or_else(Sandbox::unknown);
+                    let entries = &mut self.windows.entries;
+                    Some(identify(entries, &class, window.pid, &sandbox))
+                }
+                Shell::X11(window) => self.xwayland.identity_of(*window),
             };
-            let identity = identify(&mut self.windows.entries, &class, window.pid, &sandbox);
-            window.listing.app_id = identity.app_id;
-            window.game = identity.game;
+            if let Some(identity) = identity {
+                window.listing.app_id = identity.app_id;
+                window.game = identity.game;
+            }
             window.class = Some(class);
         }
         let game_changed = window.game != was_game;

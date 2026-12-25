@@ -79,8 +79,7 @@ impl State {
         } else {
             self.lock.tell_managers();
         }
-        self.windows.grab = None;
-        self.clear_drag_lifts();
+        self.finish_grab(true);
         self.cancel_drag();
         self.touch(TouchEvent::Cancel);
         self.cancel_tablet_tools();
@@ -89,6 +88,7 @@ impl State {
         self.input_sources.lock();
         self.set_selection(None);
         self.lock_changed();
+        self.set_pointer_focus(None);
     }
 
     pub(crate) fn start_locked(&mut self) {

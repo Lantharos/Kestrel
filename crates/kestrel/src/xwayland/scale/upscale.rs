@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use crate::rect::Rect;
 use crate::settings::Settings;
 use crate::state::State;
-use crate::trust::Sandbox;
 use crate::windows::identify;
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
@@ -17,19 +16,15 @@ pub(crate) fn upscaled_apps(settings: &Settings) -> Vec<String> {
 }
 
 impl Wm {
-    fn client(&self, window: u32) -> u32 {
-        window & !self.resource_mask
-    }
-
     pub(crate) fn space(&self, window: u32, scale: i32) -> Space {
-        match self.upscaled.contains(&self.client(window)) {
+        match self.upscaled.contains(&self.client_of(window)) {
             true => Space::upscaled(scale),
             false => Space::uniform(scale),
         }
     }
 
     pub(crate) fn unmanaged_position(&self, window: u32, rect: Rect, scale: i32) -> (i32, i32) {
-        let client = self.client(window);
+        let client = self.client_of(window);
         if !self.upscaled.contains(&client) {
             let logical = Space::uniform(scale).logical_rect(rect);
             return (logical.x0, logical.y0);
@@ -37,7 +32,7 @@ impl Wm {
         let anchors: Vec<Rect> = self
             .stack
             .iter()
-            .filter(|id| self.client(**id) == client)
+            .filter(|id| self.client_of(**id) == client)
             .filter_map(|id| self.windows.get(id))
             .map(|anchor| anchor.geometry)
             .collect();
@@ -56,23 +51,32 @@ impl Wm {
 }
 
 impl State {
+    pub(crate) fn identify_x11_window(&mut self, id: u32) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let pid = wm.process_of(id).map(|process| process.pid);
+        let sandbox = wm.sandbox_of(id);
+        if let Some(x11) = wm.windows.get_mut(&id) {
+            let class = &x11.properties.class;
+            x11.identity = Some(identify(&mut self.windows.entries, class, pid, &sandbox));
+        }
+    }
+
     pub(crate) fn x11_upscaling_changed(&mut self) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let entries = &mut self.windows.entries;
         let apps = &self.xwayland.upscaled_apps;
         let upscaled: HashSet<u32> = wm
             .windows
             .iter()
-            .filter(|(_, x11)| !x11.override_redirect)
             .filter(|(_, x11)| {
-                let pid = x11.properties.pid;
-                let app_id =
-                    identify(entries, &x11.properties.class, pid, &Sandbox::of_pid(pid)).app_id;
-                apps.contains(&app_id)
+                x11.identity
+                    .as_ref()
+                    .is_some_and(|identity| apps.contains(&identity.app_id))
             })
-            .map(|(id, _)| wm.client(*id))
+            .map(|(id, _)| wm.client_of(*id))
             .collect();
         if upscaled == wm.upscaled {
             return;
@@ -87,7 +91,7 @@ impl State {
             else {
                 continue;
             };
-            let upscaled = wm.upscaled.contains(&wm.client(*id));
+            let upscaled = wm.upscaled.contains(&wm.client_of(*id));
             if known.upscaled != upscaled {
                 changed.push((surface.clone(), upscaled));
             }

@@ -1,6 +1,4 @@
-use std::os::fd::{AsFd, BorrowedFd};
-
-use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use std::os::fd::BorrowedFd;
 
 use luft_identity::caller::{self, Caller};
 
@@ -27,15 +25,6 @@ impl Sandbox {
             }),
             Caller::Unknown => Self::unknown(),
         }
-    }
-
-    pub(crate) fn of_pid(pid: Option<i32>) -> Self {
-        let Some(pid) = pid else {
-            return Self::unknown();
-        };
-        Pid::from_raw(pid)
-            .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok())
-            .map_or_else(Self::unknown, |pidfd| Self::of_process(pidfd.as_fd()))
     }
 
     pub(crate) fn unknown() -> Self {

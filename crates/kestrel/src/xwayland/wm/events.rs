@@ -1,14 +1,15 @@
 use wayland_server::backend::ObjectId;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent, ConfigureRequestEvent,
-    ConnectionExt,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent,
+    ConfigureRequestEvent, ConnectionExt, EventMask, FocusInEvent, NotifyDetail, NotifyMode,
+    ReparentNotifyEvent,
 };
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell};
-use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, X11Window};
+use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
+use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, Wants, X11Window};
 
 const STATE_REMOVE: u32 = 0;
 const STATE_ADD: u32 = 1;
@@ -26,34 +27,30 @@ const RESIZE_EDGES: [u32; 8] = [
 ];
 
 impl State {
-    pub(crate) fn x11_event(&mut self, event: Event) {
+    pub(crate) fn x11_event(&mut self, event: Event, sequence: u64) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
         match event {
-            Event::CreateNotify(event) if event.window != wm.window => {
-                wm.windows.insert(
-                    event.window,
-                    X11Window::new(
-                        event.override_redirect,
-                        Rect::new(
-                            event.x.into(),
-                            event.y.into(),
-                            event.width.into(),
-                            event.height.into(),
-                        ),
-                    ),
+            Event::CreateNotify(event)
+                if ![wm.window, wm.settings_window].contains(&event.window) =>
+            {
+                let geometry = Rect::new(
+                    event.x.into(),
+                    event.y.into(),
+                    event.width.into(),
+                    event.height.into(),
                 );
-                self.x11_windows_changed();
+                self.x11_window_appeared(event.window, event.override_redirect, geometry);
             }
-            Event::DestroyNotify(event) => {
-                self.dissociate(event.window);
-                if let Some(wm) = self.xwayland.wm.as_mut() {
-                    wm.windows.remove(&event.window);
-                }
-                self.x11_windows_changed();
-            }
+            Event::ReparentNotify(event) => self.x11_reparented(event),
+            Event::DestroyNotify(event) => self.x11_window_left(event.window),
             Event::MapRequest(event) => {
+                let _ = wm.connection.change_window_attributes(
+                    event.window,
+                    &ChangeWindowAttributesAux::new()
+                        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE),
+                );
                 let state = wm.connection.get_property(
                     false,
                     event.window,
@@ -63,23 +60,22 @@ impl State {
                     4096,
                 );
                 let properties = wm.read_all(event.window);
-                let fullscreen = state
+                let states: Vec<u32> = state
                     .ok()
                     .and_then(|cookie| cookie.reply().ok())
-                    .is_some_and(|reply| {
-                        reply.value32().is_some_and(|mut atoms| {
-                            atoms.any(|atom| atom == wm.atoms._NET_WM_STATE_FULLSCREEN)
-                        })
-                    });
+                    .and_then(|reply| reply.value32().map(Iterator::collect))
+                    .unwrap_or_default();
                 if let Some(window) = wm.windows.get_mut(&event.window) {
                     window.properties = properties;
-                    window.wants_fullscreen = fullscreen;
+                    window.wants = window.wants.asked(&states, &wm.atoms, |_| true);
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }
+                self.identify_x11_window(event.window);
                 self.x11_upscaling_changed();
             }
             Event::UnmapNotify(event) => self.dissociate(event.window),
+            Event::FocusIn(event) => self.x11_focused(event, sequence),
             Event::ConfigureRequest(event) => self.x11_configure_request(event),
             Event::ConfigureNotify(event) => self.x11_configured(event),
             Event::PropertyNotify(event) => {
@@ -99,7 +95,56 @@ impl State {
         }
     }
 
-    fn x11_surface(&self, id: u32) -> Option<ObjectId> {
+    fn x11_window_appeared(&mut self, id: u32, override_redirect: bool, geometry: Rect) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        wm.client_seen(id, self.activation.inputs);
+        wm.windows
+            .insert(id, X11Window::new(override_redirect, geometry));
+        self.x11_windows_changed();
+    }
+
+    fn x11_window_left(&mut self, id: u32) {
+        self.dissociate(id);
+        if let Some(wm) = self.xwayland.wm.as_mut() {
+            wm.window_gone(id);
+        }
+        self.x11_windows_changed();
+    }
+
+    fn x11_reparented(&mut self, event: ReparentNotifyEvent) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let known = wm.windows.contains_key(&event.window);
+        if event.parent != wm.root {
+            if known {
+                self.x11_window_left(event.window);
+            }
+            return;
+        }
+        if known {
+            return;
+        }
+        let Some(geometry) = wm
+            .connection
+            .get_geometry(event.window)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+        else {
+            return;
+        };
+        let geometry = Rect::new(
+            geometry.x.into(),
+            geometry.y.into(),
+            geometry.width.into(),
+            geometry.height.into(),
+        );
+        self.x11_window_appeared(event.window, event.override_redirect, geometry);
+    }
+
+    pub(crate) fn x11_surface(&self, id: u32) -> Option<ObjectId> {
         self.xwayland.wm.as_ref()?.windows.get(&id)?.surface.clone()
     }
 
@@ -125,22 +170,18 @@ impl State {
         let inner = wm
             .space(event.window, self.xwayland.scale)
             .logical_rect(x11.properties.inner(rect));
-        let window = surface
-            .as_ref()
-            .and_then(|surface| self.windows.window_mut(surface))
-            .filter(|window| window.mapped);
-        let Some(window) = window else {
+        let surface = surface.filter(|surface| {
+            self.windows
+                .window(surface)
+                .is_some_and(|window| window.mapped)
+        });
+        let Some(surface) = surface else {
             wm.configure(event.window, rect);
             return;
         };
-        if !window.maximized && !window.fullscreen {
-            window.size = (inner.width(), inner.height());
-            if mask.intersects(ConfigWindow::X | ConfigWindow::Y) {
-                window.position = (inner.x0, inner.y0);
-            }
-            self.damaged = true;
-        }
+        let moved = (rect.x0, rect.y0) != (current.x0, current.y0);
         wm.confirm_geometry(event.window);
+        self.arrange_as_asked(&surface, inner, moved);
     }
 
     fn x11_configured(&mut self, event: ConfigureNotifyEvent) {
@@ -178,43 +219,63 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let Some(mut properties) = wm
-            .windows
-            .get_mut(&id)
-            .map(|window| std::mem::take(&mut window.properties))
+        let Some(mut properties) = wm.windows.get(&id).map(|window| window.properties.clone())
         else {
             return;
         };
-        let atoms = wm.atoms;
         let space = wm.space(id, self.xwayland.scale);
-        let known = wm.read(id, atom, &mut properties);
-        let window = wm.windows.get_mut(&id).expect("taken above");
+        wm.read(id, atom, &mut properties);
+        let window = wm.windows.get_mut(&id).expect("found above");
+        if window.properties == properties {
+            return;
+        }
         let surface = window.surface.clone();
-        let title = properties.title.clone();
-        let class = properties.class.clone();
-        let (urgent, framed) = (properties.urgent, properties.framed());
+        let title = (window.properties.title != properties.title).then(|| properties.title.clone());
+        let class = (window.properties.class != properties.class).then(|| properties.class.clone());
+        let urgent = (window.properties.urgent != properties.urgent).then_some(properties.urgent);
+        let startup = (window.properties.startup != properties.startup)
+            .then(|| properties.startup.clone())
+            .flatten();
+        let transient_for = (window.properties.transient_for != properties.transient_for)
+            .then_some(properties.transient_for);
+        let framed = properties.framed();
         let logical = properties.logical(window.geometry, space);
         window.properties = properties;
-        let Some(surface) = surface.filter(|_| known) else {
+        let renamed = class.is_some();
+        if renamed {
+            self.identify_x11_window(id);
+        }
+        let Some(surface) = surface else {
+            if renamed {
+                self.x11_upscaling_changed();
+            }
             return;
         };
-        self.describe_window(&surface, Some(title), Some(class));
-        if urgent && self.windows.focused.as_ref() != Some(&surface) {
-            self.set_urgent(&surface, true);
+        if title.is_some() || class.is_some() {
+            self.describe_window(&surface, title, class);
+        }
+        if let Some(urgent) = urgent {
+            self.x11_urgent(&surface, urgent);
         }
         if let Some(window) = self.windows.window_mut(&surface) {
             window.min_size = logical.min_size;
             window.grid.increment = logical.increment;
             window.grid.base = logical.base;
             window.max_size = logical.max_size;
-            if window.geometry != logical.geometry {
+            if !window.mapped {
                 window.geometry = logical.geometry;
                 window.size = (logical.inner.width(), logical.inner.height());
-                self.damaged = true;
             }
         }
         self.set_decorated(&surface, decorations && framed);
-        if atom == u32::from(AtomEnum::WM_CLASS) || atom == atoms._GTK_APPLICATION_ID {
+        if let Some(parent) = transient_for {
+            let parent = parent.and_then(|parent| self.x11_surface(parent));
+            self.set_parent(&surface, parent);
+        }
+        if let Some(token) = startup {
+            self.activate_with_token(&token, &surface, false);
+        }
+        if renamed {
             self.x11_upscaling_changed();
         }
     }
@@ -251,8 +312,14 @@ impl State {
                     .as_ref()
                     .and_then(|focused| self.windows.window(focused))
                     .is_none_or(|window| matches!(window.shell, Shell::X11(_)));
+            let launch = self
+                .windows
+                .window(&surface)
+                .and_then(|window| self.launch_token(&window.listing.app_id));
             if focused_x11 {
                 self.activate_window(&surface);
+            } else if let Some(token) = launch {
+                self.activate_with_token(&token, &surface, false);
             } else {
                 self.set_urgent(&surface, true);
             }
@@ -289,43 +356,71 @@ impl State {
         let Some(x11) = wm.windows.get_mut(&id) else {
             return;
         };
-        let surface = x11.surface.clone();
-        let current = surface
+        let window = x11
+            .surface
             .as_ref()
-            .and_then(|surface| self.windows.window(surface))
-            .map_or((x11.wants_maximized, x11.wants_fullscreen), |window| {
-                (window.maximized, window.fullscreen)
-            });
+            .and_then(|surface| self.windows.window(surface));
+        let current = window.map_or(x11.wants, |window| Wants {
+            maximized: window.maximized,
+            fullscreen: window.fullscreen,
+            modal: window.modal,
+            above: window.always_on_top,
+        });
         let wanted = |current: bool| match data[0] {
             STATE_REMOVE => false,
             STATE_ADD => true,
             _ => !current,
         };
         let names = [data[1], data[2]];
-        let maximize = names.iter().any(|&name| {
-            name == atoms._NET_WM_STATE_MAXIMIZED_VERT || name == atoms._NET_WM_STATE_MAXIMIZED_HORZ
-        });
-        let fullscreen = names.contains(&atoms._NET_WM_STATE_FULLSCREEN);
-        let maximized = if maximize {
-            wanted(current.0)
-        } else {
-            current.0
-        };
-        let fullscreened = if fullscreen {
-            wanted(current.1)
-        } else {
-            current.1
-        };
-        x11.wants_maximized = maximized;
-        x11.wants_fullscreen = fullscreened;
-        let Some(surface) = surface else {
+        let wants = current.asked(&names, &atoms, wanted);
+        x11.wants = wants;
+        let Some((surface, urgent)) = window.map(|window| (window.surface.clone(), window.urgent))
+        else {
             return;
         };
-        if maximize {
-            self.set_maximized(&surface, maximized);
+        self.set_modal(&surface, wants.modal);
+        if wants.maximized != current.maximized {
+            self.set_maximized(&surface, wants.maximized);
         }
-        if fullscreen {
-            self.set_fullscreen(&surface, fullscreened, None);
+        if wants.fullscreen != current.fullscreen {
+            self.set_fullscreen(&surface, wants.fullscreen, None);
+        }
+        self.set_always_on_top(&surface, wants.above);
+        if names.contains(&atoms._NET_WM_STATE_DEMANDS_ATTENTION) {
+            self.x11_urgent(&surface, wanted(urgent));
+        }
+    }
+
+    fn x11_urgent(&mut self, surface: &ObjectId, urgent: bool) {
+        if self.windows.focused.as_ref() != Some(surface) {
+            self.set_urgent(surface, urgent);
+        }
+    }
+
+    fn x11_focused(&mut self, event: FocusInEvent, sequence: u64) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let Some(focus) = wm.focus.filter(|&focus| focus != event.event) else {
+            return;
+        };
+        if [NotifyMode::GRAB, NotifyMode::UNGRAB].contains(&event.mode)
+            || event.detail == NotifyDetail::POINTER
+            || sequence < wm.focused_since
+        {
+            return;
+        }
+        if wm.client_of(event.event) != wm.client_of(focus) {
+            wm.focus_strayed = true;
+            return;
+        }
+        if self.windows.focused != self.x11_surface(focus) {
+            return;
+        }
+        if let Some(surface) = self.x11_surface(event.event)
+            && self.windows.window(&surface).is_some_and(Window::visible)
+        {
+            self.focus(Some(surface));
         }
     }
 }

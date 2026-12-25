@@ -86,20 +86,11 @@ impl State {
         self.follow_fullscreen(id, workspace, follow);
     }
 
-    fn move_family(&mut self, id: &ObjectId, workspace: u64) {
-        let mut family = vec![id.clone()];
-        let mut index = 0;
-        while index < family.len() {
-            for window in &mut self.windows.stack {
-                if window.surface == family[index] {
-                    window.workspace = workspace;
-                } else if window.parent.as_ref() == Some(&family[index])
-                    && !family.contains(&window.surface)
-                {
-                    family.push(window.surface.clone());
-                }
+    pub(super) fn move_family(&mut self, id: &ObjectId, workspace: u64) {
+        for member in self.windows.family(id) {
+            if let Some(window) = self.windows.window_mut(&member) {
+                window.workspace = workspace;
             }
-            index += 1;
         }
     }
 

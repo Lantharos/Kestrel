@@ -86,6 +86,7 @@ pub(crate) struct Pending {
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
     pub(crate) timing: PendingTiming,
+    pub(crate) acked: Option<u32>,
 }
 
 impl Pending {
@@ -140,6 +141,9 @@ impl Pending {
         }
         if newer.tears.is_some() {
             self.tears = newer.tears;
+        }
+        if newer.acked.is_some() {
+            self.acked = newer.acked;
         }
     }
 }

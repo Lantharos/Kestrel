@@ -24,6 +24,7 @@ impl Class {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Identity {
     pub(crate) app_id: String,
     pub(crate) game: bool,

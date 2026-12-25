@@ -1,4 +1,5 @@
 pub(crate) mod atoms;
+mod client;
 mod events;
 mod sync;
 mod window;
@@ -6,6 +7,7 @@ mod window;
 use std::collections::{HashMap, HashSet};
 use std::os::unix::net::UnixStream;
 
+use rustix::process::{Signal, pidfd_send_signal};
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::{self, Redirect};
@@ -19,7 +21,8 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
-pub(crate) use window::X11Window;
+pub(crate) use client::Client;
+pub(crate) use window::{Wants, X11Window};
 
 use crate::Error;
 use crate::rect::Rect;
@@ -40,8 +43,11 @@ pub(crate) struct Wm {
     pub(crate) settings_window: u32,
     pub(crate) resource_mask: u32,
     pub(crate) upscaled: HashSet<u32>,
+    pub(crate) clients: HashMap<u32, Client>,
     pub(crate) windows: HashMap<u32, X11Window>,
     pub(crate) focus: Option<u32>,
+    pub(crate) focused_since: u64,
+    pub(crate) focus_strayed: bool,
     pub(crate) stack: Vec<u32>,
     pub(crate) selections: Selections,
     pub(crate) transfer_timer: crate::timer::Timer,
@@ -80,7 +86,8 @@ impl Wm {
                 &ChangeWindowAttributesAux::new().event_mask(
                     EventMask::SUBSTRUCTURE_REDIRECT
                         | EventMask::SUBSTRUCTURE_NOTIFY
-                        | EventMask::PROPERTY_CHANGE,
+                        | EventMask::PROPERTY_CHANGE
+                        | EventMask::FOCUS_CHANGE,
                 ),
             )?
             .check()?;
@@ -120,8 +127,10 @@ impl Wm {
                 atoms._NET_WM_STATE_FULLSCREEN,
                 atoms._NET_WM_STATE_HIDDEN,
                 atoms._NET_WM_STATE_FOCUSED,
+                atoms._NET_WM_STATE_MODAL,
+                atoms._NET_WM_STATE_ABOVE,
+                atoms._NET_WM_STATE_DEMANDS_ATTENTION,
                 atoms._NET_WM_MOVERESIZE,
-                atoms._NET_FRAME_EXTENTS,
             ],
         )?;
         for selection in [atoms.WM_S0, atoms._NET_WM_CM_S0] {
@@ -168,8 +177,11 @@ impl Wm {
             settings_window,
             resource_mask,
             upscaled: HashSet::new(),
+            clients: HashMap::new(),
             windows: HashMap::new(),
             focus: None,
+            focused_since: 0,
+            focus_strayed: false,
             stack: Vec::new(),
             selections: Selections::default(),
             transfer_timer: crate::timer::Timer::new()?,
@@ -266,6 +278,16 @@ impl Wm {
 
     pub(crate) fn set_focus(&mut self, focus: Option<u32>) {
         self.focus = focus;
+        self.focus_strayed = false;
+        if let Ok(cookie) = self.connection.change_property32(
+            PropMode::REPLACE,
+            self.root,
+            self.atoms._NET_ACTIVE_WINDOW,
+            AtomEnum::WINDOW,
+            &[focus.unwrap_or(NONE)],
+        ) {
+            self.focused_since = cookie.sequence_number();
+        }
         let properties = focus.and_then(|id| Some((id, &self.windows.get(&id)?.properties)));
         match properties {
             Some((id, properties)) => {
@@ -284,13 +306,6 @@ impl Wm {
                         .set_input_focus(InputFocus::POINTER_ROOT, NONE, CURRENT_TIME);
             }
         }
-        let _ = self.connection.change_property32(
-            PropMode::REPLACE,
-            self.root,
-            self.atoms._NET_ACTIVE_WINDOW,
-            AtomEnum::WINDOW,
-            &[focus.unwrap_or(NONE)],
-        );
     }
 
     pub(crate) fn restack(&mut self, stack: Vec<u32>) {
@@ -346,9 +361,14 @@ impl Wm {
         true
     }
 
-    pub(crate) fn kill(&self, id: u32) {
-        let _ = self.connection.kill_client(id);
-        let _ = self.connection.flush();
+    pub(crate) fn force_quit(&self, id: u32) {
+        let killed = self
+            .process_of(id)
+            .is_some_and(|process| pidfd_send_signal(&process.pidfd, Signal::KILL).is_ok());
+        if !killed {
+            let _ = self.connection.kill_client(id);
+            let _ = self.connection.flush();
+        }
     }
 
     pub(crate) fn withdraw(&self, id: u32) {

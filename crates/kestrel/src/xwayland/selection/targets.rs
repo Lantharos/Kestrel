@@ -21,7 +21,7 @@ impl Wm {
                 .ok()
                 .and_then(|cookie| cookie.reply().ok())
                 .map(|reply| String::from_utf8_lossy(&reply.name).into_owned())
-                .filter(|name| name.contains('/'))
+                .filter(|name| name.contains('/') && !name.contains('\0'))
             {
                 offered.push((name, target));
             }

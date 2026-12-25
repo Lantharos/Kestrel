@@ -56,11 +56,12 @@ impl State {
                 continue;
             };
             stack.push(id);
+            let (width, height) = window.asked_size();
             let rect = x11.properties.outer(wm.space(id, scale).x11_rect(Rect::new(
                 window.position.0,
                 window.position.1,
-                window.size.0,
-                window.size.1,
+                width,
+                height,
             )));
             if x11.geometry != rect {
                 wm.configure(id, rect);
@@ -86,7 +87,7 @@ impl State {
                     })
             })
             .flatten();
-        if focus != wm.focus {
+        if focus != wm.focus || wm.focus_strayed {
             wm.set_focus(focus);
             changed = true;
         }
@@ -157,16 +158,18 @@ fn gtk_edges(window: &Window, rounded: bool, gapless: bool) -> u32 {
         })
 }
 
-fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 6], usize) {
-    let mut states = [0; 6];
+fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 8], usize) {
+    let mut states = [0; 8];
     let mut len = 0;
     for (enabled, atom) in [
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_VERT),
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_HORZ),
         (window.fullscreen, atoms._NET_WM_STATE_FULLSCREEN),
-        (window.minimized, atoms._NET_WM_STATE_HIDDEN),
+        (window.hidden(), atoms._NET_WM_STATE_HIDDEN),
         (window.activated, atoms._NET_WM_STATE_FOCUSED),
         (window.urgent, atoms._NET_WM_STATE_DEMANDS_ATTENTION),
+        (window.modal, atoms._NET_WM_STATE_MODAL),
+        (window.always_on_top, atoms._NET_WM_STATE_ABOVE),
     ] {
         if enabled {
             states[len] = atom;

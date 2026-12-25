@@ -210,6 +210,7 @@ impl State {
         surface.offset.0 += pending.offset.0;
         surface.offset.1 += pending.offset.1;
         surface.callbacks.extend(pending.callbacks);
+        surface.acked = pending.acked;
         surface
             .timing
             .apply(pending.timing, pending.buffer.is_some());

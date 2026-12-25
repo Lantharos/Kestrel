@@ -25,11 +25,10 @@ impl Grid {
 }
 
 impl Window {
-    fn can_tile(&self) -> bool {
+    pub(super) fn can_tile(&self) -> bool {
         self.listed()
             && !self.modal
-            && !self.x11_dialog
-            && self.parent.is_none()
+            && !self.dialog()
             && self.sheet.is_none()
             && (self.max_size.0 == 0 || self.max_size.0 > self.min_size.0)
             && (self.max_size.1 == 0 || self.max_size.1 > self.min_size.1)
@@ -121,13 +120,13 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let frame = if window.resizing {
+        let frame = if window.resizing() {
             window.bounds()
         } else {
             self.window_frame(id).unwrap_or_else(|| window.bounds())
         };
         let (output, _) = self.output_rects_for(frame);
-        let (columns, rows) = if window.resizing {
+        let (columns, rows) = if window.resizing() {
             window.grid.units(window.size)
         } else {
             (0, 0)
@@ -163,7 +162,7 @@ impl State {
             (0, split)
         };
         let tile = Rect::new(usable.x0 + left, usable.y0, width, usable.height());
-        if !window.maximized && window.snapped.is_some_and(|snap| snap.tile == tile) {
+        if !window.maximized && window.snapped.is_some_and(|snap| snap.zone == tile) {
             self.unsnap(id);
         } else {
             self.arrange_toplevel(
@@ -189,11 +188,16 @@ impl State {
         let start = self.begin_morph(id, None);
         let window = self.windows.window_mut(id).expect("window is present");
         window.snapped = None;
-        window.size = snap.restore;
-        window.position = (
-            snap.tile.x0 + (snap.tile.width() - window.size.0) / 2,
-            snap.tile.y0 + ((snap.tile.height() - window.size.1) / 2).max(window.bar_height()),
+        let (width, height) = snap.restore;
+        let centered = Rect::new(
+            snap.tile.x0 + (snap.tile.width() - width) / 2,
+            snap.tile.y0 + (snap.tile.height() - height) / 2,
+            width,
+            height,
         );
+        let frame = window.carried(centered, snap.area, snap.area);
+        window.size = (frame.width(), frame.height());
+        window.position = (frame.x0, frame.y0);
         self.configure_window(id);
         self.finish_morph(id, start);
         self.recovery.windows_changed();
@@ -229,7 +233,7 @@ impl State {
             return;
         };
         let (output, usable, key) = (display.rect(), display.usable, display.key());
-        let mut tile = match mode {
+        let tile = match mode {
             Arrangement::KeyboardMove | Arrangement::KeyboardResize => {
                 return self.start_window_keys(id, mode == Arrangement::KeyboardResize);
             }
@@ -289,7 +293,6 @@ impl State {
         };
         let bar = window.bar_height();
         let size = window.constrained(tile.width(), tile.height() - bar);
-        tile = Rect::new(tile.x0, tile.y0, size.0, size.1 + bar);
         let restore = window.snapped.map_or_else(
             || {
                 if window.size.0 > 0 && window.size.1 > 0 {

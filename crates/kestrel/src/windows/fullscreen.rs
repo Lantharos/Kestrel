@@ -9,7 +9,7 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let pinned = crate::confinement::kiosk() && window.parent.is_none() && !window.x11_dialog;
+        let pinned = crate::confinement::kiosk() && !window.dialog();
         let fullscreen = fullscreen || pinned;
         let asked = if pinned {
             self.main_output().map(Output::key)

@@ -56,6 +56,17 @@ impl Reveal {
         [a.x, a.y, a.width, a.height].map(Sampled::at)
     }
 
+    pub(super) fn aim(&mut self, target: Rect) {
+        self.to = Area::of(target);
+    }
+
+    pub(super) fn shift(&mut self, [x, y]: [f32; 2]) {
+        for area in [&mut self.from, &mut self.to] {
+            area.x += x;
+            area.y += y;
+        }
+    }
+
     pub(super) fn advance(&mut self, frame: Option<Rect>, target: Option<Rect>, now: Instant) {
         self.ready |= frame.is_some() && frame == target
             || now.saturating_duration_since(self.started) >= CLIENT_DEADLINE;
@@ -223,6 +234,7 @@ impl State {
         let Some(morph) = self.motions.morphs.get_mut(id) else {
             return;
         };
+        morph.heading = (target.x0, target.y0);
         let mut from = area_of(start);
         let mut to = Area::of(target);
         let window = if expanding {

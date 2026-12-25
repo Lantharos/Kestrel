@@ -25,7 +25,7 @@ impl State {
         let target = w.tandem_home.unwrap_or_else(|| self.agent_workspace());
         let w = self.windows.window_mut(id).expect("window exists");
         w.tandem_home = away.then_some(home);
-        w.workspace = target;
+        self.move_family(id, target);
         self.sync_fullscreen_workspace(id);
         self.sync_workspaces();
         self.window_state_changed(id);
@@ -34,17 +34,19 @@ impl State {
 
     pub(crate) fn return_handoffs(&mut self) {
         self.workspaces.agent_scopes.clear();
-        let mut changed = Vec::new();
-        for w in &mut self.windows.stack {
-            if let Some(home) = w.tandem_home.take() {
-                w.workspace = home;
-                changed.push(w.surface.clone());
-            }
+        let returned: Vec<_> = self
+            .windows
+            .stack
+            .iter_mut()
+            .filter_map(|w| Some((w.surface.clone(), w.tandem_home.take()?)))
+            .collect();
+        for (id, home) in &returned {
+            self.move_family(id, *home);
         }
-        if !changed.is_empty() {
+        if !returned.is_empty() {
             self.sync_workspaces()
         }
-        for id in changed {
+        for (id, _) in returned {
             self.sync_fullscreen_workspace(&id);
             self.window_state_changed(&id)
         }

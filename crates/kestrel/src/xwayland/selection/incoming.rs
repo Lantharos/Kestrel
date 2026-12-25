@@ -2,7 +2,7 @@ use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
@@ -13,65 +13,62 @@ use x11rb::protocol::xproto::{
 
 use crate::seat::Selection;
 use crate::state::State;
-use crate::xwayland::selection::NONE;
+use crate::trust::Trust;
+use crate::xwayland::selection::{NONE, TRANSFER_TIMEOUT};
 use crate::xwayland::wm::Wm;
 
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_READERS: usize = 8;
 
 pub(super) struct Incoming {
-    readers: Vec<OwnedFd>,
-    chunks: Vec<Sender<Arc<Vec<u8>>>>,
+    received: Vec<Arc<Vec<u8>>>,
+    writers: Vec<Sender<Arc<Vec<u8>>>>,
     incremental: bool,
-    deadline: Instant,
+    pub(super) deadline: Instant,
 }
 
 impl Incoming {
     fn new(fd: OwnedFd) -> Self {
-        Self {
-            readers: vec![fd],
-            chunks: Vec::new(),
+        let mut incoming = Self {
+            received: Vec::new(),
+            writers: Vec::new(),
             incremental: false,
             deadline: Instant::now() + TRANSFER_TIMEOUT,
+        };
+        incoming.add_reader(fd);
+        incoming
+    }
+
+    fn add_reader(&mut self, fd: OwnedFd) {
+        let (chunks, received) = mpsc::channel::<Arc<Vec<u8>>>();
+        let writer = std::thread::Builder::new()
+            .name("kestrel-paste".into())
+            .spawn(move || {
+                let mut file = std::fs::File::from(fd);
+                for chunk in received {
+                    if file.write_all(&chunk).is_err() {
+                        break;
+                    }
+                }
+            });
+        if writer.is_ok()
+            && self
+                .received
+                .iter()
+                .all(|chunk| chunks.send(chunk.clone()).is_ok())
+        {
+            self.writers.push(chunks);
         }
     }
 
     fn write(&mut self, chunk: Vec<u8>) {
-        for fd in self.readers.drain(..) {
-            let (chunks, received) = mpsc::channel::<Arc<Vec<u8>>>();
-            let writer = std::thread::Builder::new()
-                .name("kestrel-paste".into())
-                .spawn(move || {
-                    let mut file = std::fs::File::from(fd);
-                    for chunk in received {
-                        if file.write_all(&chunk).is_err() {
-                            break;
-                        }
-                    }
-                });
-            if writer.is_ok() {
-                self.chunks.push(chunks);
-            }
-        }
         let chunk = Arc::new(chunk);
-        self.chunks
-            .retain(|sender| sender.send(chunk.clone()).is_ok());
+        self.writers
+            .retain(|writer| writer.send(chunk.clone()).is_ok());
+        self.received.push(chunk);
     }
 }
 
 impl Wm {
-    fn arm_transfers(&mut self) {
-        self.transfer_timer
-            .arm(self.selections.incoming.values().map(|i| i.deadline).min());
-    }
-
-    pub(crate) fn expire_transfers(&mut self) {
-        self.transfer_timer.fired();
-        let now = Instant::now();
-        self.selections.incoming.retain(|_, i| i.deadline > now);
-        self.arm_transfers();
-    }
-
     fn take_property(&self, property: u32) -> Option<GetPropertyReply> {
         self.connection
             .get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -99,8 +96,8 @@ impl State {
             return;
         };
         if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
-            if (1..MAX_READERS).contains(&incoming.readers.len()) {
-                incoming.readers.push(fd);
+            if incoming.writers.len() < MAX_READERS {
+                incoming.add_reader(fd);
             }
             return;
         }
@@ -121,28 +118,32 @@ impl State {
         };
         wm.selections.generation = wm.selections.generation.wrapping_add(1);
         wm.selections.incoming.clear();
-        wm.transfer_timer.arm(None);
+        wm.arm_transfers();
         wm.selections.offered.clear();
-        if event.owner == wm.window {
+        wm.selections.owned = event.owner == wm.window;
+        if wm.selections.owned {
             return;
         }
         if event.owner == NONE {
-            if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
-                self.set_selection(None);
-            }
+            self.forget_x11_selections();
+            self.claim_x11_selection();
             return;
         }
-        let x11_focused = !self.lock.locked
-            && self
-                .windows
-                .focused
-                .as_ref()
-                .and_then(|focused| self.windows.window(focused))
-                .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
-        if !x11_focused {
+        let x11_focused = self
+            .windows
+            .focused
+            .as_ref()
+            .and_then(|focused| self.windows.window(focused))
+            .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
+        let shares = x11_focused
+            || wm.process_of(event.owner).is_none_or(|process| {
+                Trust::of_sandbox(process.sandbox.clone(), &self.permitted)
+                    .may_share_clipboard(&self.permitted)
+            });
+        if self.lock.locked || !shares {
+            self.refuse_x11_selection();
             return;
         }
-        wm.selections.owned = false;
         let targets = wm.atoms.TARGETS;
         let Some(property) = wm.property_for(event.selection, targets) else {
             return;

@@ -8,6 +8,7 @@ mod sockets;
 mod wm;
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
 use x11rb::connection::Connection;
@@ -15,8 +16,10 @@ use x11rb::connection::Connection;
 use crate::Error;
 use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
+use crate::rect::Rect;
 use crate::state::State;
 use crate::timer::Timer;
+use crate::windows::Identity;
 use process::Process;
 pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
@@ -26,11 +29,16 @@ const LISTENING: u64 = XWAYLAND.start;
 const READY: u64 = XWAYLAND.start + 1;
 const EXITED: u64 = XWAYLAND.start + 2;
 const CONNECTION: u64 = XWAYLAND.start + 3;
-const LINGERED: u64 = XWAYLAND.start + 4;
+const TIMER: u64 = XWAYLAND.start + 4;
 
 const GTK: u64 = XWAYLAND.start + 5;
 const SESSION: u64 = XWAYLAND.start + 6;
 const CLIPBOARD: u64 = XWAYLAND.start + 7;
+
+const SETTLED: Duration = Duration::from_secs(10);
+const RETRY: Duration = Duration::from_millis(250);
+const MAX_DOUBLINGS: u32 = 7;
+const PATIENCE: u32 = 3;
 
 pub(crate) struct Xwayland {
     gtk_feed: Option<Followed<settings::Gtk>>,
@@ -43,7 +51,8 @@ pub(crate) struct Xwayland {
     sockets: Option<Sockets>,
     process: Option<Process>,
     wm: Option<Wm>,
-    linger: Option<Timer>,
+    timer: Option<Timer>,
+    failures: u32,
     pub(crate) pending_serials: HashMap<ObjectId, u64>,
     committed_serials: HashMap<u64, ObjectId>,
 }
@@ -61,7 +70,8 @@ impl Default for Xwayland {
             sockets: None,
             process: None,
             wm: None,
-            linger: None,
+            timer: None,
+            failures: 0,
             pending_serials: HashMap::new(),
             committed_serials: HashMap::new(),
         }
@@ -71,15 +81,15 @@ impl Default for Xwayland {
 impl Xwayland {
     pub(crate) fn open(poller: &Poller, wayland: &std::ffi::OsStr) -> Self {
         match Sockets::open().and_then(|sockets| {
-            listen(poller, &sockets)?;
-            let linger = Timer::new()?;
-            poller.watch(linger.fd(), LINGERED)?;
-            Ok((sockets, linger))
+            poller.watch(&sockets.listener, LISTENING)?;
+            let timer = Timer::new()?;
+            poller.watch(timer.fd(), TIMER)?;
+            Ok((sockets, timer))
         }) {
-            Ok((sockets, linger)) => Self {
+            Ok((sockets, timer)) => Self {
                 wayland: wayland.to_owned(),
                 sockets: Some(sockets),
-                linger: Some(linger),
+                timer: Some(timer),
                 ..Self::default()
             },
             Err(error) => {
@@ -105,15 +115,32 @@ impl Xwayland {
         self.wm.as_ref().is_some_and(|wm| wm.ping(window, serial))
     }
 
-    pub(crate) fn kill(&self, window: u32) {
+    pub(crate) fn force_quit(&self, window: u32) {
         if let Some(wm) = &self.wm {
-            wm.kill(window);
+            wm.force_quit(window);
         }
     }
-}
 
-fn listen(poller: &Poller, sockets: &Sockets) -> Result<(), Error> {
-    poller.watch(&sockets.listener, LISTENING)
+    pub(crate) fn drawn_geometry(&self, window: u32, drawn: (u32, u32)) -> Option<Rect> {
+        let wm = self.wm.as_ref()?;
+        let outer = Rect::new(0, 0, drawn.0 as i32, drawn.1 as i32);
+        wm.windows
+            .get(&window)?
+            .properties
+            .logical(outer, wm.space(window, self.scale))
+            .geometry
+    }
+
+    pub(crate) fn opens_maximized(&self, window: u32) -> bool {
+        self.wm
+            .as_ref()
+            .and_then(|wm| wm.windows.get(&window))
+            .is_some_and(|window| window.wants.maximized)
+    }
+
+    pub(crate) fn identity_of(&self, window: u32) -> Option<Identity> {
+        self.wm.as_ref()?.windows.get(&window)?.identity.clone()
+    }
 }
 
 impl State {
@@ -121,11 +148,7 @@ impl State {
         let result = match token {
             LISTENING => self.start_xwayland(),
             READY => self.xwayland_ready(),
-            EXITED => self.xwayland_exited(),
-            CONNECTION => {
-                self.dispatch_x11();
-                Ok(())
-            }
+            EXITED if self.xwayland.process.is_some() => Err("it stopped by itself".into()),
             SESSION => {
                 if let Some(loading) = self.xwayland.loading.take() {
                     self.xwayland.session = loading.finish();
@@ -140,7 +163,7 @@ impl State {
                 }
                 Ok(())
             }
-            LINGERED => self.xwayland_lingered(),
+            TIMER => self.xwayland_timer(),
             CLIPBOARD => {
                 if let Some(wm) = &mut self.xwayland.wm {
                     wm.expire_transfers();
@@ -150,9 +173,39 @@ impl State {
             _ => Ok(()),
         };
         if let Err(error) = result {
-            eprintln!("kestrel: Xwayland failed: {error}");
-            self.xwayland.wm = None;
-            self.xwayland.process = None;
+            self.xwayland_failed(error);
+        }
+    }
+
+    fn xwayland_timer(&mut self) -> Result<(), Error> {
+        if let Some(timer) = &mut self.xwayland.timer {
+            timer.fired();
+        }
+        if self.xwayland.process.is_some() {
+            self.xwayland_lingered()
+        } else {
+            self.await_x11_apps()
+        }
+    }
+
+    fn xwayland_failed(&mut self, error: Error) {
+        eprintln!("kestrel: Xwayland failed: {error}");
+        let settled = self
+            .xwayland
+            .process
+            .as_ref()
+            .is_some_and(|process| process.started.elapsed() >= SETTLED);
+        self.stop_xwayland();
+        let xwayland = &mut self.xwayland;
+        xwayland.failures = if settled { 1 } else { xwayland.failures + 1 };
+        if xwayland.failures >= PATIENCE
+            && let Some(sockets) = &xwayland.sockets
+        {
+            sockets.turn_away();
+        }
+        let wait = RETRY * 2_u32.pow((xwayland.failures - 1).min(MAX_DOUBLINGS));
+        if let Some(timer) = &mut xwayland.timer {
+            timer.arm(Some(Instant::now() + wait));
         }
     }
 
@@ -205,7 +258,7 @@ impl State {
         Ok(())
     }
 
-    fn xwayland_exited(&mut self) -> Result<(), Error> {
+    fn stop_xwayland(&mut self) {
         self.xwayland.wm = None;
         self.xwayland.process = None;
         self.xwayland.loading = None;
@@ -213,25 +266,28 @@ impl State {
         self.xwayland.pending_serials.clear();
         self.xwayland.committed_serials.clear();
         self.forget_x11_selections();
-        if let Some(sockets) = &self.xwayland.sockets {
-            listen(&self.poller, sockets)?;
+        if let Some(timer) = &mut self.xwayland.timer {
+            timer.arm(None);
         }
-        Ok(())
     }
 
-    fn dispatch_x11(&mut self) {
-        while let Some(wm) = self.xwayland.wm.as_mut() {
-            match wm.connection.poll_for_event() {
-                Ok(Some(event)) => self.x11_event(event),
-                Ok(None) => break,
-                Err(error) => {
-                    eprintln!("kestrel: the X11 connection closed: {error}");
-                    self.xwayland.wm = None;
-                }
-            }
+    fn await_x11_apps(&mut self) -> Result<(), Error> {
+        match &self.xwayland.sockets {
+            Some(sockets) => self.poller.watch(&sockets.listener, LISTENING),
+            None => Ok(()),
         }
-        if let Some(wm) = &self.xwayland.wm {
-            let _ = wm.connection.flush();
+    }
+
+    pub(crate) fn dispatch_x11(&mut self) {
+        while let Some(wm) = self.xwayland.wm.as_mut() {
+            match wm.connection.poll_for_event_with_sequence() {
+                Ok(Some((event, sequence))) => self.x11_event(event, sequence),
+                Ok(None) => {
+                    let _ = wm.connection.flush();
+                    return;
+                }
+                Err(error) => self.xwayland_failed(error.into()),
+            }
         }
     }
 

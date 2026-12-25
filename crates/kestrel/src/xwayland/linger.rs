@@ -40,17 +40,14 @@ impl Wm {
 
 impl State {
     pub(super) fn x11_windows_changed(&mut self) {
-        let (Some(wm), Some(timer)) = (&self.xwayland.wm, &mut self.xwayland.linger) else {
+        let (Some(wm), Some(timer)) = (&self.xwayland.wm, &mut self.xwayland.timer) else {
             return;
         };
-        let empty = wm.windows.values().all(|window| window.surface.is_none());
-        timer.arm(empty.then(|| Instant::now() + LINGER));
+        let unused = wm.windows.values().all(|window| window.surface.is_none());
+        timer.arm(unused.then(|| Instant::now() + LINGER));
     }
 
     pub(super) fn xwayland_lingered(&mut self) -> Result<(), Error> {
-        if let Some(timer) = &mut self.xwayland.linger {
-            timer.fired();
-        }
         let ibus = self
             .xwayland
             .process
@@ -63,8 +60,9 @@ impl State {
             .as_ref()
             .is_some_and(|wm| wm.alone(ibus).unwrap_or(false))
         {
-            self.xwayland.process = None;
-            return self.xwayland_exited();
+            self.stop_xwayland();
+            self.xwayland.failures = 0;
+            return self.await_x11_apps();
         }
         Ok(())
     }

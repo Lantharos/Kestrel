@@ -1,6 +1,7 @@
 mod alive;
 mod decoration;
 mod effects;
+mod family;
 mod focus;
 mod fullscreen;
 mod grab;
@@ -21,8 +22,8 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use alive::{Alive, Pings};
 pub(crate) use decoration::Bar;
-pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Snapped};
-pub(crate) use identity::{Class, DesktopEntries, identify};
+pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
+pub(crate) use identity::{Class, DesktopEntries, Identity, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY,
     LAYER_TOP, LayerState,
@@ -58,8 +59,9 @@ pub(crate) struct Window {
     pub(crate) fullscreen: bool,
     pub(crate) fullscreen_on: Option<u32>,
     pub(crate) activated: bool,
+    focused_at: u64,
     pub(crate) suspended: bool,
-    pub(crate) resizing: bool,
+    pub(crate) resize: Option<Resize>,
     pub(crate) size: (i32, i32),
     pub(crate) restore: Option<Rect>,
     pub(crate) snapped: Option<Snapped>,
@@ -73,6 +75,7 @@ pub(crate) struct Window {
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) minimized: bool,
+    parent_minimized: bool,
     pub(crate) icon: Option<(ObjectId, Rect)>,
     pub(crate) listing: Listing,
     pub(crate) decorated: bool,
@@ -98,6 +101,7 @@ pub(crate) struct Window {
     pub(crate) x11_dialog: bool,
     pub(crate) x11_utility: bool,
     pub(crate) modal: bool,
+    pub(crate) parent_frame: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -122,8 +126,9 @@ impl Window {
             fullscreen: false,
             fullscreen_on: None,
             activated: false,
+            focused_at: 0,
             suspended: false,
-            resizing: false,
+            resize: None,
             size: (0, 0),
             restore: None,
             snapped: None,
@@ -137,6 +142,7 @@ impl Window {
             min_size: (0, 0),
             max_size: (0, 0),
             minimized: false,
+            parent_minimized: false,
             icon: None,
             listing: Listing {
                 identifier,
@@ -165,11 +171,16 @@ impl Window {
             x11_dialog: false,
             x11_utility: false,
             modal: false,
+            parent_frame: None,
         }
     }
 
     pub(crate) fn visible(&self) -> bool {
-        self.mapped && !self.minimized && !self.away && !self.parked
+        self.mapped && !self.hidden() && !self.away && !self.parked
+    }
+
+    pub(crate) fn hidden(&self) -> bool {
+        self.minimized || self.parent_minimized
     }
 
     pub(crate) fn listed(&self) -> bool {
@@ -187,7 +198,6 @@ pub(crate) struct Popup {
     pub(crate) positioner: Positioner,
     pub(crate) placement: Rect,
     pub(crate) pending_placements: Vec<(u32, Rect)>,
-    pub(crate) acked: Option<u32>,
     pub(crate) geometry: Option<Rect>,
     pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
@@ -200,14 +210,11 @@ pub(crate) struct Popup {
 }
 
 impl Popup {
-    pub(crate) fn apply_acked_placement(&mut self) -> bool {
-        let Some(acked) = self.acked.take() else {
-            return false;
-        };
+    pub(crate) fn apply_acked_placement(&mut self, acked: Option<u32>) -> bool {
         let Some(index) = self
             .pending_placements
             .iter()
-            .rposition(|&(serial, _)| serial == acked)
+            .rposition(|&(serial, _)| Some(serial) == acked)
         else {
             return false;
         };
@@ -247,6 +254,7 @@ pub(crate) struct Windows {
     pub(crate) layers: Vec<LayerSurface>,
     pub(crate) unmanaged: Vec<Unmanaged>,
     pub(crate) focused: Option<ObjectId>,
+    focuses: u64,
     pub(crate) focused_layer: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
     pub(crate) keyboard_grab: Option<grab::KeyboardGrab>,

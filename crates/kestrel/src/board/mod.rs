@@ -109,16 +109,14 @@ impl State {
                 .map(|w| w.surface.clone())
                 .collect();
             for id in ids {
-                let window = self.windows.window_mut(&id).unwrap();
+                self.set_minimized(&id, false);
+                let window = self.windows.window(&id).unwrap();
                 let tiled = window.tile_output.is_some();
                 let (fullscreen, maximized, snapped) = (
                     window.fullscreen,
                     window.maximized,
                     window.snapped.is_some(),
                 );
-                if std::mem::take(&mut window.minimized) {
-                    self.window_state_changed(&id)
-                }
                 if fullscreen {
                     self.set_fullscreen(&id, false, None);
                 }
