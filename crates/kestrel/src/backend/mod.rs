@@ -253,8 +253,9 @@ impl Backend {
                 Ok(native.set_mode(output, mode))
             }
             (Self::Native(native), DisplayRequest::Relight(output, mode)) => {
-                native.set_mode(output, mode);
-                Ok(Vec::new())
+                let mut events = native.set_mode(output, mode);
+                events.retain(|event| matches!(event, Event::Frame { .. }));
+                Ok(events)
             }
             (Self::Native(native), DisplayRequest::Power(output, enabled)) => {
                 native.set_enabled(output, enabled)
