@@ -124,11 +124,18 @@ impl State {
         else {
             return;
         };
+        let title = title
+            .map(|title| shortened(title, LONGEST_NAME))
+            .filter(|title| *title != window.listing.title);
+        let class = class.filter(|class| window.class.as_ref() != Some(class));
+        if title.is_none() && class.is_none() {
+            return;
+        }
         if let Some(title) = title {
-            window.listing.title = shortened(title, LONGEST_NAME);
+            window.listing.title = title;
         }
         let was_game = window.game;
-        if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
+        if let Some(class) = class {
             let sandbox = match &window.shell {
                 Shell::Xdg { toplevel, .. } => toplevel
                     .client()
