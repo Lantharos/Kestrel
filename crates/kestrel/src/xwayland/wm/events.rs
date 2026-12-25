@@ -2,12 +2,12 @@ use wayland_server::backend::ObjectId;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent,
-    ConfigureRequestEvent, ConnectionExt, EventMask,
+    ConfigureRequestEvent, ConnectionExt, EventMask, FocusInEvent, NotifyDetail, NotifyMode,
 };
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell};
+use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, Wants, X11Window};
 
 const STATE_REMOVE: u32 = 0;
@@ -26,7 +26,7 @@ const RESIZE_EDGES: [u32; 8] = [
 ];
 
 impl State {
-    pub(crate) fn x11_event(&mut self, event: Event) {
+    pub(crate) fn x11_event(&mut self, event: Event, sequence: u64) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
@@ -59,7 +59,8 @@ impl State {
             Event::MapRequest(event) => {
                 let _ = wm.connection.change_window_attributes(
                     event.window,
-                    &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+                    &ChangeWindowAttributesAux::new()
+                        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE),
                 );
                 let state = wm.connection.get_property(
                     false,
@@ -84,6 +85,7 @@ impl State {
                 self.x11_upscaling_changed();
             }
             Event::UnmapNotify(event) => self.dissociate(event.window),
+            Event::FocusIn(event) => self.x11_focused(event, sequence),
             Event::ConfigureRequest(event) => self.x11_configure_request(event),
             Event::ConfigureNotify(event) => self.x11_configured(event),
             Event::PropertyNotify(event) => {
@@ -347,6 +349,33 @@ impl State {
     fn x11_urgent(&mut self, surface: &ObjectId, urgent: bool) {
         if self.windows.focused.as_ref() != Some(surface) {
             self.set_urgent(surface, urgent);
+        }
+    }
+
+    fn x11_focused(&mut self, event: FocusInEvent, sequence: u64) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let Some(focus) = wm.focus.filter(|&focus| focus != event.event) else {
+            return;
+        };
+        if [NotifyMode::GRAB, NotifyMode::UNGRAB].contains(&event.mode)
+            || event.detail == NotifyDetail::POINTER
+            || sequence < wm.focused_since
+        {
+            return;
+        }
+        if wm.client_of(event.event) != wm.client_of(focus) {
+            wm.focus_strayed = true;
+            return;
+        }
+        if self.windows.focused != self.x11_surface(focus) {
+            return;
+        }
+        if let Some(surface) = self.x11_surface(event.event)
+            && self.windows.window(&surface).is_some_and(Window::visible)
+        {
+            self.focus(Some(surface));
         }
     }
 }

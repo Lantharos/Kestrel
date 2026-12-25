@@ -46,6 +46,8 @@ pub(crate) struct Wm {
     pub(crate) clients: HashMap<u32, Client>,
     pub(crate) windows: HashMap<u32, X11Window>,
     pub(crate) focus: Option<u32>,
+    pub(crate) focused_since: u64,
+    pub(crate) focus_strayed: bool,
     pub(crate) stack: Vec<u32>,
     pub(crate) selections: Selections,
     pub(crate) transfer_timer: crate::timer::Timer,
@@ -84,7 +86,8 @@ impl Wm {
                 &ChangeWindowAttributesAux::new().event_mask(
                     EventMask::SUBSTRUCTURE_REDIRECT
                         | EventMask::SUBSTRUCTURE_NOTIFY
-                        | EventMask::PROPERTY_CHANGE,
+                        | EventMask::PROPERTY_CHANGE
+                        | EventMask::FOCUS_CHANGE,
                 ),
             )?
             .check()?;
@@ -178,6 +181,8 @@ impl Wm {
             clients: HashMap::new(),
             windows: HashMap::new(),
             focus: None,
+            focused_since: 0,
+            focus_strayed: false,
             stack: Vec::new(),
             selections: Selections::default(),
             transfer_timer: crate::timer::Timer::new()?,
@@ -274,6 +279,16 @@ impl Wm {
 
     pub(crate) fn set_focus(&mut self, focus: Option<u32>) {
         self.focus = focus;
+        self.focus_strayed = false;
+        if let Ok(cookie) = self.connection.change_property32(
+            PropMode::REPLACE,
+            self.root,
+            self.atoms._NET_ACTIVE_WINDOW,
+            AtomEnum::WINDOW,
+            &[focus.unwrap_or(NONE)],
+        ) {
+            self.focused_since = cookie.sequence_number();
+        }
         let properties = focus.and_then(|id| Some((id, &self.windows.get(&id)?.properties)));
         match properties {
             Some((id, properties)) => {
@@ -292,13 +307,6 @@ impl Wm {
                         .set_input_focus(InputFocus::POINTER_ROOT, NONE, CURRENT_TIME);
             }
         }
-        let _ = self.connection.change_property32(
-            PropMode::REPLACE,
-            self.root,
-            self.atoms._NET_ACTIVE_WINDOW,
-            AtomEnum::WINDOW,
-            &[focus.unwrap_or(NONE)],
-        );
     }
 
     pub(crate) fn restack(&mut self, stack: Vec<u32>) {

@@ -87,7 +87,7 @@ impl State {
                     })
             })
             .flatten();
-        if focus != wm.focus {
+        if focus != wm.focus || wm.focus_strayed {
             wm.set_focus(focus);
             changed = true;
         }
