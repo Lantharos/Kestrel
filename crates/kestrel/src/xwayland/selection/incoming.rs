@@ -20,42 +20,51 @@ use crate::xwayland::wm::Wm;
 const MAX_READERS: usize = 8;
 
 pub(super) struct Incoming {
-    readers: Vec<OwnedFd>,
-    chunks: Vec<Sender<Arc<Vec<u8>>>>,
+    received: Vec<Arc<Vec<u8>>>,
+    writers: Vec<Sender<Arc<Vec<u8>>>>,
     incremental: bool,
     pub(super) deadline: Instant,
 }
 
 impl Incoming {
     fn new(fd: OwnedFd) -> Self {
-        Self {
-            readers: vec![fd],
-            chunks: Vec::new(),
+        let mut incoming = Self {
+            received: Vec::new(),
+            writers: Vec::new(),
             incremental: false,
             deadline: Instant::now() + TRANSFER_TIMEOUT,
+        };
+        incoming.add_reader(fd);
+        incoming
+    }
+
+    fn add_reader(&mut self, fd: OwnedFd) {
+        let (chunks, received) = mpsc::channel::<Arc<Vec<u8>>>();
+        let writer = std::thread::Builder::new()
+            .name("kestrel-paste".into())
+            .spawn(move || {
+                let mut file = std::fs::File::from(fd);
+                for chunk in received {
+                    if file.write_all(&chunk).is_err() {
+                        break;
+                    }
+                }
+            });
+        if writer.is_ok()
+            && self
+                .received
+                .iter()
+                .all(|chunk| chunks.send(chunk.clone()).is_ok())
+        {
+            self.writers.push(chunks);
         }
     }
 
     fn write(&mut self, chunk: Vec<u8>) {
-        for fd in self.readers.drain(..) {
-            let (chunks, received) = mpsc::channel::<Arc<Vec<u8>>>();
-            let writer = std::thread::Builder::new()
-                .name("kestrel-paste".into())
-                .spawn(move || {
-                    let mut file = std::fs::File::from(fd);
-                    for chunk in received {
-                        if file.write_all(&chunk).is_err() {
-                            break;
-                        }
-                    }
-                });
-            if writer.is_ok() {
-                self.chunks.push(chunks);
-            }
-        }
         let chunk = Arc::new(chunk);
-        self.chunks
-            .retain(|sender| sender.send(chunk.clone()).is_ok());
+        self.writers
+            .retain(|writer| writer.send(chunk.clone()).is_ok());
+        self.received.push(chunk);
     }
 }
 
@@ -87,8 +96,8 @@ impl State {
             return;
         };
         if let Some(incoming) = wm.selections.incoming.get_mut(&property) {
-            if (1..MAX_READERS).contains(&incoming.readers.len()) {
-                incoming.readers.push(fd);
+            if incoming.writers.len() < MAX_READERS {
+                incoming.add_reader(fd);
             }
             return;
         }
