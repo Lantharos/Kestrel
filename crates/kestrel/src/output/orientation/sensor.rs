@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use futures_lite::StreamExt;
-use rustix::pipe::{PipeFlags, pipe_with};
+use rustix::event::{EventfdFlags, eventfd};
 use wayland_server::protocol::wl_output::Transform;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant};
 
@@ -32,19 +33,20 @@ enum Message {
 pub(super) struct Accelerometer {
     messages: Sender<Message>,
     sensed: Receiver<Sensed>,
-    wake: OwnedFd,
+    wake: Arc<OwnedFd>,
 }
 
 impl Accelerometer {
     pub(super) fn start() -> Result<Self, Error> {
         let (messages, received) = mpsc::channel();
         let (update, sensed) = mpsc::channel();
-        let (wake, woken) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let wake = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
+        let signal = wake.clone();
         let listened = messages.clone();
         thread::Builder::new()
             .name("kestrel-sensors".into())
             .spawn(move || {
-                let worker = zbus::block_on(Worker::connect(update, woken, listened));
+                let worker = zbus::block_on(Worker::connect(update, signal, listened));
                 match worker {
                     Ok(worker) => worker.run(received),
                     Err(error) => eprintln!("kestrel: the accelerometer is unavailable: {error}"),
@@ -66,8 +68,7 @@ impl Accelerometer {
     }
 
     pub(super) fn latest(&self) -> Option<Sensed> {
-        let mut buffer = [0u8; 64];
-        while rustix::io::read(&self.wake, &mut buffer).is_ok_and(|read| read > 0) {}
+        let _ = rustix::io::read(&self.wake, &mut [0; 8]);
         self.sensed.try_iter().last()
     }
 }
@@ -75,7 +76,7 @@ impl Accelerometer {
 struct Worker {
     system: Connection,
     update: Sender<Sensed>,
-    wake: OwnedFd,
+    wake: Arc<OwnedFd>,
     present: bool,
     wanted: bool,
     claimed: bool,
@@ -85,7 +86,7 @@ struct Worker {
 impl Worker {
     async fn connect(
         update: Sender<Sensed>,
-        wake: OwnedFd,
+        wake: Arc<OwnedFd>,
         messages: Sender<Message>,
     ) -> zbus::Result<Self> {
         let system = Connection::system().await?;
@@ -193,7 +194,7 @@ impl Worker {
 
     fn send(&self) {
         if self.update.send(self.sensed).is_ok() {
-            let _ = rustix::io::write(&self.wake, &[1]);
+            let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
         }
     }
 }
