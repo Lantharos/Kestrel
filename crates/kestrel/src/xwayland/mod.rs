@@ -18,8 +18,8 @@ use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
 use crate::rect::Rect;
 use crate::state::State;
+use crate::windows::Identity;
 use crate::timer::Timer;
-use crate::trust::Sandbox;
 use process::Process;
 pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
@@ -138,10 +138,8 @@ impl Xwayland {
             .is_some_and(|window| window.wants.maximized)
     }
 
-    pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
-        self.wm
-            .as_ref()
-            .map_or_else(Sandbox::unknown, |wm| wm.sandbox_of(window))
+    pub(crate) fn identity_of(&self, window: u32) -> Option<Identity> {
+        self.wm.as_ref()?.windows.get(&window)?.identity.clone()
     }
 }
 

@@ -51,20 +51,30 @@ impl Wm {
 }
 
 impl State {
+    pub(crate) fn identify_x11_window(&mut self, id: u32) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let pid = wm.process_of(id).map(|process| process.pid);
+        let sandbox = wm.sandbox_of(id);
+        if let Some(x11) = wm.windows.get_mut(&id) {
+            let class = &x11.properties.class;
+            x11.identity = Some(identify(&mut self.windows.entries, class, pid, &sandbox));
+        }
+    }
+
     pub(crate) fn x11_upscaling_changed(&mut self) {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let entries = &mut self.windows.entries;
         let apps = &self.xwayland.upscaled_apps;
         let upscaled: HashSet<u32> = wm
             .windows
             .iter()
-            .filter(|(_, x11)| !x11.override_redirect)
-            .filter(|(id, x11)| {
-                let pid = wm.process_of(**id).map(|process| process.pid);
-                let sandbox = wm.sandbox_of(**id);
-                apps.contains(&identify(entries, &x11.properties.class, pid, &sandbox).app_id)
+            .filter(|(_, x11)| {
+                x11.identity
+                    .as_ref()
+                    .is_some_and(|identity| apps.contains(&identity.app_id))
             })
             .map(|(id, _)| wm.client_of(*id))
             .collect();

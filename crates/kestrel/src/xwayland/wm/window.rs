@@ -3,7 +3,7 @@ use x11rb::properties::{WmClass, WmHints, WmSizeHints, WmSizeHintsSpecification}
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply};
 
 use crate::rect::Rect;
-use crate::windows::Class;
+use crate::windows::{Class, Identity};
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 use crate::xwayland::wm::atoms::Atoms;
@@ -17,6 +17,7 @@ pub(crate) struct X11Window {
     pub(crate) serial: Option<u64>,
     pub(crate) surface: Option<ObjectId>,
     pub(crate) properties: Properties,
+    pub(crate) identity: Option<Identity>,
     pub(crate) wants: Wants,
     pub(crate) edges: Option<u32>,
     pub(crate) net_state: Vec<u32>,
@@ -30,6 +31,7 @@ impl X11Window {
             serial: None,
             surface: None,
             properties: Properties::default(),
+            identity: None,
             wants: Wants::default(),
             net_state: Vec::new(),
             edges: None,

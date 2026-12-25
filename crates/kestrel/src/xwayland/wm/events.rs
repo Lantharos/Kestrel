@@ -82,6 +82,7 @@ impl State {
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }
+                self.identify_x11_window(event.window);
                 self.x11_upscaling_changed();
             }
             Event::UnmapNotify(event) => self.dissociate(event.window),
@@ -203,7 +204,14 @@ impl State {
         let framed = properties.framed();
         let logical = properties.logical(window.geometry, space);
         window.properties = properties;
+        let renamed = class.is_some();
+        if renamed {
+            self.identify_x11_window(id);
+        }
         let Some(surface) = surface else {
+            if renamed {
+                self.x11_upscaling_changed();
+            }
             return;
         };
         if title.is_some() || class.is_some() {
@@ -230,7 +238,7 @@ impl State {
         if let Some(token) = startup {
             self.activate_with_token(&token, &surface, false);
         }
-        if atom == u32::from(AtomEnum::WM_CLASS) || atom == atoms._GTK_APPLICATION_ID {
+        if renamed {
             self.x11_upscaling_changed();
         }
     }
