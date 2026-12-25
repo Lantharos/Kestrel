@@ -47,7 +47,7 @@ pub(crate) struct Logical {
     pub(crate) max_size: (i32, i32),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Properties {
     pub(crate) title: String,
     pub(crate) net_name: bool,
@@ -155,7 +155,7 @@ impl Wm {
         properties
     }
 
-    pub(crate) fn read(&self, window: u32, atom: u32, properties: &mut Properties) -> bool {
+    pub(crate) fn read(&self, window: u32, atom: u32, properties: &mut Properties) {
         let atoms = &self.atoms;
         match atom {
             atom if atom == u32::from(AtomEnum::WM_NAME) => {
@@ -241,9 +241,8 @@ impl Wm {
                 properties.class.application =
                     self.property(window, atom).map(|reply| text(&reply.value));
             }
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     fn property(&self, window: u32, atom: u32) -> Option<GetPropertyReply> {

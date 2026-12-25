@@ -14,7 +14,8 @@ impl State {
         let Some(surface) = self.surfaces.get(id) else {
             return;
         };
-        let has_content = surface.content.is_some();
+        let drawn = surface.content.map(|content| content.buffer_size);
+        let has_content = drawn.is_some();
         let surface_size = surface.size();
         let Some(window) = self.windows.window_mut(id) else {
             return;
@@ -39,6 +40,9 @@ impl State {
         }
         if let Some(geometry) = window.pending_geometry.take() {
             window.geometry = Some(geometry);
+        }
+        if let (Shell::X11(x11), Some(drawn)) = (&window.shell, drawn) {
+            window.geometry = self.xwayland.drawn_geometry(*x11, drawn);
         }
         if window.activated
             && !window.game

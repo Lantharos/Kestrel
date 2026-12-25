@@ -1,8 +1,8 @@
 use wayland_server::backend::ObjectId;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent, ConfigureRequestEvent,
-    ConnectionExt,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow, ConfigureNotifyEvent,
+    ConfigureRequestEvent, ConnectionExt, EventMask,
 };
 
 use crate::rect::Rect;
@@ -57,6 +57,10 @@ impl State {
                 self.x11_windows_changed();
             }
             Event::MapRequest(event) => {
+                let _ = wm.connection.change_window_attributes(
+                    event.window,
+                    &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+                );
                 let state = wm.connection.get_property(
                     false,
                     event.window,
@@ -181,39 +185,43 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let Some(mut properties) = wm
-            .windows
-            .get_mut(&id)
-            .map(|window| std::mem::take(&mut window.properties))
+        let Some(mut properties) = wm.windows.get(&id).map(|window| window.properties.clone())
         else {
             return;
         };
         let atoms = wm.atoms;
         let space = wm.space(id, self.xwayland.scale);
-        let known = wm.read(id, atom, &mut properties);
-        let window = wm.windows.get_mut(&id).expect("taken above");
+        wm.read(id, atom, &mut properties);
+        let window = wm.windows.get_mut(&id).expect("found above");
+        if window.properties == properties {
+            return;
+        }
         let surface = window.surface.clone();
-        let title = properties.title.clone();
-        let class = properties.class.clone();
-        let (urgent, framed) = (properties.urgent, properties.framed());
+        let title = (window.properties.title != properties.title).then(|| properties.title.clone());
+        let class = (window.properties.class != properties.class).then(|| properties.class.clone());
+        let urgent = (window.properties.urgent != properties.urgent).then_some(properties.urgent);
+        let framed = properties.framed();
         let logical = properties.logical(window.geometry, space);
         window.properties = properties;
-        let Some(surface) = surface.filter(|_| known) else {
+        let Some(surface) = surface else {
             return;
         };
-        self.describe_window(&surface, Some(title), Some(class));
-        if urgent && self.windows.focused.as_ref() != Some(&surface) {
-            self.set_urgent(&surface, true);
+        if title.is_some() || class.is_some() {
+            self.describe_window(&surface, title, class);
+        }
+        if let Some(urgent) = urgent
+            && self.windows.focused.as_ref() != Some(&surface)
+        {
+            self.set_urgent(&surface, urgent);
         }
         if let Some(window) = self.windows.window_mut(&surface) {
             window.min_size = logical.min_size;
             window.grid.increment = logical.increment;
             window.grid.base = logical.base;
             window.max_size = logical.max_size;
-            if window.geometry != logical.geometry {
+            if !window.mapped {
                 window.geometry = logical.geometry;
                 window.size = (logical.inner.width(), logical.inner.height());
-                self.damaged = true;
             }
         }
         self.set_decorated(&surface, decorations && framed);

@@ -16,6 +16,7 @@ use x11rb::connection::Connection;
 use crate::Error;
 use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
+use crate::rect::Rect;
 use crate::state::State;
 use crate::trust::Sandbox;
 use process::Process;
@@ -110,6 +111,16 @@ impl Xwayland {
         if let Some(wm) = &self.wm {
             wm.force_quit(window);
         }
+    }
+
+    pub(crate) fn drawn_geometry(&self, window: u32, drawn: (u32, u32)) -> Option<Rect> {
+        let wm = self.wm.as_ref()?;
+        let outer = Rect::new(0, 0, drawn.0 as i32, drawn.1 as i32);
+        wm.windows
+            .get(&window)?
+            .properties
+            .logical(outer, wm.space(window, self.scale))
+            .geometry
     }
 
     pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
