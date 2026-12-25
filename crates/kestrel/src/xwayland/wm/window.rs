@@ -8,6 +8,7 @@ use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 
 const MOTIF_DECORATIONS: u32 = 2;
+const TEXT_LIMIT: usize = 512;
 
 pub(crate) struct X11Window {
     pub(crate) override_redirect: bool,
@@ -119,6 +120,16 @@ impl Properties {
     }
 }
 
+fn text(value: &[u8]) -> String {
+    let ended = value
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(value.len());
+    let mut text = String::from_utf8_lossy(&value[..ended]).into_owned();
+    text.truncate(text.floor_char_boundary(TEXT_LIMIT));
+    text
+}
+
 impl Wm {
     pub(crate) fn read_all(&self, window: u32) -> Properties {
         let mut properties = Properties {
@@ -153,13 +164,13 @@ impl Wm {
                 if !properties.net_name
                     && let Some(reply) = self.property(window, atom)
                 {
-                    properties.title = String::from_utf8_lossy(&reply.value).into_owned();
+                    properties.title = text(&reply.value);
                 }
             }
             atom if atom == atoms._NET_WM_NAME => {
                 if let Some(reply) = self.property(window, atom) {
                     properties.net_name = true;
-                    properties.title = String::from_utf8_lossy(&reply.value).into_owned();
+                    properties.title = text(&reply.value);
                 }
             }
             atom if atom == u32::from(AtomEnum::WM_CLASS) => {
@@ -167,9 +178,8 @@ impl Wm {
                     .ok()
                     .and_then(|cookie| cookie.reply().ok().flatten())
                 {
-                    properties.class.instance =
-                        String::from_utf8_lossy(class.instance()).into_owned();
-                    properties.class.class = String::from_utf8_lossy(class.class()).into_owned();
+                    properties.class.instance = text(class.instance());
+                    properties.class.class = text(class.class());
                 }
             }
             atom if atom == u32::from(AtomEnum::WM_HINTS) => {
@@ -230,9 +240,8 @@ impl Wm {
                 };
             }
             atom if atom == atoms._GTK_APPLICATION_ID => {
-                properties.class.application = self
-                    .property(window, atom)
-                    .map(|reply| String::from_utf8_lossy(&reply.value).into_owned());
+                properties.class.application =
+                    self.property(window, atom).map(|reply| text(&reply.value));
             }
             atom if atom == atoms._NET_WM_PID => {
                 properties.pid = self
