@@ -28,6 +28,7 @@ impl Detect {
 
 impl Drm {
     pub(crate) fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        self.set_asleep(false);
         self.follow_monitors(&Detect::Every, events)?;
         self.disable_unused();
         Ok(())
