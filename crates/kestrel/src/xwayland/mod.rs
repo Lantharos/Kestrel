@@ -131,6 +131,13 @@ impl Xwayland {
             .geometry
     }
 
+    pub(crate) fn opens_maximized(&self, window: u32) -> bool {
+        self.wm
+            .as_ref()
+            .and_then(|wm| wm.windows.get(&window))
+            .is_some_and(|window| window.wants.maximized)
+    }
+
     pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
         self.wm
             .as_ref()

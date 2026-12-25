@@ -22,7 +22,7 @@ use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
 pub(crate) use client::Client;
-pub(crate) use window::X11Window;
+pub(crate) use window::{Wants, X11Window};
 
 use crate::Error;
 use crate::rect::Rect;
@@ -125,6 +125,8 @@ impl Wm {
                 atoms._NET_WM_STATE_HIDDEN,
                 atoms._NET_WM_STATE_FOCUSED,
                 atoms._NET_WM_STATE_MODAL,
+                atoms._NET_WM_STATE_ABOVE,
+                atoms._NET_WM_STATE_DEMANDS_ATTENTION,
                 atoms._NET_WM_MOVERESIZE,
                 atoms._NET_FRAME_EXTENTS,
             ],

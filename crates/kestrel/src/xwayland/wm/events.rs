@@ -8,7 +8,7 @@ use x11rb::protocol::xproto::{
 use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell};
-use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, X11Window};
+use crate::xwayland::wm::{ICONIC_STATE, NORMAL_STATE, Wants, X11Window};
 
 const STATE_REMOVE: u32 = 0;
 const STATE_ADD: u32 = 1;
@@ -77,8 +77,7 @@ impl State {
                     .unwrap_or_default();
                 if let Some(window) = wm.windows.get_mut(&event.window) {
                     window.properties = properties;
-                    window.wants_fullscreen = states.contains(&wm.atoms._NET_WM_STATE_FULLSCREEN);
-                    window.wants_modal = states.contains(&wm.atoms._NET_WM_STATE_MODAL);
+                    window.wants = window.wants.asked(&states, &wm.atoms, |_| true);
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }
@@ -212,10 +211,8 @@ impl State {
         if title.is_some() || class.is_some() {
             self.describe_window(&surface, title, class);
         }
-        if let Some(urgent) = urgent
-            && self.windows.focused.as_ref() != Some(&surface)
-        {
-            self.set_urgent(&surface, urgent);
+        if let Some(urgent) = urgent {
+            self.x11_urgent(&surface, urgent);
         }
         if let Some(window) = self.windows.window_mut(&surface) {
             window.min_size = logical.min_size;
@@ -316,50 +313,44 @@ impl State {
         let Some(x11) = wm.windows.get_mut(&id) else {
             return;
         };
-        let surface = x11.surface.clone();
-        let current = surface
+        let window = x11
+            .surface
             .as_ref()
-            .and_then(|surface| self.windows.window(surface))
-            .map_or(
-                (x11.wants_maximized, x11.wants_fullscreen, x11.wants_modal),
-                |window| (window.maximized, window.fullscreen, window.modal),
-            );
+            .and_then(|surface| self.windows.window(surface));
+        let current = window.map_or(x11.wants, |window| Wants {
+            maximized: window.maximized,
+            fullscreen: window.fullscreen,
+            modal: window.modal,
+            above: window.always_on_top,
+        });
         let wanted = |current: bool| match data[0] {
             STATE_REMOVE => false,
             STATE_ADD => true,
             _ => !current,
         };
         let names = [data[1], data[2]];
-        let maximize = names.iter().any(|&name| {
-            name == atoms._NET_WM_STATE_MAXIMIZED_VERT || name == atoms._NET_WM_STATE_MAXIMIZED_HORZ
-        });
-        let fullscreen = names.contains(&atoms._NET_WM_STATE_FULLSCREEN);
-        let modal = names.contains(&atoms._NET_WM_STATE_MODAL);
-        let maximized = if maximize {
-            wanted(current.0)
-        } else {
-            current.0
-        };
-        let fullscreened = if fullscreen {
-            wanted(current.1)
-        } else {
-            current.1
-        };
-        let blocking = if modal { wanted(current.2) } else { current.2 };
-        x11.wants_modal = blocking;
-        x11.wants_maximized = maximized;
-        x11.wants_fullscreen = fullscreened;
-        let Some(surface) = surface else {
+        let wants = current.asked(&names, &atoms, wanted);
+        x11.wants = wants;
+        let Some((surface, urgent)) = window.map(|window| (window.surface.clone(), window.urgent))
+        else {
             return;
         };
-        if modal {
-            self.set_modal(&surface, blocking);
+        self.set_modal(&surface, wants.modal);
+        if wants.maximized != current.maximized {
+            self.set_maximized(&surface, wants.maximized);
         }
-        if maximize {
-            self.set_maximized(&surface, maximized);
+        if wants.fullscreen != current.fullscreen {
+            self.set_fullscreen(&surface, wants.fullscreen, None);
         }
-        if fullscreen {
-            self.set_fullscreen(&surface, fullscreened, None);
+        self.set_always_on_top(&surface, wants.above);
+        if names.contains(&atoms._NET_WM_STATE_DEMANDS_ATTENTION) {
+            self.x11_urgent(&surface, wanted(urgent));
+        }
+    }
+
+    fn x11_urgent(&mut self, surface: &ObjectId, urgent: bool) {
+        if self.windows.focused.as_ref() != Some(surface) {
+            self.set_urgent(surface, urgent);
         }
     }
 }

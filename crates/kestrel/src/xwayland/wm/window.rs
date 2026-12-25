@@ -6,6 +6,7 @@ use crate::rect::Rect;
 use crate::windows::Class;
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
+use crate::xwayland::wm::atoms::Atoms;
 
 const MOTIF_DECORATIONS: u32 = 2;
 const TEXT_LIMIT: usize = 512;
@@ -16,9 +17,7 @@ pub(crate) struct X11Window {
     pub(crate) serial: Option<u64>,
     pub(crate) surface: Option<ObjectId>,
     pub(crate) properties: Properties,
-    pub(crate) wants_maximized: bool,
-    pub(crate) wants_fullscreen: bool,
-    pub(crate) wants_modal: bool,
+    pub(crate) wants: Wants,
     pub(crate) edges: Option<u32>,
     pub(crate) net_state: Vec<u32>,
 }
@@ -31,11 +30,34 @@ impl X11Window {
             serial: None,
             surface: None,
             properties: Properties::default(),
-            wants_maximized: false,
-            wants_fullscreen: false,
-            wants_modal: false,
+            wants: Wants::default(),
             net_state: Vec::new(),
             edges: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Wants {
+    pub(crate) maximized: bool,
+    pub(crate) fullscreen: bool,
+    pub(crate) modal: bool,
+    pub(crate) above: bool,
+}
+
+impl Wants {
+    pub(crate) fn asked(self, names: &[u32], atoms: &Atoms, wanted: impl Fn(bool) -> bool) -> Self {
+        let named = |name: u32| names.contains(&name);
+        let choose = |named: bool, current: bool| if named { wanted(current) } else { current };
+        Self {
+            maximized: choose(
+                named(atoms._NET_WM_STATE_MAXIMIZED_VERT)
+                    || named(atoms._NET_WM_STATE_MAXIMIZED_HORZ),
+                self.maximized,
+            ),
+            fullscreen: choose(named(atoms._NET_WM_STATE_FULLSCREEN), self.fullscreen),
+            modal: choose(named(atoms._NET_WM_STATE_MODAL), self.modal),
+            above: choose(named(atoms._NET_WM_STATE_ABOVE), self.above),
         }
     }
 }

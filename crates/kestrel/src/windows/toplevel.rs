@@ -90,7 +90,8 @@ impl State {
         let (output, covered) = self.window_rects(window);
         let usable = self.opening_area(window, size);
         let placed = self.place_new(window, outer, usable);
-        let maximize = self.wants_auto_maximize(window, outer, usable);
+        let large = self.wants_auto_maximize(window, outer, usable);
+        let maximize = matches!(window.shell, Shell::X11(id) if self.xwayland.opens_maximized(id));
         let Some(index) = self
             .windows
             .stack
@@ -116,8 +117,10 @@ impl State {
         self.list_window(id);
         self.animate(id, Kind::Open);
         self.dim_parent_of(id);
-        if maximize {
+        if large {
             self.open_maximized(id, usable);
+        } else if maximize {
+            self.set_maximized(id, true);
         }
         let shown = self.windows.window(id).is_some_and(Window::visible);
         if shown && self.may_focus_new(id) {

@@ -158,8 +158,8 @@ fn gtk_edges(window: &Window, rounded: bool, gapless: bool) -> u32 {
         })
 }
 
-fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 7], usize) {
-    let mut states = [0; 7];
+fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 8], usize) {
+    let mut states = [0; 8];
     let mut len = 0;
     for (enabled, atom) in [
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_VERT),
@@ -169,6 +169,7 @@ fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 7], usize) {
         (window.activated, atoms._NET_WM_STATE_FOCUSED),
         (window.urgent, atoms._NET_WM_STATE_DEMANDS_ATTENTION),
         (window.modal, atoms._NET_WM_STATE_MODAL),
+        (window.always_on_top, atoms._NET_WM_STATE_ABOVE),
     ] {
         if enabled {
             states[len] = atom;

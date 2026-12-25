@@ -22,6 +22,7 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_FOCUSED,
         _NET_WM_STATE_MODAL,
+        _NET_WM_STATE_ABOVE,
         _NET_WM_STATE_DEMANDS_ATTENTION,
         _NET_WM_MOVERESIZE,
         _NET_WM_WINDOW_TYPE,
