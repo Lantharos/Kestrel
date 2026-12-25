@@ -1,5 +1,6 @@
 use std::os::fd::{AsFd, OwnedFd};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use x11rb::protocol::res;
 
@@ -21,12 +22,20 @@ impl ClientProcess {
     fn open(pid: i32) -> Option<Self> {
         let pidfd = pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok()?;
         let sandbox = Sandbox::of_process(pidfd.as_fd());
-        Some(Self {
+        runs(&pidfd).then_some(Self {
             pid,
             pidfd,
             sandbox,
         })
     }
+}
+
+fn runs(pidfd: &OwnedFd) -> bool {
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut [PollFd::new(pidfd, PollFlags::IN)], Some(&now)) == Ok(0)
 }
 
 impl Wm {
