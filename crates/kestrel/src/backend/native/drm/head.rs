@@ -308,6 +308,7 @@ impl Head {
         self.modeset = true;
         self.cursor_dirty = true;
         self.overlays_paused();
+        self.retest_clients();
     }
 
     pub(super) fn paused(&mut self, card: &Card) -> Flipped {
