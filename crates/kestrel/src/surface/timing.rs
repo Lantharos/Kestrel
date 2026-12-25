@@ -7,6 +7,7 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
+use crate::surface::Commit;
 
 #[derive(Default)]
 pub(crate) struct PendingTiming {
@@ -17,13 +18,17 @@ pub(crate) struct PendingTiming {
 }
 
 impl PendingTiming {
-    pub(crate) fn merge(&mut self, newer: PendingTiming) {
+    pub(super) fn discard(&mut self) {
+        for feedback in self.feedbacks.drain(..) {
+            feedback.discarded();
+        }
+    }
+
+    pub(super) fn merge(&mut self, newer: PendingTiming) {
         self.feedbacks.extend(newer.feedbacks);
         self.barrier |= newer.barrier;
         self.wait |= newer.wait;
-        if newer.target.is_some() {
-            self.target = newer.target;
-        }
+        self.target = self.target.max(newer.target);
     }
 }
 
@@ -126,19 +131,19 @@ impl State {
                 surface
                     .queue
                     .front()
-                    .and_then(|queued| queued.target())
+                    .and_then(Commit::target)
                     .is_some_and(|target| target <= latest)
                     && self.shown_on(id, output)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in due {
-            if let Some(queued) = self
+            if let Some(commit) = self
                 .surfaces
                 .get_mut(&id)
                 .and_then(|surface| surface.queue.front_mut())
             {
-                queued.reach_target();
+                commit.reach_target();
             }
             self.drain(&id);
         }

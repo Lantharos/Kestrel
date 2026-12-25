@@ -1,8 +1,9 @@
 mod buffer;
 mod commit;
-mod damage;
+pub(crate) mod damage;
 mod destroy;
 mod preview;
+mod queue;
 mod recover;
 mod region;
 mod state;
@@ -19,8 +20,8 @@ use wayland_server::protocol::wl_surface::WlSurface;
 
 pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
-pub(crate) use commit::Queued;
 pub(crate) use preview::WindowPreview;
+pub(crate) use queue::Commit;
 pub(crate) use region::Region;
 pub(crate) use state::{
     Corner, DropSpec, Lens, Outline, Pending, PreviewChange, SyncPoint, ViewportSource,
@@ -62,6 +63,14 @@ pub(crate) enum Attached {
     },
 }
 
+impl Attached {
+    pub(crate) fn buffer(&self) -> &WlBuffer {
+        match self {
+            Self::Shm(buffer) | Self::Dmabuf { buffer, .. } => buffer,
+        }
+    }
+}
+
 pub(crate) struct Subsurface {
     pub(crate) parent: ObjectId,
     pub(crate) position: (i32, i32),
@@ -79,8 +88,8 @@ pub(crate) enum Shows {
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
     pub(crate) pending: Pending,
-    pub(crate) cached: Option<Pending>,
-    pub(crate) queue: VecDeque<Queued>,
+    pub(crate) cached: Option<Commit>,
+    pub(crate) queue: VecDeque<Commit>,
     pub(crate) role: Role,
     pub(crate) content: Option<Content>,
     pub(crate) attached: Option<Attached>,
@@ -108,7 +117,8 @@ pub(crate) struct Surface {
     pub(crate) offset: (i32, i32),
     pub(crate) subsurface: Option<Subsurface>,
     pub(crate) stack: Vec<ObjectId>,
-    pub(crate) pending_stack: Option<Vec<ObjectId>>,
+    pub(crate) next_stack: Vec<ObjectId>,
+    pub(crate) restacked: bool,
     pub(crate) outputs: Vec<u32>,
     pub(crate) scale_120: u32,
     pub(crate) board_scale: f32,
@@ -152,8 +162,9 @@ impl Surface {
             callbacks: Vec::new(),
             offset: (0, 0),
             subsurface: None,
-            stack: vec![id],
-            pending_stack: None,
+            stack: vec![id.clone()],
+            next_stack: vec![id],
+            restacked: false,
             outputs: Vec::new(),
             scale_120: 0,
             board_scale: 1.,

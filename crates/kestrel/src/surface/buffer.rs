@@ -14,6 +14,7 @@ use crate::rect::Rect;
 use crate::render::texture::{ClientFormat, DmabufParams, Layout, ShmUpload};
 use crate::render::{Renderer, TextureId};
 use crate::state::State;
+use crate::surface::queue::Unshown;
 use crate::surface::{Attached, Content, Surface, SyncPoint};
 
 enum Backing {
@@ -165,6 +166,7 @@ pub(crate) struct ShmBuffer {
 
 pub(crate) struct DmabufBuffer {
     pub(crate) params: DmabufParams,
+    pub(crate) texture: TextureId,
 }
 
 impl Attached {
@@ -182,7 +184,7 @@ impl Attached {
 
 pub(crate) enum BufferData {
     Shm(ShmBuffer),
-    Dmabuf(DmabufBuffer),
+    Dmabuf(Arc<DmabufBuffer>),
 }
 
 impl BufferData {
@@ -281,6 +283,20 @@ impl State {
         release: Option<SyncPoint>,
         damage: Vec<Rect>,
     ) {
+        let content = match &buffer {
+            Some(buffer) => match self.content_for(id, buffer) {
+                Some(content) => Some(content),
+                None => {
+                    self.give_back(vec![Unshown {
+                        buffer: buffer.clone(),
+                        release,
+                        blocker: None,
+                    }]);
+                    return;
+                }
+            },
+            None => None,
+        };
         let previous = self.surfaces.get_mut(id).and_then(|surface| {
             let attached = surface.attached.take();
             let last_used = surface
@@ -289,10 +305,6 @@ impl State {
             attached.map(|attached| (attached, last_used.unwrap_or(0)))
         });
         let previous = previous.filter(|(attached, _)| !attached.is_reattached(buffer.as_ref()));
-        let content = match &buffer {
-            Some(buffer) => self.content_for(id, buffer),
-            None => None,
-        };
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
@@ -317,8 +329,7 @@ impl State {
                 }
                 _ => surface.attached = Some(Attached::Dmabuf { buffer, release }),
             },
-            (Some(buffer), None) => buffer.release(),
-            (None, _) => surface.upload.clear(),
+            _ => surface.upload.clear(),
         }
         if let Some((attached, last_used)) = previous {
             self.release(attached, last_used);
@@ -328,16 +339,11 @@ impl State {
         }
     }
 
-    pub(crate) fn retire_texture(&mut self, texture: TextureId) {
-        let shown = self.surfaces.values().any(|surface| {
-            surface
-                .content
-                .is_some_and(|content| content.texture == texture)
-        });
-        if !shown && self.orphaned_textures.remove(&texture) {
-            self.renderer.textures.remove(texture);
-            self.forgotten_buffers.push(texture.raw());
-        }
+    pub(crate) fn imported(&self, dmabuf: &Arc<DmabufBuffer>) -> Option<TextureId> {
+        self.dmabufs
+            .get(&dmabuf.texture)
+            .is_some_and(|known| Arc::ptr_eq(known, dmabuf))
+            .then_some(dmabuf.texture)
     }
 
     fn content_for(&mut self, id: &ObjectId, buffer: &WlBuffer) -> Option<Content> {
@@ -351,15 +357,14 @@ impl State {
                 let texture = match reusable {
                     Some(texture) => texture,
                     None => {
-                        if let Some(old) = surface.shm_texture.take() {
-                            self.renderer.textures.remove(old);
-                        }
                         let created = self
                             .renderer
                             .create_shm_texture(shm.size, shm.format)
                             .inspect_err(|error| eprintln!("kestrel: shm texture: {error}"))
                             .ok()?;
-                        surface.shm_texture = Some(created);
+                        if let Some(old) = surface.shm_texture.replace(created) {
+                            self.renderer.textures.remove(old);
+                        }
                         created
                     }
                 };
@@ -371,7 +376,7 @@ impl State {
                 })
             }
             BufferData::Dmabuf(dmabuf) => {
-                let texture = *self.dmabuf_textures.get(&buffer.id())?;
+                let texture = self.imported(dmabuf)?;
                 Some(Content {
                     texture,
                     buffer_size: dmabuf.params.size,

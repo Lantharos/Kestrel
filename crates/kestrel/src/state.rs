@@ -8,6 +8,7 @@ use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeT
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
 use std::time::Instant;
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1;
 
@@ -26,7 +27,7 @@ use crate::render::{Renderer, TextureId};
 use crate::scene::{Flash, Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat, Tablets};
 use crate::shortcuts::Shortcuts;
-use crate::surface::{Attached, Surface};
+use crate::surface::{Attached, DmabufBuffer, Surface};
 use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DmabufFeedback;
 use crate::wayland::alerts::Alerts;
@@ -57,7 +58,7 @@ pub(crate) struct State {
     pub(crate) renderer: Renderer,
     pub(crate) poller: Poller,
     pub(crate) surfaces: HashMap<ObjectId, Surface>,
-    pub(crate) dmabuf_textures: HashMap<ObjectId, TextureId>,
+    pub(crate) dmabufs: HashMap<TextureId, Arc<DmabufBuffer>>,
     pub(crate) orphaned_textures: HashSet<TextureId>,
     pub(crate) dmabuf_feedback: DmabufFeedback,
     pub(crate) frame_fences: VecDeque<(u64, OwnedFd)>,
@@ -166,7 +167,7 @@ impl State {
             renderer,
             poller,
             surfaces: HashMap::new(),
-            dmabuf_textures: HashMap::new(),
+            dmabufs: HashMap::new(),
             orphaned_textures: HashSet::new(),
             dmabuf_feedback,
             frame_fences: VecDeque::new(),

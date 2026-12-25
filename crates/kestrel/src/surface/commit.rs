@@ -1,33 +1,13 @@
-use std::time::Duration;
-
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::gpu::dmabuf_sync;
 use crate::state::State;
 use crate::surface::damage::Mapping;
-use crate::surface::{BufferData, Pending};
+use crate::surface::queue::Child;
+use crate::surface::{BufferData, Commit, Pending};
 
-pub(crate) struct Queued {
-    pending: Pending,
-    blocker: Option<u64>,
-}
-
-impl Queued {
-    fn ready(&self, barrier: bool) -> bool {
-        self.blocker.is_none()
-            && self.pending.timing.target.is_none()
-            && !(self.pending.timing.wait && barrier)
-    }
-
-    pub(crate) fn target(&self) -> Option<Duration> {
-        self.pending.timing.target
-    }
-
-    pub(crate) fn reach_target(&mut self) {
-        self.pending.timing.target = None;
-    }
-}
+const MOST_QUEUED: usize = 64;
 
 impl State {
     pub(crate) fn commit(&mut self, id: &ObjectId) {
@@ -38,52 +18,38 @@ impl State {
         if self.outputs.is_empty() {
             pending.timing.target = None;
         }
-        let blocker = self.blocker_for(id, &pending);
+        let stack = std::mem::take(&mut surface.restacked).then(|| surface.next_stack.clone());
+        pending.blocker = self.blocker_for(&pending);
+        let synchronized = self.is_synchronized(id);
+        let mut commit = Commit {
+            state: pending,
+            stack,
+            children: Vec::new(),
+        };
+        let mut unshown = Vec::new();
+        self.gather(id, synchronized, &mut commit, &mut unshown);
+        self.follow_blockers(id, &commit);
         let surface = self
             .surfaces
             .get_mut(id)
             .expect("the surface was found above");
-        if surface.queue.len() >= 64 {
-            if let Some(token) = blocker {
-                self.blockers.remove(&token);
-                self.poller.forget(token);
-            }
-            return;
+        let earlier = if synchronized {
+            surface.cached.as_mut()
+        } else if surface.queue.len() < MOST_QUEUED {
+            None
+        } else {
+            surface.queue.back_mut()
+        };
+        match earlier {
+            Some(earlier) => earlier.merge(commit, &mut unshown),
+            None if synchronized => surface.cached = Some(commit),
+            None => surface.queue.push_back(commit),
         }
-        surface.queue.push_back(Queued { pending, blocker });
+        self.give_back(unshown);
         self.drain(id);
     }
 
-    pub(crate) fn unblock(&mut self, token: u64) -> bool {
-        let Some(id) = self.blockers.remove(&token) else {
-            return false;
-        };
-        self.poller.forget(token);
-        if let Some(surface) = self.surfaces.get_mut(&id) {
-            for queued in &mut surface.queue {
-                if queued.blocker == Some(token) {
-                    queued.blocker = None;
-                }
-            }
-            self.drain(&id);
-        }
-        true
-    }
-
-    pub(crate) fn forget_blockers(&mut self, id: &ObjectId) {
-        let tokens: Vec<u64> = self
-            .blockers
-            .iter()
-            .filter(|(_, surface)| *surface == id)
-            .map(|(&token, _)| token)
-            .collect();
-        for token in tokens {
-            self.blockers.remove(&token);
-            self.poller.forget(token);
-        }
-    }
-
-    fn blocker_for(&mut self, id: &ObjectId, pending: &Pending) -> Option<u64> {
+    fn blocker_for(&mut self, pending: &Pending) -> Option<u64> {
         let Some(Some(buffer)) = &pending.buffer else {
             return None;
         };
@@ -110,53 +76,41 @@ impl State {
             }
             _ => return None,
         };
-        let token = self
-            .poller
+        self.poller
             .own(fence)
             .inspect_err(|error| eprintln!("kestrel: watching a fence: {error}"))
-            .ok()?;
-        self.blockers.insert(token, id.clone());
-        Some(token)
+            .ok()
     }
 
     pub(crate) fn drain(&mut self, id: &ObjectId) {
-        while let Some(surface) = self.surfaces.get_mut(id)
+        while !self.held_by_parent(id)
+            && let Some(surface) = self.surfaces.get_mut(id)
             && surface
                 .queue
                 .front()
-                .is_some_and(|queued| queued.ready(surface.timing.barrier))
+                .is_some_and(|commit| commit.ready(surface.timing.barrier))
         {
-            let queued = surface.queue.pop_front().expect("the front was checked");
-            if self.is_synchronized(id) {
-                let surface = self
-                    .surfaces
-                    .get_mut(id)
-                    .expect("the surface was found above");
-                match &mut surface.cached {
-                    Some(cached) => cached.merge(queued.pending),
-                    None => surface.cached = Some(queued.pending),
-                }
-            } else {
-                self.apply_state(id, queued.pending);
-            }
+            let commit = surface.queue.pop_front().expect("the front was checked");
+            self.apply(id, commit);
         }
     }
 
-    pub(crate) fn is_synchronized(&self, id: &ObjectId) -> bool {
-        let mut current = self.surfaces.get(id);
-        while let Some(subsurface) = current.and_then(|surface| surface.subsurface.as_ref()) {
-            if subsurface.synchronized {
-                return true;
-            }
-            current = self.surfaces.get(&subsurface.parent);
-        }
-        false
+    pub(super) fn is_synchronized(&self, id: &ObjectId) -> bool {
+        std::iter::once(id)
+            .chain(self.ancestors(id).map(|(parent, _)| parent))
+            .filter_map(|id| self.surfaces.get(id)?.subsurface.as_ref())
+            .any(|subsurface| subsurface.synchronized)
     }
 
-    pub(crate) fn apply_state(&mut self, id: &ObjectId, pending: Pending) {
+    fn apply(&mut self, id: &ObjectId, commit: Commit) {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
+        let Commit {
+            state: pending,
+            stack,
+            children,
+        } = commit;
         let pending = match surface.xwayland {
             true if surface.upscaled => pending.x11_to_logical(1),
             true => pending.x11_to_logical(self.xwayland.scale),
@@ -253,7 +207,7 @@ impl State {
         {
             surface.damage = vec![mapping.whole()];
         }
-        self.apply_children(id);
+        self.apply_children(id, stack, children);
         self.role_committed(id, detached);
         if shows_changed {
             self.window_state_changed(id);
@@ -264,31 +218,35 @@ impl State {
         self.damaged = true;
     }
 
-    fn apply_children(&mut self, id: &ObjectId) {
-        let Some(surface) = self.surfaces.get_mut(id) else {
-            return;
-        };
-        if let Some(stack) = surface.pending_stack.take() {
+    fn apply_children(
+        &mut self,
+        id: &ObjectId,
+        stack: Option<Vec<ObjectId>>,
+        children: Vec<Child>,
+    ) {
+        if let Some(mut stack) = stack
+            && let Some(surface) = self.surfaces.get_mut(id)
+        {
+            let current = std::mem::take(&mut surface.stack);
+            stack.retain(|child| current.contains(child));
+            for child in current {
+                if !stack.contains(&child) {
+                    stack.push(child);
+                }
+            }
             surface.stack = stack;
         }
-        let children: Vec<ObjectId> = surface
-            .stack
-            .iter()
-            .filter(|child| *child != id)
-            .cloned()
-            .collect();
         for child in children {
-            let Some(surface) = self.surfaces.get_mut(&child) else {
-                continue;
-            };
-            if let Some(subsurface) = &mut surface.subsurface
-                && let Some(position) = subsurface.pending_position.take()
+            if let Some(position) = child.position
+                && let Some(surface) = self.surfaces.get_mut(&child.id)
+                && let Some(subsurface) = &mut surface.subsurface
+                && subsurface.parent == *id
             {
                 subsurface.position = position;
-                self.damaged = true;
             }
-            if let Some(cached) = surface.cached.take() {
-                self.apply_state(&child, cached);
+            if let Some(commit) = child.commit {
+                self.apply(&child.id, commit);
+                self.drain(&child.id);
             }
         }
     }

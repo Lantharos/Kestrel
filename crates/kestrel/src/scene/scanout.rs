@@ -95,10 +95,10 @@ impl State {
     }
 
     pub(crate) fn on_screen(&self, attached: &Attached) -> Option<u64> {
-        let Attached::Dmabuf { buffer, .. } = attached else {
+        let Some(BufferData::Dmabuf(dmabuf)) = attached.buffer().data::<BufferData>() else {
             return None;
         };
-        let key = self.dmabuf_textures.get(&buffer.id())?.raw();
+        let key = dmabuf.texture.raw();
         self.scanned
             .iter()
             .any(|&(_, scanned)| scanned == key)
@@ -116,6 +116,13 @@ impl State {
         self.held = held;
         for (_, attached, last_used) in free {
             self.release(attached, last_used);
+        }
+        let orphaned = self
+            .orphaned_textures
+            .iter()
+            .find(|texture| texture.raw() == buffer);
+        if let Some(&texture) = orphaned {
+            self.retire_texture(texture);
         }
     }
 

@@ -6,6 +6,8 @@ use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
 
 use crate::gpu::Timeline;
 use crate::rect::Rect;
+use crate::surface::damage;
+use crate::surface::queue::Unshown;
 use crate::surface::{PendingTiming, Region, Shows};
 
 #[derive(Clone)]
@@ -84,20 +86,36 @@ pub(crate) struct Pending {
     pub(crate) shows: Option<Shows>,
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
+    pub(super) blocker: Option<u64>,
     pub(crate) timing: PendingTiming,
 }
 
 impl Pending {
-    pub(crate) fn merge(&mut self, newer: Pending) {
+    pub(super) fn take_buffer(&mut self) -> Option<Unshown> {
+        Some(Unshown {
+            buffer: self.buffer.take()??,
+            release: self.release.take(),
+            blocker: self.blocker.take(),
+        })
+    }
+
+    pub(super) fn merge(&mut self, newer: Pending, unshown: &mut Vec<Unshown>) {
         if newer.buffer.is_some() {
+            unshown.extend(self.take_buffer());
+            self.timing.discard();
             self.buffer = newer.buffer;
             self.acquire = newer.acquire;
             self.release = newer.release;
+            self.blocker = newer.blocker;
         }
         self.offset.0 += newer.offset.0;
         self.offset.1 += newer.offset.1;
-        self.damage.extend(newer.damage);
-        self.buffer_damage.extend(newer.buffer_damage);
+        for rect in newer.damage {
+            damage::add(&mut self.damage, rect);
+        }
+        for rect in newer.buffer_damage {
+            damage::add(&mut self.buffer_damage, rect);
+        }
         if newer.input.is_some() {
             self.input = newer.input;
         }

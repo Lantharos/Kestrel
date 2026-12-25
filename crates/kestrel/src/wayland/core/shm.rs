@@ -142,10 +142,12 @@ impl Dispatch<wl_buffer::WlBuffer, BufferData> for State {
     fn destroyed(
         state: &mut Self,
         _: wayland_server::backend::ClientId,
-        buffer: &wl_buffer::WlBuffer,
-        _: &BufferData,
+        _: &wl_buffer::WlBuffer,
+        data: &BufferData,
     ) {
-        if let Some(texture) = state.dmabuf_textures.remove(&buffer.id()) {
+        if let BufferData::Dmabuf(dmabuf) = data
+            && let Some(texture) = state.imported(dmabuf)
+        {
             state.orphaned_textures.insert(texture);
             state.retire_texture(texture);
         }

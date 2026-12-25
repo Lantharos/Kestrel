@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use wayland_protocols::wp::linux_dmabuf::zv1::server::{
     zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
@@ -108,12 +108,11 @@ impl Dispatch<zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1, Params> for St
                 };
                 match state.import(planes, width, height, format) {
                     Ok(data) => {
-                        let Ok(buffer) = client
-                            .create_resource::<WlBuffer, BufferData, State>(display, 1, data.0)
+                        let Ok(buffer) =
+                            client.create_resource::<WlBuffer, BufferData, State>(display, 1, data)
                         else {
                             return;
                         };
-                        state.dmabuf_textures.insert(buffer.id(), data.1);
                         resource.created(&buffer);
                     }
                     Err(_) => resource.failed(),
@@ -131,9 +130,8 @@ impl Dispatch<zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1, Params> for St
                     return;
                 };
                 match state.import(planes, width, height, format) {
-                    Ok((data, texture)) => {
-                        let buffer = data_init.init(buffer_id, data);
-                        state.dmabuf_textures.insert(buffer.id(), texture);
+                    Ok(data) => {
+                        data_init.init(buffer_id, data);
                     }
                     Err(error) => resource.post_error(ParamsError::InvalidWlBuffer, error),
                 }
@@ -150,7 +148,7 @@ impl State {
         width: i32,
         height: i32,
         fourcc: u32,
-    ) -> Result<(BufferData, crate::render::TextureId), String> {
+    ) -> Result<BufferData, String> {
         planes.sort_by_key(|(index, ..)| *index);
         let modifier = planes
             .first()
@@ -177,6 +175,8 @@ impl State {
             .renderer
             .import_dmabuf(&params)
             .map_err(|error| error.to_string())?;
-        Ok((BufferData::Dmabuf(DmabufBuffer { params }), texture))
+        let dmabuf = Arc::new(DmabufBuffer { params, texture });
+        self.dmabufs.insert(texture, dmabuf.clone());
+        Ok(BufferData::Dmabuf(dmabuf))
     }
 }

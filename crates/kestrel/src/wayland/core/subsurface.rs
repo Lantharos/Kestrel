@@ -3,7 +3,9 @@ use wayland_server::protocol::{wl_subcompositor, wl_subsurface};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use crate::state::State;
-use crate::surface::{Role, Subsurface};
+use crate::surface::{Role, Subsurface, Surface};
+
+const DEEPEST: usize = 32;
 
 impl GlobalDispatch<wl_subcompositor::WlSubcompositor, ()> for State {
     fn bind(
@@ -38,8 +40,8 @@ impl Dispatch<wl_subcompositor::WlSubcompositor, ()> for State {
         };
         let (child, parent) = (surface.id(), parent.id());
         let valid = child != parent
-            && !state.is_ancestor(&child, &parent)
-            && state.subsurface_depth(&parent) < 32
+            && state.ancestors(&parent).all(|(id, _)| *id != child)
+            && state.ancestors(&parent).count() < DEEPEST
             && state.surfaces.get(&child).is_some_and(|surface| {
                 matches!(surface.role, Role::None | Role::Subsurface)
                     && surface.subsurface.is_none()
@@ -62,9 +64,7 @@ impl Dispatch<wl_subcompositor::WlSubcompositor, ()> for State {
         });
         let parent = state.surfaces.get_mut(&parent).expect("checked above");
         parent.stack.push(child.clone());
-        if let Some(pending) = &mut parent.pending_stack {
-            pending.push(child);
-        }
+        parent.next_stack.push(child);
     }
 }
 
@@ -119,14 +119,7 @@ impl Dispatch<wl_subsurface::WlSubsurface, ObjectId> for State {
                 {
                     subsurface.synchronized = false;
                 }
-                if !state.is_synchronized(child)
-                    && let Some(cached) = state
-                        .surfaces
-                        .get_mut(child)
-                        .and_then(|surface| surface.cached.take())
-                {
-                    state.apply_state(child, cached);
-                }
+                state.settle(child);
             }
             _ => {}
         }
@@ -139,6 +132,7 @@ impl Dispatch<wl_subsurface::WlSubsurface, ObjectId> for State {
         child: &ObjectId,
     ) {
         state.unlink_subsurface(child);
+        state.settle(child);
     }
 }
 
@@ -154,13 +148,9 @@ impl State {
         let Some(parent_surface) = self.surfaces.get_mut(parent) else {
             return;
         };
-        let mut stack = parent_surface
-            .pending_stack
-            .take()
-            .unwrap_or_else(|| parent_surface.stack.clone());
+        let stack = &mut parent_surface.next_stack;
         stack.retain(|id| id != child);
         let Some(index) = stack.iter().position(|id| id == sibling) else {
-            parent_surface.pending_stack = Some(stack);
             resource.post_error(
                 wl_subsurface::Error::BadSurface,
                 "the sibling is not a sibling or the parent",
@@ -168,46 +158,22 @@ impl State {
             return;
         };
         stack.insert(if above { index + 1 } else { index }, child.clone());
-        parent_surface.pending_stack = Some(stack);
+        parent_surface.restacked = true;
     }
 
-    fn subsurface_depth(&self, of: &ObjectId) -> usize {
-        let mut depth = 0;
-        let mut current = self
-            .surfaces
-            .get(of)
-            .and_then(|surface| surface.subsurface.as_ref());
-        while let Some(subsurface) = current {
-            depth += 1;
-            if depth >= 32 {
-                break;
+    pub(crate) fn unlink_children(&mut self, id: &ObjectId) {
+        let children = self.surfaces.get(id).map(Surface::children);
+        for child in children.unwrap_or_default() {
+            self.take_back(&child);
+            if let Some(surface) = self.surfaces.get_mut(&child) {
+                surface.subsurface = None;
             }
-            current = self
-                .surfaces
-                .get(&subsurface.parent)
-                .and_then(|surface| surface.subsurface.as_ref());
+            self.settle(&child);
         }
-        depth
-    }
-
-    fn is_ancestor(&self, candidate: &ObjectId, of: &ObjectId) -> bool {
-        let mut current = self
-            .surfaces
-            .get(of)
-            .and_then(|surface| surface.subsurface.as_ref());
-        while let Some(subsurface) = current {
-            if subsurface.parent == *candidate {
-                return true;
-            }
-            current = self
-                .surfaces
-                .get(&subsurface.parent)
-                .and_then(|surface| surface.subsurface.as_ref());
-        }
-        false
     }
 
     pub(crate) fn unlink_subsurface(&mut self, child: &ObjectId) {
+        let above = self.take_back(child);
         let Some(subsurface) = self
             .surfaces
             .get_mut(child)
@@ -217,9 +183,10 @@ impl State {
         };
         if let Some(parent) = self.surfaces.get_mut(&subsurface.parent) {
             parent.stack.retain(|id| id != child);
-            if let Some(pending) = &mut parent.pending_stack {
-                pending.retain(|id| id != child);
-            }
+            parent.next_stack.retain(|id| id != child);
+        }
+        for id in above {
+            self.drain(&id);
         }
         self.damaged = true;
     }

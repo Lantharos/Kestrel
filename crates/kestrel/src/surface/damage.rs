@@ -1,7 +1,16 @@
 use crate::rect::Rect;
 use crate::surface::ViewportSource;
 
+const MOST_RECTS: usize = 128;
 const TOLERANCE: f64 = 1e-6;
+
+pub(crate) fn add(damage: &mut Vec<Rect>, rect: Rect) {
+    if damage.len() < MOST_RECTS {
+        damage.push(rect);
+    } else if let Some(last) = damage.last_mut() {
+        *last = last.union(rect);
+    }
+}
 
 pub(super) struct Mapping {
     scale: f64,
