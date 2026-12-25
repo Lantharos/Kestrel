@@ -21,9 +21,16 @@ struct Token {
     made: Instant,
 }
 
+struct Delivery {
+    serial: u32,
+    client: ClientId,
+    inputs: u64,
+    shortcut: bool,
+}
+
 pub(crate) struct Activation {
     pub(crate) inputs: u64,
-    recent: VecDeque<(u32, ClientId, u64)>,
+    recent: VecDeque<Delivery>,
     tokens: HashMap<String, Token>,
     next: u64,
     previous: Option<(i32, Instant)>,
@@ -47,18 +54,40 @@ impl Activation {
     }
 
     pub(crate) fn delivered(&mut self, serial: u32, client: ClientId) {
+        self.remember(serial, client, false);
+    }
+
+    pub(crate) fn shortcut_delivered(&mut self, serial: u32, client: ClientId) {
+        self.remember(serial, client, true);
+    }
+
+    fn remember(&mut self, serial: u32, client: ClientId, shortcut: bool) {
         if self.recent.len() == RECENT_INPUTS {
             self.recent.pop_front();
         }
-        self.recent.push_back((serial, client, self.inputs));
+        self.recent.push_back(Delivery {
+            serial,
+            client,
+            inputs: self.inputs,
+            shortcut,
+        });
+    }
+
+    pub(crate) fn answers_input(&self, serial: u32, client: &ClientId) -> bool {
+        self.recent
+            .iter()
+            .rfind(|delivery| delivery.client == *client)
+            .is_some_and(|delivery| {
+                delivery.serial == serial && (delivery.shortcut || delivery.inputs == self.inputs)
+            })
     }
 
     pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
         let inputs = serial.and_then(|(serial, client)| {
             self.recent
                 .iter()
-                .find(|(known, owner, _)| *known == serial && *owner == client)
-                .map(|(_, _, inputs)| *inputs)
+                .find(|delivery| delivery.serial == serial && delivery.client == client)
+                .map(|delivery| delivery.inputs)
                 .filter(|inputs| *inputs == self.inputs)
         });
         self.store_token(inputs)

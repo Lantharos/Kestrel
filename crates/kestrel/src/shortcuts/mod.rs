@@ -177,7 +177,7 @@ impl State {
     pub(crate) fn send_pressed(&mut self, resource: &KestrelShortcutV1, time: u32) {
         let serial = self.next_serial();
         if let Some(client) = resource.client() {
-            self.activation.delivered(serial, client.id());
+            self.activation.shortcut_delivered(serial, client.id());
         }
         if resource.version() >= 2
             && let Some(output) = self.output_at(self.seat.position)
