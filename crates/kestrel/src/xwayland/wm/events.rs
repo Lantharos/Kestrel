@@ -31,7 +31,10 @@ impl State {
             return;
         };
         match event {
-            Event::CreateNotify(event) if event.window != wm.window => {
+            Event::CreateNotify(event)
+                if ![wm.window, wm.settings_window].contains(&event.window) =>
+            {
+                wm.client_seen(event.window);
                 wm.windows.insert(
                     event.window,
                     X11Window::new(
@@ -49,7 +52,7 @@ impl State {
             Event::DestroyNotify(event) => {
                 self.dissociate(event.window);
                 if let Some(wm) = self.xwayland.wm.as_mut() {
-                    wm.windows.remove(&event.window);
+                    wm.window_gone(event.window);
                 }
                 self.x11_windows_changed();
             }

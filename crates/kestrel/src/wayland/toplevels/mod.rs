@@ -135,7 +135,7 @@ impl State {
                         Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
                     })
                     .unwrap_or_else(Sandbox::unknown),
-                Shell::X11(_) => Sandbox::of_pid(window.pid),
+                Shell::X11(window) => self.xwayland.sandbox_of(*window),
             };
             let identity = identify(&mut self.windows.entries, &class, window.pid, &sandbox);
             window.listing.app_id = identity.app_id;

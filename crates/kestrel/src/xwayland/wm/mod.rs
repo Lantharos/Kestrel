@@ -1,4 +1,5 @@
 pub(crate) mod atoms;
+mod client;
 mod events;
 mod sync;
 mod window;
@@ -6,6 +7,7 @@ mod window;
 use std::collections::{HashMap, HashSet};
 use std::os::unix::net::UnixStream;
 
+use rustix::process::{Signal, pidfd_send_signal};
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::{self, Redirect};
@@ -19,6 +21,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
+pub(crate) use client::Client;
 pub(crate) use window::X11Window;
 
 use crate::Error;
@@ -40,6 +43,7 @@ pub(crate) struct Wm {
     pub(crate) settings_window: u32,
     pub(crate) resource_mask: u32,
     pub(crate) upscaled: HashSet<u32>,
+    pub(crate) clients: HashMap<u32, Client>,
     pub(crate) windows: HashMap<u32, X11Window>,
     pub(crate) focus: Option<u32>,
     pub(crate) stack: Vec<u32>,
@@ -168,6 +172,7 @@ impl Wm {
             settings_window,
             resource_mask,
             upscaled: HashSet::new(),
+            clients: HashMap::new(),
             windows: HashMap::new(),
             focus: None,
             stack: Vec::new(),
@@ -346,9 +351,14 @@ impl Wm {
         true
     }
 
-    pub(crate) fn kill(&self, id: u32) {
-        let _ = self.connection.kill_client(id);
-        let _ = self.connection.flush();
+    pub(crate) fn force_quit(&self, id: u32) {
+        let killed = self
+            .process_of(id)
+            .is_some_and(|process| pidfd_send_signal(&process.pidfd, Signal::KILL).is_ok());
+        if !killed {
+            let _ = self.connection.kill_client(id);
+            let _ = self.connection.flush();
+        }
     }
 
     pub(crate) fn withdraw(&self, id: u32) {

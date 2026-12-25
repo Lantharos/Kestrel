@@ -50,7 +50,7 @@ impl State {
         window.requested = properties.positioned.then_some((inner.x0, inner.y0));
         window.decorated = decorations && properties.framed();
         window.listing.title = properties.title.clone();
-        window.pid = properties.pid;
+        window.pid = wm.process_of(id).map(|process| process.pid);
         window.x11_dialog = properties.dialog;
         let class = properties.class.clone();
         let (maximized, fullscreen) = (

@@ -17,6 +17,7 @@ use crate::Error;
 use crate::follow::Followed;
 use crate::poller::{Poller, XWAYLAND};
 use crate::state::State;
+use crate::trust::Sandbox;
 use process::Process;
 pub(crate) use scale::x11_scale_for;
 use sockets::Sockets;
@@ -105,10 +106,16 @@ impl Xwayland {
         self.wm.as_ref().is_some_and(|wm| wm.ping(window, serial))
     }
 
-    pub(crate) fn kill(&self, window: u32) {
+    pub(crate) fn force_quit(&self, window: u32) {
         if let Some(wm) = &self.wm {
-            wm.kill(window);
+            wm.force_quit(window);
         }
+    }
+
+    pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
+        self.wm
+            .as_ref()
+            .map_or_else(Sandbox::unknown, |wm| wm.sandbox_of(window))
     }
 }
 

@@ -252,8 +252,7 @@
     <event name="process" since="6">
       <description summary="the process that owns the window">
         Sent once, before the first state event, when the compositor knows
-        the process the window's client runs as: the Wayland client's, or
-        the one an X11 window names.
+        the process the window's client runs as, also for X11 windows.
       </description>
       <arg name="pid" type="uint"/>
     </event>
