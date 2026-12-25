@@ -75,6 +75,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             return;
         }
         wl_surface.role = Role::Layer;
+        let follows_outputs = output.is_none();
         let output = output
             .and_then(|output| output.data::<u32>().copied())
             .or_else(|| {
@@ -91,6 +92,7 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             surface: surface.id(),
             resource,
             output,
+            follows_outputs,
             closed: false,
             pending,
             current: pending,

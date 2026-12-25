@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_toplevel_control_manager_v1" version="16">
+  <interface name="kestrel_toplevel_control_manager_v1" version="17">
     <description summary="control the windows another client lists">
       A shell lists windows with ext_foreign_toplevel_list_v1. Through this
       manager it controls them: it raises, minimizes and closes them, and
@@ -85,7 +85,7 @@
     <request name="agent_activity" since="16"/>
   </interface>
 
-  <interface name="kestrel_toplevel_control_v1" version="14">
+  <interface name="kestrel_toplevel_control_v1" version="17">
     <description summary="control one window">
       Requests on a window that has closed are ignored.
     </description>
@@ -364,6 +364,12 @@
     </request>
     <request name="inspect" since="13">
       <arg name="reply" type="fd" summary="socket for a semantic snapshot"/>
+    </request>
+    <request name="set_maximized" since="17">
+      <description summary="maximize the window, or restore it">
+        Works for every window, also those that draw their own title bar.
+      </description>
+      <arg name="on" type="uint" summary="1 to maximize the window, 0 to restore it"/>
     </request>
   </interface>
 </protocol>

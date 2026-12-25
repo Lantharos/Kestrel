@@ -265,7 +265,7 @@ impl State {
         for surface in self.surfaces.values_mut() {
             surface.outputs.retain(|&entered| entered != key);
         }
-        self.close_layers_on(key);
+        self.clear_layers_from(key);
         self.stop_captures(&crate::capture::Source::Output(key));
         self.layout_changed();
         Ok(())
