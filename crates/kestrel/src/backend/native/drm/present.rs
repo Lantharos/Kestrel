@@ -109,7 +109,8 @@ impl Head {
             frame.fence.as_raw_fd() as u64,
         );
         self.add_overlays(&mut request)?;
-        self.add_vrr(&mut request)?;
+        let vrr = complete && self.wants_vrr;
+        self.add_vrr(&mut request, vrr)?;
         if complete {
             self.add_cursor(&mut request);
             self.add_color(&mut request, self.modeset)?;
@@ -126,11 +127,14 @@ impl Head {
         } else {
             self.keep_color_pending();
         }
-        self.content_committed(Flip {
-            content: Some(Content::Target(frame.target, frame.release)),
-            damage_blob,
-            overlays: Some(self.planned_overlays()),
-        });
+        self.content_committed(
+            Flip {
+                content: Some(Content::Target(frame.target, frame.release)),
+                damage_blob,
+                overlays: Some(self.planned_overlays()),
+            },
+            vrr,
+        );
         Ok(())
     }
 
@@ -147,8 +151,8 @@ impl Head {
         })
     }
 
-    pub(super) fn content_committed(&mut self, flip: Flip) {
-        self.vrr = self.wants_vrr && self.vrr_capable();
+    pub(super) fn content_committed(&mut self, flip: Flip, vrr: bool) {
+        self.vrr = vrr && self.vrr_capable();
         if std::mem::take(&mut self.modeset) {
             self.settled.push((self.wanted, true));
         }

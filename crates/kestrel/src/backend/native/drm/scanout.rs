@@ -108,11 +108,14 @@ impl Head {
             return Ok(false);
         }
         self.updates_committed(card);
-        self.content_committed(Flip {
-            content: Some(Content::Client(key)),
-            damage_blob: None,
-            overlays: Some(self.planned_overlays()),
-        });
+        self.content_committed(
+            Flip {
+                content: Some(Content::Client(key)),
+                damage_blob: None,
+                overlays: Some(self.planned_overlays()),
+            },
+            self.wants_vrr,
+        );
         Ok(true)
     }
 
@@ -128,7 +131,7 @@ impl Head {
             self.primary_props.handle("FB_ID")?,
             u32::from(framebuffer).into(),
         );
-        self.add_vrr(&mut request)?;
+        self.add_vrr(&mut request, self.wants_vrr)?;
         Ok(request)
     }
 

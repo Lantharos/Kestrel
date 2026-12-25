@@ -192,12 +192,12 @@ impl Head {
         true
     }
 
-    pub(super) fn add_vrr(&self, request: &mut AtomicModeReq) -> Result<(), Error> {
-        if self.vrr != self.wants_vrr && self.vrr_capable() {
+    pub(super) fn add_vrr(&self, request: &mut AtomicModeReq, vrr: bool) -> Result<(), Error> {
+        if self.vrr_capable() && (self.modeset || self.vrr != vrr) {
             request.add_raw_property(
                 self.crtc.into(),
                 self.crtc_props.handle("VRR_ENABLED")?,
-                self.wants_vrr.into(),
+                vrr.into(),
             );
         }
         Ok(())
@@ -217,9 +217,6 @@ impl Head {
             self.mode_blob,
         );
         request.add_raw_property(self.crtc.into(), self.crtc_props.handle("ACTIVE")?, 1);
-        if self.vrr_capable() {
-            request.add_raw_property(self.crtc.into(), self.crtc_props.handle("VRR_ENABLED")?, 0);
-        }
         let primary = self.primary.into();
         for (name, value) in [
             ("CRTC_ID", u64::from(u32::from(self.crtc))),
@@ -310,7 +307,6 @@ impl Head {
     pub(super) fn start_over(&mut self) {
         self.modeset = true;
         self.cursor_dirty = true;
-        self.vrr = false;
         self.overlays_paused();
     }
 
