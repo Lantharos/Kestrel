@@ -6,6 +6,7 @@ use wayland_server::protocol::{wl_data_device::WlDataDevice, wl_data_offer::WlDa
 use crate::seat::Selection;
 use crate::state::State;
 use crate::wayland::seat::OfferData;
+use crate::wayland::strings::LONGEST_NAME;
 
 impl State {
     pub(crate) fn set_selection(&mut self, selection: Option<Selection>) {
@@ -26,7 +27,7 @@ impl State {
         mime_type: String,
         fd: OwnedFd,
     ) {
-        if self.lock.locked {
+        if self.lock.locked || mime_type.len() > LONGEST_NAME {
             return;
         }
         match selection {

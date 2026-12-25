@@ -68,6 +68,9 @@
       Once shown, the alert sends exactly one chosen or cancelled event,
       after which it is gone from the screen and the client should destroy
       it.
+
+      Titles, button labels and placeholders are cut after 512 bytes, and
+      every other text after 3552 bytes.
     </description>
 
     <enum name="error">

@@ -13,6 +13,7 @@ pub(crate) mod seat;
 pub(crate) mod shell;
 mod shortcuts;
 mod socket;
+pub(crate) mod strings;
 mod tablet;
 pub(crate) mod text;
 pub(crate) mod toplevels;

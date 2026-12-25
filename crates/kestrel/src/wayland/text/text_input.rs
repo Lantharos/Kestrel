@@ -9,6 +9,8 @@ use wayland_server::{
 
 use crate::state::State;
 
+const LONGEST_SURROUNDING: usize = 4000;
+
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Field {
     pub(crate) enabled: bool,
@@ -128,7 +130,10 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 text,
                 cursor,
                 anchor,
-            } => input.pending.surrounding = Some((text, cursor, anchor)),
+            } => {
+                input.pending.surrounding =
+                    (text.len() <= LONGEST_SURROUNDING).then_some((text, cursor, anchor));
+            }
             zwp_text_input_v3::Request::SetTextChangeCause { cause } => {
                 input.pending.cause = known(cause);
             }

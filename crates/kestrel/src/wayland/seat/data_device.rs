@@ -10,6 +10,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::seat::Selection;
 use crate::state::State;
 use crate::surface::Role;
+use crate::wayland::strings::add_mime_type;
 
 pub(crate) struct SourceData {
     pub(crate) mime_types: Vec<String>,
@@ -97,7 +98,9 @@ impl Dispatch<wl_data_source::WlDataSource, Mutex<SourceData>> for State {
     ) {
         let mut data = data.lock().expect("source locks are never poisoned");
         match request {
-            wl_data_source::Request::Offer { mime_type } => data.mime_types.push(mime_type),
+            wl_data_source::Request::Offer { mime_type } => {
+                add_mime_type(&mut data.mime_types, mime_type);
+            }
             wl_data_source::Request::SetActions {
                 dnd_actions: WEnum::Value(actions),
             } => data.actions = actions,

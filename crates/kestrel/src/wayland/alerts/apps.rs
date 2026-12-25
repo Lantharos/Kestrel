@@ -7,6 +7,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 
 use super::{Alert, Owner, Stage};
 use crate::state::State;
+use crate::wayland::strings::{LONGEST_NAME, LONGEST_TEXT, shortened};
 
 const MAX_BUTTONS: usize = 6;
 const DEFAULT: u32 = 1;
@@ -78,8 +79,12 @@ impl Dispatch<KestrelAlertV1, ()> for State {
             return;
         }
         match request {
-            kestrel_alert_v1::Request::SetTitle { title } => alert.title = title,
-            kestrel_alert_v1::Request::SetMessage { message } => alert.message = message,
+            kestrel_alert_v1::Request::SetTitle { title } => {
+                alert.title = shortened(title, LONGEST_NAME);
+            }
+            kestrel_alert_v1::Request::SetMessage { message } => {
+                alert.message = shortened(message, LONGEST_TEXT);
+            }
             kestrel_alert_v1::Request::AddButton { label, role } => {
                 let role = crate::wayland::shell::raw(role);
                 if role > DESTRUCTIVE {
@@ -100,13 +105,18 @@ impl Dispatch<KestrelAlertV1, ()> for State {
                         "a kestrel_alert_v1 has only one default and one cancel button",
                     );
                 } else {
-                    alert.buttons.push((label, role));
+                    alert.buttons.push((shortened(label, LONGEST_NAME), role));
                 }
             }
             kestrel_alert_v1::Request::SetField { text, placeholder } => {
-                alert.field = Some((text, placeholder));
+                alert.field = Some((
+                    shortened(text, LONGEST_TEXT),
+                    shortened(placeholder, LONGEST_NAME),
+                ));
             }
-            kestrel_alert_v1::Request::SetDetails { text } => alert.details = Some(text),
+            kestrel_alert_v1::Request::SetDetails { text } => {
+                alert.details = Some(shortened(text, LONGEST_TEXT));
+            }
             kestrel_alert_v1::Request::SetTitlebarHeight { height } => {
                 alert.titlebar_height = i32::try_from(height).unwrap_or(i32::MAX);
             }

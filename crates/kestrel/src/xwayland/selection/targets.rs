@@ -1,5 +1,6 @@
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
 
+use crate::wayland::strings::{LONGEST_NAME, MOST_MIME_TYPES};
 use crate::xwayland::wm::Wm;
 
 const UTF8_TEXT: &str = "text/plain;charset=utf-8";
@@ -8,7 +9,7 @@ const TEXT: &str = "text/plain";
 impl Wm {
     pub(super) fn mime_types_of(&self, targets: &[u32]) -> Vec<(String, u32)> {
         let mut offered = Vec::new();
-        for &target in targets {
+        for &target in targets.iter().take(MOST_MIME_TYPES) {
             if target == self.atoms.UTF8_STRING {
                 offered.push((UTF8_TEXT.to_owned(), target));
             } else if target == u32::from(AtomEnum::STRING) || target == self.atoms.TEXT {
@@ -21,7 +22,7 @@ impl Wm {
                 .ok()
                 .and_then(|cookie| cookie.reply().ok())
                 .map(|reply| String::from_utf8_lossy(&reply.name).into_owned())
-                .filter(|name| name.contains('/'))
+                .filter(|name| name.contains('/') && name.len() <= LONGEST_NAME)
             {
                 offered.push((name, target));
             }

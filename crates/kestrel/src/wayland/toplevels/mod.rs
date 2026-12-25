@@ -31,6 +31,7 @@ use crate::trust::Permitted;
 use crate::trust::Sandbox;
 use crate::wayland::ClientState;
 use crate::wayland::capture::records_windows;
+use crate::wayland::strings::{LONGEST_NAME, shortened};
 use crate::windows::{Class, Shell, Window, identify};
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
@@ -124,7 +125,7 @@ impl State {
             return;
         };
         if let Some(title) = title {
-            window.listing.title = title;
+            window.listing.title = shortened(title, LONGEST_NAME);
         }
         let was_game = window.game;
         if let Some(class) = class.filter(|class| window.class.as_ref() != Some(class)) {
@@ -138,7 +139,7 @@ impl State {
                 Shell::X11(_) => Sandbox::of_pid(window.pid),
             };
             let identity = identify(&mut self.windows.entries, &class, window.pid, &sandbox);
-            window.listing.app_id = identity.app_id;
+            window.listing.app_id = shortened(identity.app_id, LONGEST_NAME);
             window.game = identity.game;
             window.class = Some(class);
         }

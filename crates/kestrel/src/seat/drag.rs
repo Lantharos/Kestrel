@@ -10,6 +10,7 @@ use wayland_server::protocol::wl_data_source::WlDataSource;
 use crate::seat::Selection;
 use crate::state::State;
 use crate::wayland::seat::{OfferData, SourceData};
+use crate::wayland::strings::LONGEST_NAME;
 
 const ACTIONS_SINCE: u32 = 3;
 
@@ -247,6 +248,7 @@ impl State {
         let Some(target) = drag.target.as_mut() else {
             return;
         };
+        let mime_type = mime_type.filter(|mime_type| mime_type.len() <= LONGEST_NAME);
         target.accepted.clone_from(&mime_type);
         if let Some(source) = &drag.source {
             source.target(mime_type);
