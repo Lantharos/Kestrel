@@ -131,7 +131,7 @@ pub(crate) struct Windows(Vec<Picture>);
 
 impl State {
     pub(crate) fn changed_windows(&mut self, elements: &[Element]) {
-        if self.visuals.windows.0.is_empty() {
+        if self.visuals.windows.is_empty() {
             return;
         }
         for element in elements {
@@ -157,6 +157,10 @@ impl State {
 }
 
 impl Windows {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(crate) fn compose(
         &mut self,
         renderer: &mut Renderer,

@@ -149,6 +149,12 @@ impl Visuals {
             )
             .is_err();
     }
+    pub(crate) fn nothing_shown(&self) -> bool {
+        self.layers.is_empty()
+            && self.warps.is_empty()
+            && self.sprites.is_empty()
+            && self.windows.is_empty()
+    }
     pub(crate) fn layers_empty(&self) -> bool {
         self.layers.is_empty()
     }

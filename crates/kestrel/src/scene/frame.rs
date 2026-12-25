@@ -280,7 +280,7 @@ impl State {
             }
         }
         self.changed_windows(&elements);
-        let (mut damage, layout_changed) = self.scene_damage(&elements);
+        let (mut damage, layout_changed) = self.scene_damage(&elements, wallpaper);
         if self.scene.scheme != self.scheme {
             self.scene.scheme = self.scheme;
             damage.extend(
@@ -363,16 +363,8 @@ impl State {
                     below += 1;
                 }
                 let shape = element
-                    .look
-                    .zip(element.outline())
-                    .and_then(|(look, area)| {
-                        let scale = match element.shaped {
-                            Some(_) => 1.0,
-                            None => element.motion.smaller_scale(),
-                        };
-                        look.shape(area, scale)
-                    });
-                let shape = shape.map(|shape| placed_shape(shape, origin, scale));
+                    .shape()
+                    .map(|shape| placed_shape(shape, origin, scale));
                 let effect = if target_windows || !self.motions.ghosts.is_empty() {
                     self.transition_effect(element)
                 } else {

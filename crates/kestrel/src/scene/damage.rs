@@ -74,8 +74,13 @@ impl State {
         }
     }
 
-    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
+    pub(super) fn scene_damage(
+        &mut self,
+        elements: &[Element],
+        wallpaper: usize,
+    ) -> (Vec<Rect>, bool) {
         let mut damage = Vec::new();
+        let buried = self.buried(elements, wallpaper);
         let same_layout = self.scene.elements.len() == elements.len()
             && self.scene.elements.iter().zip(elements).all(|(old, new)| {
                 key(old) == key(new)
@@ -90,8 +95,10 @@ impl State {
                     && old.glass == new.glass
             });
         if same_layout {
-            for element in elements {
-                self.element_damage(element, &mut damage);
+            for (index, element) in elements.iter().enumerate() {
+                if !buried.contains(&index) {
+                    self.element_damage(element, &mut damage);
+                }
             }
             self.settle_surfaces();
             return (damage, false);
@@ -102,7 +109,7 @@ impl State {
             .iter()
             .map(|element| (key(element), element))
             .collect();
-        for element in elements {
+        for (index, element) in elements.iter().enumerate() {
             match previous.get(&key(element)) {
                 None => damage.push(element.bounds()),
                 Some(old)
@@ -119,6 +126,7 @@ impl State {
                     damage.push(element.bounds());
                 }
                 Some(old) if old.glass != element.glass => damage.push(element.bounds()),
+                Some(_) if buried.contains(&index) => {}
                 Some(_) => self.element_damage(element, &mut damage),
             }
         }

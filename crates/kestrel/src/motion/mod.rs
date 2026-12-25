@@ -53,6 +53,15 @@ pub(crate) struct Motions {
     pub(crate) now: Option<Instant>,
 }
 
+impl Motions {
+    pub(crate) fn still(&self) -> bool {
+        self.windows.is_empty()
+            && self.ghosts.is_empty()
+            && self.peek.is_none()
+            && self.morphs.is_empty()
+    }
+}
+
 impl State {
     pub(crate) fn animate(&mut self, id: &ObjectId, kind: Kind) {
         let now = Instant::now();

@@ -85,11 +85,13 @@ impl State {
                         } else {
                             screen.rect()
                         };
-                        let area = element.bounds().intersect(reach);
+                        let area = element.shown().bounds().intersect(reach);
                         !area.is_empty() && !covered.covers(area)
                     });
                 if index > first {
-                    self.cover_opaque(element, &mut covered);
+                    for rect in self.opaque_part(element) {
+                        covered.add(rect);
+                    }
                 }
                 visible.then_some(&element.surface)
             })
@@ -155,32 +157,47 @@ impl State {
         solid
     }
 
-    fn cover_opaque(&self, element: &Element, covered: &mut Region) {
-        let plain = element.motion.opacity >= 1.0
-            && element.shown() == Area::of(element.rect)
-            && element
-                .look
-                .is_none_or(|look| !look.rounded() && look.see_through.is_none());
-        let Some(surface) = self
-            .surfaces
-            .get(&element.surface)
-            .filter(|_| plain && element.copy.is_none())
-        else {
-            return;
+    fn opaque_part(&self, element: &Element) -> Vec<Rect> {
+        match element.lane {
+            Some(_) => Vec::new(),
+            None => self.solid(element, element.shape(), |area| area),
+        }
+    }
+
+    pub(super) fn buried(&self, elements: &[Element], wallpaper: usize) -> Vec<usize> {
+        let changed = |element: &Element| {
+            element.live()
+                && self
+                    .surfaces
+                    .get(&element.surface)
+                    .is_some_and(|surface| !surface.damage.is_empty())
         };
-        let whole = surface.content.is_some_and(|content| {
-            content.texture == element.texture
-                && self.renderer.textures.get(content.texture).format.opaque
-        });
-        if whole {
-            covered.add(element.rect);
-            return;
+        let mut buried = Vec::new();
+        let Some(lowest) = elements[wallpaper..]
+            .iter()
+            .position(changed)
+            .filter(|_| self.motions.still() && self.visuals.nothing_shown())
+        else {
+            return buried;
+        };
+        let blended = i32::from(self.outputs.iter().any(|o| o.scale.fract() != 0.0));
+        let mut covered = Region::default();
+        for (index, element) in elements.iter().enumerate().skip(wallpaper + lowest).rev() {
+            if changed(element) && covered.covers(element.shown().bounds()) {
+                buried.push(index);
+            }
+            match element.glass.as_ref().filter(|glass| !glass.wallpaper) {
+                Some(glass) => {
+                    let reach = glass.material.reach(self.glass_choice.rina_frost);
+                    covered.subtract(element.bounds().grow(reach));
+                }
+                None => {
+                    for rect in self.opaque_part(element) {
+                        covered.add(rect.inset(blended));
+                    }
+                }
+            }
         }
-        for rect in surface.opaque.iter().flat_map(Region::rects) {
-            covered.add(
-                rect.translate(element.origin().0, element.origin().1)
-                    .intersect(element.rect),
-            );
-        }
+        buried
     }
 }

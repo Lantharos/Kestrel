@@ -25,7 +25,7 @@ pub(crate) use planes::Lifted;
 pub(crate) use tile_preview::TilePreview;
 
 use crate::rect::{Area, Rect};
-use crate::render::{Frosting, GlassPiece, Material, TextureId};
+use crate::render::{Frosting, GlassPiece, Material, Shape, TextureId};
 use crate::seat::Cursor;
 use crate::settings::Scheme;
 use crate::state::State;
@@ -123,6 +123,14 @@ impl Element {
             self.shaped
                 .unwrap_or_else(|| self.motion.apply(Area::of(look.frame))),
         )
+    }
+
+    fn shape(&self) -> Option<Shape> {
+        let scale = match self.shaped {
+            Some(_) => 1.0,
+            None => self.motion.smaller_scale(),
+        };
+        self.look?.shape(self.outline()?, scale)
     }
 
     pub(crate) fn bounds(&self) -> Rect {
