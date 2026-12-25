@@ -44,6 +44,7 @@ impl State {
                 Some(content) if matches!(surface.attached, Some(Attached::Shm(_))) => {
                     let (width, height) = content.buffer_size;
                     surface.upload = vec![Rect::new(0, 0, width as i32, height as i32)];
+                    surface.stalled = false;
                 }
                 _ => {}
             }
