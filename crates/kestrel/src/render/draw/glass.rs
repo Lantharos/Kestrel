@@ -168,6 +168,7 @@ impl Draw<'_> {
     ) {
         if self.blur.is_none() {
             self.tint(glass, pieces);
+            self.scissor(region);
             return;
         }
         if glass.wallpaper {
@@ -217,39 +218,16 @@ impl Draw<'_> {
         self.scissor(region);
     }
 
-    fn tint(&self, glass: &GlassDraw, pieces: &[GlassCut]) {
+    fn tint(&mut self, glass: &GlassDraw, pieces: &[GlassCut]) {
         let [red, green, blue] = glass.tint;
-        let color = vk::ClearAttachment::default()
-            .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .clear_value(vk::ClearValue {
-                color: vk::ClearColorValue {
-                    float32: [red, green, blue, 1.0],
-                },
-            });
-        let rects: Vec<_> = pieces
-            .iter()
-            .filter(|piece| piece.shade.is_none())
-            .map(|piece| vk::ClearRect {
-                rect: vk::Rect2D {
-                    offset: vk::Offset2D {
-                        x: piece.rect.x0,
-                        y: piece.rect.y0,
-                    },
-                    extent: vk::Extent2D {
-                        width: piece.rect.width() as u32,
-                        height: piece.rect.height() as u32,
-                    },
-                },
-                base_array_layer: 0,
-                layer_count: 1,
-            })
-            .collect();
-        unsafe {
-            self.renderer
-                .gpu
-                .device
-                .cmd_clear_attachments(self.cmd, &[color], &rects)
-        };
+        self.bind_pipeline(self.renderer.pipelines.tint);
+        self.panes(
+            glass,
+            pieces,
+            [0.0; 2],
+            [red, green, blue, glass.opacity],
+            [0.0; 2],
+        );
     }
 
     fn blurred(
@@ -289,7 +267,6 @@ impl Draw<'_> {
         glass: &GlassDraw,
         pieces: &[GlassCut],
     ) {
-        let size = self.size;
         let (pipeline, color, blend) = match glass.material {
             Material::Maris => (self.renderer.pipelines.maris, glass.tint, glass.blend),
             _ => (self.renderer.pipelines.glass, glass.shade, [0.0; 2]),
@@ -315,6 +292,21 @@ impl Draw<'_> {
             self.renderer.textures.get(grain).view,
             false,
         );
+        self.panes(glass, pieces, texel, color, blend);
+        if glass.material == Material::Luca {
+            self.outlines(level, texel, color, pieces, glass.wallpaper_shift);
+        }
+    }
+
+    fn panes(
+        &self,
+        glass: &GlassDraw,
+        pieces: &[GlassCut],
+        texel: [f32; 2],
+        color: [f32; 4],
+        blend: [f32; 2],
+    ) {
+        let size = self.size;
         let fluid = glass.drop.map(|drop| {
             let (bridge, axis) = drop.geometry();
             let pane = glass.pieces[0];
@@ -341,9 +333,6 @@ impl Draw<'_> {
             params.blend = blend;
             params.wallpaper_shift = glass.wallpaper_shift;
             self.push(bytemuck::bytes_of(&params));
-        }
-        if glass.material == Material::Luca {
-            self.outlines(level, texel, color, pieces, glass.wallpaper_shift);
         }
     }
 

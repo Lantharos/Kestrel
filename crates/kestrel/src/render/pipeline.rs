@@ -101,6 +101,7 @@ pub(crate) struct Pipelines {
     pub(crate) glass: vk::Pipeline,
     pub(crate) outline: vk::Pipeline,
     pub(crate) maris: vk::Pipeline,
+    pub(crate) tint: vk::Pipeline,
     pub(crate) rina: vk::Pipeline,
     pub(crate) shadow: vk::Pipeline,
     pub(crate) sampler: vk::Sampler,
@@ -261,8 +262,18 @@ impl Pipelines {
             c"fs_maris",
             true,
         );
+        let tint = stages(
+            device,
+            layout,
+            format,
+            blur_module,
+            blur_module,
+            c"fs_tint",
+            true,
+        );
         unsafe { device.destroy_shader_module(blur_module, None) };
         let (down, up, glass, outline, maris) = (down?, up?, glass?, outline?, maris?);
+        let tint = tint?;
 
         Ok(Self {
             surface,
@@ -274,6 +285,7 @@ impl Pipelines {
             glass,
             outline,
             maris,
+            tint,
             rina: pipeline(gpu, layout, format, RINA_SPIRV, c"fs_main", true)?,
             shadow: pipeline(gpu, layout, format, SHADOW_SPIRV, c"fs_main", true)?,
             set_layout,
@@ -295,6 +307,7 @@ impl Pipelines {
                 self.glass,
                 self.outline,
                 self.maris,
+                self.tint,
                 self.rina,
                 self.shadow,
             ] {
