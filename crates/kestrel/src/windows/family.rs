@@ -224,13 +224,14 @@ impl State {
         {
             self.focus(Some(focused));
         }
+        self.workspaces.dirty = true;
         self.damaged = true;
     }
 
     pub(crate) fn dialogs_follow(&mut self) {
         for index in 0..self.windows.stack.len() {
             let dialog = &self.windows.stack[index];
-            if !dialog.modal || !dialog.mapped {
+            if !dialog.modal || !dialog.mapped || dialog.maximized || dialog.fullscreen {
                 continue;
             }
             let frame = dialog
@@ -238,19 +239,18 @@ impl State {
                 .as_ref()
                 .and_then(|parent| self.target_frame(parent));
             let dialog = &mut self.windows.stack[index];
-            if let (Some(from), Some(to)) = (dialog.parent_frame, frame) {
-                let (x, y) = shift_between(from, to);
-                dialog.position.0 += x;
-                dialog.position.1 += y;
+            if let (Some(from), Some(to)) = (dialog.parent_frame.map(center), frame.map(center)) {
+                dialog.position.0 += to.0 - from.0;
+                dialog.position.1 += to.1 - from.1;
             }
             dialog.parent_frame = frame;
         }
     }
 }
 
-fn shift_between(from: Rect, to: Rect) -> (i32, i32) {
+fn center(frame: Rect) -> (i32, i32) {
     (
-        (to.x0 + to.x1 - from.x0 - from.x1) / 2,
-        (to.y0 + to.y1 - from.y0 - from.y1) / 2,
+        (frame.x0 + frame.x1).div_euclid(2),
+        (frame.y0 + frame.y1).div_euclid(2),
     )
 }
