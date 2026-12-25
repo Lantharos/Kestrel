@@ -72,6 +72,9 @@ impl State {
                         self.boards.touches.taken = true;
                         self.cancel_client_touches();
                     }
+                    if self.touch_grab().is_some() {
+                        self.finish_grab(true);
+                    }
                     return true;
                 }
                 t.taken
