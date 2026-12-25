@@ -4,6 +4,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
 
 use rustix::io::FdFlags;
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
@@ -22,6 +23,7 @@ pub(crate) struct Process {
     pub(crate) exited: OwnedFd,
     pub(crate) ready: OwnedFd,
     pub(crate) wm: Option<UnixStream>,
+    pub(super) started: Instant,
 }
 
 impl Process {
@@ -73,6 +75,7 @@ impl Process {
             exited,
             ready,
             wm: Some(UnixStream::from(wm)),
+            started: Instant::now(),
         })
     }
 }
