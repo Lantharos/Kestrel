@@ -131,7 +131,6 @@ impl Wm {
                 atoms._NET_WM_STATE_ABOVE,
                 atoms._NET_WM_STATE_DEMANDS_ATTENTION,
                 atoms._NET_WM_MOVERESIZE,
-                atoms._NET_FRAME_EXTENTS,
             ],
         )?;
         for selection in [atoms.WM_S0, atoms._NET_WM_CM_S0] {
