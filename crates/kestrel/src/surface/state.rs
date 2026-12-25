@@ -7,6 +7,7 @@ use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback};
 use crate::gpu::Timeline;
 use crate::rect::Rect;
 use crate::surface::{PendingTiming, Region, Shows};
+use crate::windows::LayerState;
 
 #[derive(Clone)]
 pub(crate) struct SyncPoint {
@@ -62,6 +63,21 @@ pub(crate) enum PreviewChange {
     Gone,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RoleChange {
+    pub(crate) geometry: Option<Rect>,
+    pub(crate) acked: Option<u32>,
+    pub(crate) layer: Option<LayerState>,
+}
+
+impl RoleChange {
+    fn merge(&mut self, newer: Self) {
+        self.geometry = newer.geometry.or(self.geometry);
+        self.acked = newer.acked.or(self.acked);
+        self.layer = newer.layer.or(self.layer);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Pending {
     pub(crate) buffer: Option<Option<WlBuffer>>,
@@ -82,6 +98,7 @@ pub(crate) struct Pending {
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
     pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
     pub(crate) shows: Option<Shows>,
+    pub(crate) role: RoleChange,
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
     pub(crate) timing: PendingTiming,
@@ -133,6 +150,7 @@ impl Pending {
         if newer.viewport_destination.is_some() {
             self.viewport_destination = newer.viewport_destination;
         }
+        self.role.merge(newer.role);
         self.timing.merge(newer.timing);
         if newer.shows.is_some() {
             self.shows = newer.shows;

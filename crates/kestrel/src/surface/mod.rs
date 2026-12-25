@@ -24,7 +24,7 @@ pub(crate) use commit::Queued;
 pub(crate) use preview::WindowPreview;
 pub(crate) use region::Region;
 pub(crate) use state::{
-    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, SyncPoint, ViewportSource,
+    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, RoleChange, SyncPoint, ViewportSource,
 };
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 

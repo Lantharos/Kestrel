@@ -32,7 +32,7 @@ pub(crate) use sheet::{Sheet, SheetColor};
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::surface::Role;
+use crate::surface::{Role, RoleChange};
 use crate::wayland::toplevels::Listing;
 
 pub(crate) enum Shell {
@@ -48,7 +48,6 @@ pub(crate) struct Window {
     pub(crate) shell: Shell,
     pub(crate) position: (i32, i32),
     pub(crate) geometry: Option<Rect>,
-    pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) maximized: bool,
@@ -110,7 +109,6 @@ impl Window {
             shell,
             position: (0, 0),
             geometry: None,
-            pending_geometry: None,
             configured: false,
             mapped: false,
             maximized: false,
@@ -182,9 +180,7 @@ pub(crate) struct Popup {
     pub(crate) positioner: Positioner,
     pub(crate) placement: Rect,
     pub(crate) pending_placements: Vec<(u32, Rect)>,
-    pub(crate) acked: Option<u32>,
     pub(crate) geometry: Option<Rect>,
-    pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
@@ -195,10 +191,7 @@ pub(crate) struct Popup {
 }
 
 impl Popup {
-    pub(crate) fn apply_acked_placement(&mut self) -> bool {
-        let Some(acked) = self.acked.take() else {
-            return false;
-        };
+    pub(crate) fn apply_placement(&mut self, acked: u32) -> bool {
         let Some(index) = self
             .pending_placements
             .iter()
@@ -225,7 +218,7 @@ pub(crate) struct LayerSurface {
     pub(crate) resource: ZwlrLayerSurfaceV1,
     pub(crate) output: Option<u32>,
     pub(crate) closed: bool,
-    pub(crate) pending: LayerState,
+    pub(crate) requested: LayerState,
     pub(crate) current: LayerState,
     pub(crate) rect: Rect,
     pub(crate) configured_size: Option<(i32, i32)>,
@@ -369,14 +362,14 @@ impl Windows {
 }
 
 impl State {
-    pub(crate) fn role_committed(&mut self, id: &ObjectId, detached: bool) {
+    pub(crate) fn role_committed(&mut self, id: &ObjectId, change: RoleChange, detached: bool) {
         let Some(role) = self.surfaces.get(id).map(|surface| surface.role) else {
             return;
         };
         match role {
-            Role::Toplevel => self.toplevel_committed(id),
-            Role::Popup => self.popup_committed(id),
-            Role::Layer => self.layer_committed(id, detached),
+            Role::Toplevel => self.toplevel_committed(id, change.geometry),
+            Role::Popup => self.popup_committed(id, change),
+            Role::Layer => self.layer_committed(id, change.layer, detached),
             Role::Lock => self.lock_surface_committed(id),
             Role::Xwayland => self.xwayland_committed(id),
             Role::Sheet => {

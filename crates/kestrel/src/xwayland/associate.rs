@@ -76,7 +76,7 @@ impl State {
             .get(&surface)
             .is_some_and(|surface| surface.content.is_some())
         {
-            self.toplevel_committed(&surface);
+            self.toplevel_committed(&surface, None);
         }
     }
 

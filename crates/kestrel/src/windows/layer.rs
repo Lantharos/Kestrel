@@ -176,7 +176,12 @@ impl State {
         }
     }
 
-    pub(crate) fn layer_committed(&mut self, id: &ObjectId, detached: bool) {
+    pub(crate) fn layer_committed(
+        &mut self,
+        id: &ObjectId,
+        state: Option<LayerState>,
+        detached: bool,
+    ) {
         let has_content = self
             .surfaces
             .get(id)
@@ -184,8 +189,9 @@ impl State {
         let Some(layer) = self.windows.layer_mut(id) else {
             return;
         };
-        let changed = layer.current != layer.pending || !layer.committed;
-        layer.current = layer.pending;
+        let state = state.unwrap_or(layer.current);
+        let changed = layer.current != state || !layer.committed;
+        layer.current = state;
         layer.committed = true;
         let was_mapped = layer.mapped;
         layer.mapped = has_content && layer.configured_size.is_some() && !layer.closed;

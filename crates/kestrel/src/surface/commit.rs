@@ -247,7 +247,7 @@ impl State {
             surface.queue_upload(buffer_damage);
         }
         self.apply_children(id);
-        self.role_committed(id, detached);
+        self.role_committed(id, pending.role, detached);
         if shows_changed {
             self.window_state_changed(id);
         }

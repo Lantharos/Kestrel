@@ -9,7 +9,7 @@ use crate::state::State;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {
-    pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
+    pub(crate) fn toplevel_committed(&mut self, id: &ObjectId, geometry: Option<Rect>) {
         let Some(surface) = self.surfaces.get(id) else {
             return;
         };
@@ -18,6 +18,7 @@ impl State {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
+        window.geometry = geometry.or(window.geometry);
         if !window.configured {
             if has_content && let Shell::Xdg { xdg_surface, .. } = &window.shell {
                 xdg_surface.post_error(
@@ -35,9 +36,6 @@ impl State {
             }
             self.configure_window(id);
             return;
-        }
-        if let Some(geometry) = window.pending_geometry.take() {
-            window.geometry = Some(geometry);
         }
         if window.activated
             && !window.game

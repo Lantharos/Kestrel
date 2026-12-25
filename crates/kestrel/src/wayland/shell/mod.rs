@@ -184,21 +184,21 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for State {
                     );
                     return;
                 }
-                let geometry = Some(Rect::new(x, y, width, height));
-                if let Some(window) = state.windows.window_mut(surface) {
-                    window.pending_geometry = geometry;
-                } else if let Some(popup) = state.windows.popup_mut(surface) {
-                    popup.pending_geometry = geometry;
-                } else {
+                if state.windows.window(surface).is_none() && state.windows.popup(surface).is_none()
+                {
                     resource.post_error(
                         xdg_surface::Error::NotConstructed,
                         "the surface has no role",
                     );
+                    return;
+                }
+                if let Some(surface) = state.surfaces.get_mut(surface) {
+                    surface.pending.role.geometry = Some(Rect::new(x, y, width, height));
                 }
             }
             xdg_surface::Request::AckConfigure { serial } => {
-                if let Some(popup) = state.windows.popup_mut(surface) {
-                    popup.acked = Some(serial);
+                if let Some(surface) = state.surfaces.get_mut(surface) {
+                    surface.pending.role.acked = Some(serial);
                 }
             }
             _ => {}
