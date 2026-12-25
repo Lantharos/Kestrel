@@ -45,6 +45,7 @@ impl State {
             for output in &mut self.outputs {
                 output.damage_all();
             }
+            self.retry_displays();
         }
         for follower in &self.display_power.followers {
             follower.mode(mode(on));
