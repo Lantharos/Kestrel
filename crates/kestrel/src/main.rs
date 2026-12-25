@@ -38,6 +38,7 @@ use std::process::ExitCode;
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn main() -> ExitCode {
+    luft_dbus::panics::report();
     match options::Options::parse(std::env::args().skip(1)).and_then(event_loop::run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

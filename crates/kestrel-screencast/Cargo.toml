@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 gbm = { version = "0.18", default-features = false }
 kestrel-protocols = { workspace = true, features = ["client"] }
+luft-dbus.workspace = true
 pipewire = { workspace = true, features = ["v0_3_34"] }
 png.workspace = true
 rustix.workspace = true

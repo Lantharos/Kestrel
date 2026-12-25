@@ -782,6 +782,7 @@ dependencies = [
  "libpulse-binding",
  "libpulse-simple-binding",
  "libseat",
+ "luft-dbus",
  "luft-dbus-macros",
  "luft-i18n",
  "luft-identity",
@@ -824,6 +825,7 @@ version = "0.1.0"
 dependencies = [
  "gbm",
  "kestrel-protocols",
+ "luft-dbus",
  "pipewire",
  "png",
  "rustix",
