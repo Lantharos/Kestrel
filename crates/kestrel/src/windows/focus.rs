@@ -141,7 +141,7 @@ impl State {
             .and_then(|id| self.windows.window(id))
             .is_some_and(Window::hidden)
         {
-            self.focus(None);
+            self.focus(self.windows.next_focus().cloned());
         }
     }
 
