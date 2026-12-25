@@ -3,11 +3,15 @@ use std::os::fd::{AsFd, IntoRawFd, OwnedFd};
 use ash::vk;
 use ash::vk::TaggedStructure;
 
+use rustix::fs::{SeekFrom, seek};
+
 use crate::Error;
 use crate::gpu::Gpu;
 use crate::render::texture::{
     CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures,
 };
+
+const LINEAR: u64 = 0;
 
 pub(crate) struct DmabufPlane {
     pub(crate) fd: OwnedFd,
@@ -20,6 +24,14 @@ pub(crate) struct DmabufParams {
     pub(crate) fourcc: u32,
     pub(crate) modifier: u64,
     pub(crate) planes: Vec<DmabufPlane>,
+}
+
+impl DmabufParams {
+    pub(crate) fn reaches_past_its_end(&self) -> bool {
+        let plane = &self.planes[0];
+        let end = u64::from(plane.offset) + u64::from(plane.stride) * u64::from(self.size.1);
+        self.modifier == LINEAR && seek(&plane.fd, SeekFrom::End(0)).is_ok_and(|size| end > size)
+    }
 }
 
 impl Textures {
@@ -48,6 +60,7 @@ pub(crate) fn import_capture_target(gpu: &Gpu, params: &DmabufParams) -> Result<
 
 fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Result<Texture, Error> {
     let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
+    gpu.fits(params.size)?;
     if !shares_one_buffer(&params.planes)? {
         return Err("dmabuf planes from separate buffers are not supported".into());
     }
@@ -88,7 +101,7 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
             None,
         )?
     };
-    let memory = match import_memory(gpu, image, &params.planes[0].fd) {
+    let memory = match import_memory(gpu, image, params) {
         Ok(memory) => memory,
         Err(error) => {
             unsafe { device.destroy_image(image, None) };
@@ -116,9 +129,13 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
     })
 }
 
-fn import_memory(gpu: &Gpu, image: vk::Image, fd: &OwnedFd) -> Result<vk::DeviceMemory, Error> {
+fn import_memory(
+    gpu: &Gpu,
+    image: vk::Image,
+    params: &DmabufParams,
+) -> Result<vk::DeviceMemory, Error> {
     let device = &gpu.device;
-    let fd = fd.try_clone()?;
+    let fd = params.planes[0].fd.try_clone()?;
     let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
     unsafe {
         gpu.memory_fd.get_memory_fd_properties(
@@ -128,6 +145,9 @@ fn import_memory(gpu: &Gpu, image: vk::Image, fd: &OwnedFd) -> Result<vk::Device
         )?
     };
     let mut requirements = unsafe { device.get_image_memory_requirements(image) };
+    if params.modifier != LINEAR && requirements.size > seek(&fd, SeekFrom::End(0))? {
+        return Err("the dmabuf is too small for its picture".into());
+    }
     requirements.memory_type_bits &= fd_properties.memory_type_bits;
     let memory_type = gpu.memory_type(requirements, vk::MemoryPropertyFlags::empty())?;
     let mut import = vk::ImportMemoryFdInfoKHR::default()

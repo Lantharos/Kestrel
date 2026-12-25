@@ -17,13 +17,7 @@ impl OwnedImage {
         format: vk::Format,
         usage: vk::ImageUsageFlags,
     ) -> Result<Self, Error> {
-        if size.0.max(size.1) > gpu.largest_image {
-            return Err(format!(
-                "a {}x{} image is larger than the GPU allows",
-                size.0, size.1
-            )
-            .into());
-        }
+        gpu.fits(size)?;
         let image = unsafe {
             gpu.device.create_image(
                 &vk::ImageCreateInfo::default()
@@ -84,6 +78,13 @@ impl OwnedImage {
 }
 
 impl Gpu {
+    pub(crate) fn fits(&self, (width, height): (u32, u32)) -> Result<(), Error> {
+        if width.max(height) > self.largest_image {
+            return Err(format!("a {width}x{height} image is larger than the GPU allows").into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn view_of(
         &self,
         image: vk::Image,
