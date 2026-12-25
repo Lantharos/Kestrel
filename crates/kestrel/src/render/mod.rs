@@ -96,7 +96,12 @@ pub(crate) struct TitlebarEdge {
 
 impl DrawItem {
     pub(crate) fn textures(&self) -> impl Iterator<Item = TextureId> {
-        std::iter::once(self.texture).chain(self.edge.map(|edge| edge.texture))
+        let effects = self.effect.iter().flat_map(|effect| {
+            std::iter::once(effect).chain(effect.passes.iter().map(|(_, pass)| pass))
+        });
+        std::iter::once(self.texture)
+            .chain(self.edge.map(|edge| edge.texture))
+            .chain(effects.flat_map(|effect| effect.pictures.iter().copied()))
     }
 
     pub(crate) fn plain(texture: TextureId, destination: Area, source: [f32; 4]) -> Self {
