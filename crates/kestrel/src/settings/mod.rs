@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gvdb::read::File;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use rustix::io::Errno;
 use zvariant::Value;
 
 use crate::Error;
@@ -34,6 +35,8 @@ const KESTREL: &str = "com.lantharos.luft";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 const DEFAULT_LAYOUT: &str = "us";
+const POLICY_FOLDER: &str = "/etc/dconf/db";
+const POLICY: &str = "/etc/dconf/db/luft_policy";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Animations {
@@ -114,6 +117,7 @@ pub(crate) struct Sources {
 pub(crate) struct Settings {
     inotify: OwnedFd,
     database: PathBuf,
+    policy: Option<File<'static>>,
     user: Option<File<'static>>,
     schemas: Schemas,
 }
@@ -134,8 +138,13 @@ impl Settings {
                 | WatchFlags::DELETE
                 | WatchFlags::MOVED_FROM,
         )?;
+        match inotify::add_watch(&inotify, POLICY_FOLDER, WatchFlags::MOVED_TO) {
+            Ok(_) | Err(Errno::NOENT) => {}
+            Err(error) => return Err(error.into()),
+        }
         Ok(Self {
             inotify,
+            policy: File::from_file(Path::new(POLICY)).ok(),
             user: File::from_file(&database).ok(),
             database,
             schemas: Schemas::open(),
@@ -149,14 +158,18 @@ impl Settings {
     pub(crate) fn drain(&mut self) {
         let mut buffer = [0u8; 4096];
         while rustix::io::read(&self.inotify, &mut buffer).is_ok_and(|read| read > 0) {}
+        self.policy = File::from_file(Path::new(POLICY)).ok();
         self.user = File::from_file(&self.database).ok();
     }
 
     fn value_at(&self, schema: &str, path: &str, key: &str) -> Option<Value<'static>> {
-        self.user
-            .as_ref()
-            .and_then(|file| file.hash_table().ok())
-            .and_then(|table| table.get_value(path).ok()?.try_into_owned().ok())
+        self.policy
+            .iter()
+            .chain(&self.user)
+            .find_map(|file| {
+                let table = file.hash_table().ok()?;
+                table.get_value(path).ok()?.try_into_owned().ok()
+            })
             .map(Value::from)
             .or_else(|| self.schemas.default(schema, key))
     }

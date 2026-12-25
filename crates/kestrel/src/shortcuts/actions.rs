@@ -24,48 +24,42 @@ pub(crate) enum Action {
 }
 
 const WM: &str = "org.gnome.desktop.wm.keybindings";
-const MUTTER: &str = "org.gnome.mutter.keybindings";
-const MUTTER_WAYLAND: &str = "org.gnome.mutter.wayland.keybindings";
+const LUFT: &str = "com.lantharos.luft.keybindings";
 
 const BINDINGS: [(&str, &str, Action, &[&str]); 15] = [
     (
-        "com.lantharos.luft.keybindings",
+        LUFT,
         "board-zoom-in",
         Action::BoardZoomIn,
         &["<Super>equal", "<Super>KP_Add"],
     ),
     (
-        "com.lantharos.luft.keybindings",
+        LUFT,
         "board-zoom-out",
         Action::BoardZoomOut,
         &["<Super>minus", "<Super>KP_Subtract"],
     ),
     (
-        "com.lantharos.luft.keybindings",
+        LUFT,
         "board-enter-window",
         Action::BoardEnter,
         &["<Super>Return", "<Super>KP_Enter"],
     ),
+    (LUFT, "board-fit", Action::BoardFit, &["<Super>0"]),
     (
-        "com.lantharos.luft.keybindings",
-        "board-fit",
-        Action::BoardFit,
-        &["<Super>0"],
-    ),
-    (
-        "com.lantharos.luft.keybindings",
+        LUFT,
         "relight-displays",
         Action::Relight,
         &["<Super><Control><Shift>b"],
     ),
     (
-        MUTTER,
+        LUFT,
         "toggle-tiled-left",
         Action::SnapLeft,
         &["<Super>Left"],
     ),
     (
-        MUTTER,
+        LUFT,
         "toggle-tiled-right",
         Action::SnapRight,
         &["<Super>Right"],
@@ -88,7 +82,7 @@ const BINDINGS: [(&str, &str, Action, &[&str]); 15] = [
         &["<Super>Down", "<Alt>F5"],
     ),
     (
-        MUTTER_WAYLAND,
+        LUFT,
         "restore-shortcuts",
         Action::RestoreShortcuts,
         &["<Super>Escape"],

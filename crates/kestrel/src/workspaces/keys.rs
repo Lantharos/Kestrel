@@ -18,8 +18,7 @@ pub(crate) enum WorkspaceKey {
 
 const WM: &str = "org.gnome.desktop.wm.keybindings";
 const KESTREL: &str = "com.lantharos.luft.keybindings";
-const NUMBERED: usize = 12;
-const SHELL_NUMBERED: usize = 10;
+const NUMBERED: usize = 10;
 
 pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, WorkspaceKey)> {
     let fixed: [(&str, WorkspaceKey, &[&str]); 6] = [
@@ -91,29 +90,23 @@ pub(crate) fn read(settings: &Settings) -> Vec<(Accelerator, WorkspaceKey)> {
     }
     for number in 1..=NUMBERED {
         let target = Target::Number(number - 1);
+        let digit = format!("<Super>{}", number % 10);
+        let (switch, move_window): (&[&str], &[&str]) = if number == 1 {
+            (&[digit.as_str(), "<Super>Home"], &["<Super><Shift>Home"])
+        } else {
+            (&[digit.as_str()], &[])
+        };
         bind(
-            WM,
-            &format!("switch-to-workspace-{number}"),
+            KESTREL,
+            &format!("workspace-{number}"),
             WorkspaceKey::Switch(target),
-            if number == 1 { &["<Super>Home"] } else { &[] },
+            switch,
         );
         bind(
             WM,
             &format!("move-to-workspace-{number}"),
             WorkspaceKey::Move(target),
-            if number == 1 {
-                &["<Super><Shift>Home"]
-            } else {
-                &[]
-            },
-        );
-    }
-    for number in 1..=SHELL_NUMBERED {
-        bind(
-            KESTREL,
-            &format!("workspace-{number}"),
-            WorkspaceKey::Switch(Target::Number(number - 1)),
-            &[&format!("<Super>{}", number % 10)],
+            move_window,
         );
     }
     bindings

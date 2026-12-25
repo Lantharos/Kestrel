@@ -103,6 +103,12 @@ impl State {
         }
     }
 
+    pub(super) fn cancel_trial(&mut self) {
+        if let Some(trial) = self.trials.take() {
+            trial.configuration.cancelled();
+        }
+    }
+
     fn finish_trial(&mut self) {
         let tried = self
             .trials

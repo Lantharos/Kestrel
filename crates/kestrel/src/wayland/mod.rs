@@ -25,7 +25,7 @@ use wayland_server::DisplayHandle;
 pub(crate) use clients::{ClientState, Flusher, MOST_UNSENT, unconfined};
 pub(crate) use core::DmabufFeedback;
 pub(crate) use display::DisplayPower;
-pub(crate) use displays::{DisplayManager, Trials};
+pub(crate) use displays::{DisplayManager, Hold, Trials};
 pub(crate) use socket::Listener;
 
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &crate::trust::Permitted) {
