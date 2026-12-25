@@ -74,8 +74,9 @@ impl Renderer {
                 *rect = rect.grow(reach).intersect(full);
             }
         }
-        let panes = glass::panes(items, full);
-        glass::spread_damage(&panes, &mut damage);
+        let panes = glass::panes(&self.textures, items, full, clear);
+        let kept = glass::kept(&panes, view.blur.as_ref().filter(|_| !flat));
+        glass::spread_damage(&panes, &kept, &mut damage);
         let changed: Damage = damage.iter().copied().collect();
         let frame_number = view.history.record(changed.clone());
         let mut captured = true;
@@ -102,7 +103,8 @@ impl Renderer {
         let rendered = view.targets[index]
             .rendered
             .filter(|&frame| frame >= view.last_recolor);
-        let mut missed = glass::spread_regions(&panes, view.history.since(rendered, full));
+        let kept = glass::kept(&panes, view.blur.as_ref().filter(|_| !flat));
+        let mut missed = view.history.since(rendered, full);
         let output = TargetDraw::new(&self.gpu, view, index, readbacks)?;
         let tone = view.tone.map(|tone| {
             let texture = self.textures.get_mut(tone);
@@ -111,12 +113,10 @@ impl Renderer {
         });
         if view.transform == Transform::Normal && spin.is_none() && tone.is_none() {
             view.canvas_stale = view.canvas.is_some();
-            Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat)).record(
-                items,
-                output,
-                missed.regions(),
-                clear,
-            );
+            missed = glass::spread_regions(&panes, kept, missed);
+            let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat));
+            draw.panes = &panes;
+            draw.record(items, output, missed.regions(), clear);
         } else {
             if view.canvas.is_none() {
                 view.canvas = Some(Level::new(&self.gpu, logical, view.format.vk, CANVAS)?);
@@ -127,7 +127,7 @@ impl Renderer {
             let paint = if fresh || spin.is_some() {
                 Damage::whole(full)
             } else {
-                glass::spread_regions(&panes, changed)
+                glass::spread_regions(&panes, kept, changed)
             };
             let map = |rect| map_rect(view.transform, rect, (logical.0 as i32, logical.1 as i32));
             missed.map(map);
@@ -138,6 +138,7 @@ impl Renderer {
                 size: view.size,
             };
             let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat));
+            draw.panes = &panes;
             if !paint.regions().is_empty() {
                 draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
             }
@@ -189,10 +190,12 @@ impl Renderer {
         let paint = if fresh {
             Damage::whole(full)
         } else {
-            glass::spread_regions(panes, view.history.since(Some(*rendered), full))
+            let missed = view.history.since(Some(*rendered), full);
+            glass::spread_regions(panes, vec![false; panes.len()], missed)
         };
         let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat));
         draw.capturing = true;
+        draw.panes = panes;
         if !paint.regions().is_empty() {
             draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
         }

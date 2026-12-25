@@ -19,6 +19,7 @@ use ash::vk;
 use crate::gpu::color_range;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
+use crate::render::glass::Pane;
 use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
 use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
 use crate::render::{DrawItem, Renderer, Shape};
@@ -47,6 +48,7 @@ pub(super) const fn access(
 
 pub(crate) struct Draw<'a> {
     pub(super) capturing: bool,
+    pub(super) panes: &'a [Pane],
     renderer: &'a mut Renderer,
     cmd: vk::CommandBuffer,
     output: (u32, u32),
@@ -102,6 +104,7 @@ impl<'a> Draw<'a> {
             renderer,
             cmd,
             capturing: false,
+            panes: &[],
             output: size,
             size,
             blur,
@@ -198,11 +201,15 @@ impl<'a> Draw<'a> {
         regions: &[Rect],
         clear: [f32; 4],
     ) {
-        let visible: Vec<(Rect, Vec<&DrawItem>)> = regions
+        let visible: Vec<(Rect, Vec<(usize, &DrawItem)>)> = regions
             .iter()
             .map(|&region| (region, self.visible(items, region)))
             .collect();
-        let sampled = || visible.iter().flat_map(|(_, items)| items);
+        let sampled = || {
+            visible
+                .iter()
+                .flat_map(|(_, items)| items.iter().map(|(_, item)| item))
+        };
         let mut imported: Vec<TextureId> = sampled()
             .flat_map(|item| item.textures())
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
@@ -231,13 +238,13 @@ impl<'a> Draw<'a> {
         &mut self,
         image: vk::Image,
         view: vk::ImageView,
-        items: &[&DrawItem],
+        items: &[(usize, &DrawItem)],
         region: Rect,
         clear: [f32; 4],
     ) {
         let size = self.size;
         self.begin(view, size, region, Some(clear));
-        for (index, item) in items.iter().enumerate() {
+        for (index, (place, item)) in items.iter().enumerate() {
             if item
                 .effect
                 .as_ref()
@@ -272,29 +279,7 @@ impl<'a> Draw<'a> {
                     })
                     .collect();
                 if !pieces.is_empty() {
-                    let full = Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
-                    let backdrop = if glass.wallpaper
-                        || (glass.material == crate::render::Material::Rina && glass.frost == 0.0)
-                        || self.capturing
-                    {
-                        None
-                    } else {
-                        let area = if glass.material == crate::render::Material::Rina {
-                            glass.slab().intersect(full)
-                        } else {
-                            glass::bounds(&pieces)
-                        };
-                        super::backdrop::Backdrop::behind(
-                            &self.renderer.textures,
-                            &items[..index],
-                            item.shadow,
-                            glass.material,
-                            glass.frost,
-                            area,
-                            clear,
-                        )
-                    };
-                    self.glass(image, view, glass, &pieces, region, backdrop);
+                    self.glass(image, view, glass, &pieces, region, *place);
                     if item.bar && glass.wallpaper {
                         self.bar_layers(&items[..index], &pieces, region);
                     }

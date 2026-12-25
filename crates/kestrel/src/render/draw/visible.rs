@@ -11,10 +11,14 @@ pub(in crate::render) fn cut(open: &mut Vec<Rect>, solid: Rect) {
 }
 
 impl Draw<'_> {
-    pub(super) fn visible<'i>(&self, items: &'i [DrawItem], region: Rect) -> Vec<&'i DrawItem> {
+    pub(super) fn visible<'i>(
+        &self,
+        items: &'i [DrawItem],
+        region: Rect,
+    ) -> Vec<(usize, &'i DrawItem)> {
         let mut open = vec![region];
         let mut visible = Vec::new();
-        for item in items.iter().rev() {
+        for (index, item) in items.iter().enumerate().rev() {
             if open.is_empty() {
                 break;
             }
@@ -25,7 +29,7 @@ impl Draw<'_> {
             {
                 continue;
             }
-            visible.push(item);
+            visible.push((index, item));
             for &solid in &item.solid {
                 cut(&mut open, solid);
             }

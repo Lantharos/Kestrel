@@ -2,7 +2,7 @@ use crate::rect::{Area, Rect};
 use crate::render::texture::Textures;
 use crate::render::{DrawItem, Material, SeeThroughDraw, ShadowDraw, Shape};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Layer {
     edge: Option<(crate::render::TitlebarEdge, u64)>,
     revision: u64,
@@ -17,7 +17,7 @@ struct Layer {
     see_through: Option<SeeThroughDraw>,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Backdrop {
     area: Rect,
     material: Material,
@@ -29,23 +29,18 @@ pub(super) struct Backdrop {
 impl Backdrop {
     pub(super) fn behind(
         textures: &Textures,
-        below: &[&DrawItem],
+        below: &[DrawItem],
         shadow: Option<ShadowDraw>,
         material: Material,
-        frost: f32,
-        area: Rect,
+        (area, reach): (Rect, Rect),
         clear: [f32; 4],
     ) -> Option<Self> {
-        let reach = area.grow(material.reach(frost));
         let mut layers = Vec::new();
         for item in below {
-            if item.effect.is_some() {
-                return None;
-            }
             if item.bounds().intersect(reach).is_empty() {
                 continue;
             }
-            if item.glass.is_some() {
+            if item.effect.is_some() || item.glass.is_some() {
                 return None;
             }
             layers.push(Layer {

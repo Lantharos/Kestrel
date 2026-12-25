@@ -536,8 +536,11 @@ impl Renderer {
         };
         self.flush_copies();
         let glass = self.ready_glass(view, items, wallpaper, clear)?;
-        Draw::new(self, logical, view.blur.as_mut().filter(|_| glass))
-            .freeze(items, texture, clear);
+        let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
+        let panes = glass::panes(&self.textures, items, full, clear);
+        let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| glass));
+        draw.panes = &panes;
+        draw.freeze(items, texture, clear);
         Ok(Some(texture))
     }
 

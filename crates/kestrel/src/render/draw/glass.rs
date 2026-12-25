@@ -4,9 +4,9 @@ use ash::vk;
 use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
-use crate::render::backdrop::Backdrop;
 use crate::render::blur::{Level, MAX_LEVELS};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, access};
+use crate::render::glass::{Pane, blurred_area, stale};
 use crate::render::pipeline::BlurPass;
 use crate::render::{DrawItem, GlassDraw, GlassDrop, Material, Shape};
 
@@ -46,12 +46,6 @@ pub(super) struct GlassCut {
     pub(super) shade: Option<f32>,
 }
 
-pub(super) fn bounds(pieces: &[GlassCut]) -> Rect {
-    pieces
-        .iter()
-        .fold(Rect::default(), |all, piece| all.union(piece.rect))
-}
-
 pub(super) struct BlurFrame {
     pub(super) image: vk::Image,
     pub(super) view: vk::ImageView,
@@ -69,8 +63,13 @@ impl From<&Level> for BlurFrame {
 }
 
 impl Draw<'_> {
-    pub(super) fn bar_layers(&mut self, below: &[&DrawItem], pieces: &[GlassCut], region: Rect) {
-        for layer in below {
+    pub(super) fn bar_layers(
+        &mut self,
+        below: &[(usize, &DrawItem)],
+        pieces: &[GlassCut],
+        region: Rect,
+    ) {
+        for (_, layer) in below {
             if let Some((_, mask)) = layer.effect.as_ref().and_then(|effect| effect.bar_mask) {
                 for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
                     let clip = mask.rect.intersect(piece.rect);
@@ -105,10 +104,8 @@ impl Draw<'_> {
         let mut from = (source, source_size);
         for index in levels.clone() {
             let BlurFrame { image, view, size } = self.blur_frame(index);
-            let level_area = area
-                .scale_down(1 << (index + 1))
-                .grow(2)
-                .intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
+            let level_area =
+                blurred_area(area, index).intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
             areas[index] = level_area;
             let previous = if index == 0
                 && let Some(blur) = self.blur.as_mut()
@@ -164,56 +161,52 @@ impl Draw<'_> {
         glass: &GlassDraw,
         pieces: &[GlassCut],
         region: Rect,
-        backdrop: Option<Backdrop>,
+        item: usize,
     ) {
-        if self.blur.is_none() {
+        let Some(blur) = &self.blur else {
             self.tint(glass, pieces);
             self.scissor(region);
             return;
-        }
+        };
         if glass.wallpaper {
             self.frosted_glass(glass, pieces);
             self.scissor(region);
             return;
         }
-        let cached = backdrop.as_ref().is_some_and(|saved| {
-            self.blur
-                .as_ref()
-                .is_some_and(|blur| blur.retained.contains(saved))
-        });
-        if cached {
-            if glass.material == Material::Rina {
-                if glass.frost >= 1.0 {
-                    let level = &self.blur.as_ref().expect("blur images").levels[0];
-                    let (level_view, level_size) = (level.view, level.size);
-                    self.draw_rina(level_view, level_view, level_size, glass, pieces);
-                    self.scissor(region);
-                    return;
+        let retained = if self.capturing {
+            &[][..]
+        } else {
+            &blur.retained
+        };
+        let stale = stale(self.panes, item, region, retained);
+        let level = &blur.levels[0];
+        let (level_view, level_size) = (level.view, level.size);
+        match glass.material {
+            Material::Rina if stale.is_empty() && glass.frost >= 1.0 => {
+                self.draw_rina(level_view, level_view, level_size, glass, pieces);
+            }
+            Material::Rina => {
+                unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
+                self.rina(image, view, glass, pieces, region, stale.is_empty());
+            }
+            Material::Luca | Material::Maris => {
+                if !stale.is_empty() {
+                    let kept = Pane::within(&stale, region);
+                    unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
+                    self.blurred(image, view, glass, kept, region);
                 }
-            } else {
-                let level = &self.blur.as_ref().expect("blur images").levels[0];
-                let (level_view, level_size) = (level.view, level.size);
                 self.shade(level_view, level_size, glass, pieces);
-                self.scissor(region);
-                return;
             }
         }
-        unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
-        if glass.material == Material::Rina {
-            self.rina(image, view, glass, pieces, region, cached);
-            if !cached
-                && let Some(saved) = backdrop
-                && let Some(blur) = self.blur.as_mut()
-            {
-                blur.retained.push(saved);
-            }
-        } else {
-            self.blurred(image, view, glass, pieces, region);
-            if let Some(saved) = backdrop
-                && let Some(blur) = self.blur.as_mut()
-            {
-                blur.retained.push(saved);
-            }
+        if !self.capturing
+            && let Some(blur) = &mut self.blur
+        {
+            blur.retained.extend(
+                stale
+                    .iter()
+                    .filter(|pane| pane.rect.intersect(region) == pane.rect)
+                    .filter_map(|pane| pane.backdrop.clone()),
+            );
         }
         self.scissor(region);
     }
@@ -235,13 +228,12 @@ impl Draw<'_> {
         image: vk::Image,
         view: vk::ImageView,
         glass: &GlassDraw,
-        pieces: &[GlassCut],
+        kept: Rect,
         region: Rect,
     ) {
         let size = self.size;
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
         let reach = glass.material.reach(glass.frost);
-        let kept = bounds(pieces);
         self.barrier(image, &ATTACHMENT, &SAMPLED);
         self.blur_chain(
             view,
@@ -252,12 +244,6 @@ impl Draw<'_> {
         );
         self.barrier(image, &SAMPLED, &ATTACHMENT);
         self.begin(view, size, region, None);
-        let blur = self
-            .blur
-            .as_ref()
-            .expect("glass frames create blur images first");
-        let level = &blur.levels[0];
-        self.shade(level.view, level.size, glass, pieces);
     }
 
     pub(super) fn shade(
