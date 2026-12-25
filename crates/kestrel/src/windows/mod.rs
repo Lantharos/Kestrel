@@ -217,6 +217,7 @@ impl Popup {
 pub(crate) struct Unmanaged {
     pub(crate) surface: ObjectId,
     pub(crate) position: (i32, i32),
+    pub(crate) drag_icon: bool,
 }
 
 pub(crate) struct LayerSurface {

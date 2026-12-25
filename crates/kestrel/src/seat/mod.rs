@@ -16,7 +16,7 @@ mod touch;
 
 pub(crate) use constraint::{Bound, Constraint, Motion};
 pub(crate) use corners::Corners;
-pub(crate) use drag::Drag;
+pub(crate) use drag::{Drag, DragSource, Target};
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
 pub(crate) use pointer::AxisEvent;
@@ -65,6 +65,7 @@ pub(crate) enum Selection {
     Client(WlDataSource),
     Control(ExtDataControlSourceV1),
     X11(u64, Vec<String>),
+    X11Drag(Vec<String>),
 }
 
 impl Selection {
@@ -73,7 +74,7 @@ impl Selection {
             Self::Client(source) => source.cancelled(),
             Self::Control(source) => source.cancelled(),
             Self::Saved(data) => data.retire(),
-            Self::X11(..) => {}
+            Self::X11(..) | Self::X11Drag(_) => {}
         }
     }
 
@@ -89,7 +90,7 @@ impl Selection {
                         .clone()
                 }),
             Self::Control(source) => Self::offered(source),
-            Self::X11(_, mime_types) => mime_types.clone(),
+            Self::X11(_, mime_types) | Self::X11Drag(mime_types) => mime_types.clone(),
         }
     }
 

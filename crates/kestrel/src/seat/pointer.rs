@@ -113,8 +113,12 @@ impl State {
         if self.update_selection() {
             return;
         }
+        self.follow_x11_drag();
         if self.dragging() {
-            return self.drag_motion(time);
+            self.drag_motion(time);
+            if !self.dragging_from_x11() {
+                return;
+            }
         }
         if self.update_grab() {
             return;
@@ -268,6 +272,9 @@ impl State {
             return;
         }
         if pressed {
+            if self.seat.buttons == 0 {
+                self.abandon_x11_drag();
+            }
             self.corners.cancel();
             self.activation.pressed();
             self.access_button();
@@ -275,7 +282,7 @@ impl State {
                 self.seat.strikes.click();
             }
         }
-        if self.dragging() {
+        if self.dragging() && !self.dragging_from_x11() {
             if pressed {
                 self.seat.buttons += 1;
                 if self.windows.keyboard_grab.is_some() {
@@ -358,6 +365,7 @@ impl State {
         }
         self.send_pointer_button(time, button, pressed);
         if !pressed && self.seat.buttons == 0 {
+            self.follow_x11_drag();
             self.refocus_pointer();
         }
     }

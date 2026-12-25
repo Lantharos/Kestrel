@@ -74,6 +74,7 @@ impl Wm {
         let root = connection.setup().roots[0].root;
         let resource_mask = connection.setup().resource_id_mask;
         let atoms = Atoms::new(&connection)?.reply()?;
+        let selections = Selections::open(&connection, root, &atoms)?;
         connection
             .change_window_attributes(
                 root,
@@ -151,14 +152,16 @@ impl Wm {
             &xkb::SelectEventsAux::new(),
         )?;
 
-        xfixes::select_selection_input(
-            &connection,
-            window,
-            atoms.CLIPBOARD,
-            SelectionEventMask::SET_SELECTION_OWNER
-                | SelectionEventMask::SELECTION_WINDOW_DESTROY
-                | SelectionEventMask::SELECTION_CLIENT_CLOSE,
-        )?;
+        for selection in [atoms.CLIPBOARD, atoms.XdndSelection] {
+            xfixes::select_selection_input(
+                &connection,
+                window,
+                selection,
+                SelectionEventMask::SET_SELECTION_OWNER
+                    | SelectionEventMask::SELECTION_WINDOW_DESTROY
+                    | SelectionEventMask::SELECTION_CLIENT_CLOSE,
+            )?;
+        }
         connection.flush()?;
         Ok(Self {
             connection,
@@ -171,7 +174,7 @@ impl Wm {
             windows: HashMap::new(),
             focus: None,
             stack: Vec::new(),
-            selections: Selections::default(),
+            selections,
             transfer_timer: crate::timer::Timer::new()?,
             settings: Published::default(),
             root_cursor: None,

@@ -31,8 +31,13 @@ impl State {
         let x11 = &wm.windows[&id];
         if x11.override_redirect {
             let position = wm.unmanaged_position(id, geometry, scale);
+            let drag_icon = wm.is_drag_icon(id);
             self.set_role(&surface, Role::Unmanaged);
-            self.windows.unmanaged.push(Unmanaged { surface, position });
+            self.windows.unmanaged.push(Unmanaged {
+                surface,
+                position,
+                drag_icon,
+            });
             self.damaged = true;
             return;
         }

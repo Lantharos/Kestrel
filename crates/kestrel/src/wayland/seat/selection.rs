@@ -37,6 +37,7 @@ impl State {
                     self.receive_x11_selection(mime_type, fd);
                 }
             }
+            Selection::X11Drag(_) => self.receive_x11_drag(mime_type, fd),
             source => source.send(mime_type, fd.as_fd()),
         }
     }

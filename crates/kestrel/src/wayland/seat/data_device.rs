@@ -7,7 +7,7 @@ use wayland_server::protocol::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::seat::Selection;
+use crate::seat::{DragSource, Selection};
 use crate::state::State;
 use crate::surface::Role;
 use crate::wayland::strings::add_mime_type;
@@ -275,7 +275,7 @@ impl State {
             {
                 self.cancel_agent_drag();
                 self.remote.agent.drag = Some(crate::seat::Drag {
-                    source,
+                    source: source.map(DragSource::Client),
                     origin: origin.id(),
                     icon: None,
                     target: None,

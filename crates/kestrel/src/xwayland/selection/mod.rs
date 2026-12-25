@@ -1,3 +1,4 @@
+mod drag;
 mod incoming;
 mod outgoing;
 mod targets;
@@ -7,16 +8,19 @@ use std::collections::HashMap;
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ConnectionExt, PropertyNotifyEvent};
+use x11rb::rust_connection::RustConnection;
 
+use crate::Error;
 use crate::seat::Selection;
 use crate::state::State;
 use crate::xwayland::wm::Wm;
+use crate::xwayland::wm::atoms::Atoms;
+use drag::Drags;
 use incoming::Incoming;
 use outgoing::{Incremental, Outgoing};
 
 const NONE: u32 = 0;
 
-#[derive(Default)]
 pub(crate) struct Selections {
     owned: bool,
     generation: u64,
@@ -25,6 +29,26 @@ pub(crate) struct Selections {
     incoming: HashMap<u32, Incoming>,
     outgoing: HashMap<u64, Outgoing>,
     incremental: Vec<Incremental>,
+    drags: Drags,
+}
+
+impl Selections {
+    pub(crate) fn open(
+        connection: &RustConnection,
+        root: u32,
+        atoms: &Atoms,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            owned: false,
+            generation: 0,
+            offered: Vec::new(),
+            properties: HashMap::new(),
+            incoming: HashMap::new(),
+            outgoing: HashMap::new(),
+            incremental: Vec::new(),
+            drags: Drags::open(connection, root, atoms)?,
+        })
+    }
 }
 
 impl Wm {
@@ -63,7 +87,7 @@ impl State {
                 None
             }
             None if bridge.owned => Some(NONE),
-            None => None,
+            Some(Selection::X11Drag(_)) | None => None,
         };
         if let Some(owner) = owner {
             bridge.owned = owner != NONE;
@@ -76,7 +100,11 @@ impl State {
         if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
             self.set_selection(None);
         }
+        if self.dragging_from_x11() {
+            self.cancel_drag();
+        }
     }
+
     pub(crate) fn x11_transfer_property(&mut self, event: &PropertyNotifyEvent) -> bool {
         self.x11_incoming_chunk(event) || self.x11_outgoing_chunk(event)
     }

@@ -246,6 +246,11 @@ impl Wm {
         true
     }
 
+    pub(crate) fn is_drag_icon(&self, window: u32) -> bool {
+        self.atoms_of(window, self.atoms._NET_WM_WINDOW_TYPE)
+            .contains(&self.atoms._NET_WM_WINDOW_TYPE_DND)
+    }
+
     fn property(&self, window: u32, atom: u32) -> Option<GetPropertyReply> {
         self.connection
             .get_property(false, window, atom, AtomEnum::ANY, 0, 4096)

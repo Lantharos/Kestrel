@@ -224,7 +224,12 @@ impl State {
         }
         for unmanaged in &self.windows.unmanaged {
             let start = elements.len();
-            self.push_tree(&unmanaged.surface, unmanaged.position, elements, true);
+            self.push_tree(
+                &unmanaged.surface,
+                unmanaged.position,
+                elements,
+                !unmanaged.drag_icon,
+            );
             if self.boards.active
                 && let Some(motion) = self.board_popup(&unmanaged.surface, unmanaged.position)
             {

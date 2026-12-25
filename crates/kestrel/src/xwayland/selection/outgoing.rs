@@ -103,9 +103,6 @@ impl State {
             },
             ..request
         };
-        if request.selection != wm.atoms.CLIPBOARD {
-            return wm.notify(&request, NONE);
-        }
         let x11_focused = !self.lock.locked
             && self
                 .windows
@@ -113,10 +110,14 @@ impl State {
                 .as_ref()
                 .and_then(|focused| self.windows.window(focused))
                 .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
-        if !x11_focused {
-            return wm.notify(&request, NONE);
-        }
-        let source = match self.seat.selection.clone() {
+        let offered = if request.selection == wm.atoms.XdndSelection {
+            self.dragged_over_x11()
+        } else if request.selection == wm.atoms.CLIPBOARD && x11_focused {
+            self.seat.selection.clone()
+        } else {
+            None
+        };
+        let source = match offered {
             Some(source @ (Selection::Client(_) | Selection::Control(_) | Selection::Saved(_))) => {
                 source
             }
