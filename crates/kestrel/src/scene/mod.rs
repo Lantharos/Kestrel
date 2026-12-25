@@ -134,7 +134,8 @@ impl Element {
 }
 
 struct WindowPopups<'a> {
-    window: &'a ObjectId,
+    window: &'a Window,
+    frame: Rect,
     motion: Motion,
     lane: Option<usize>,
     board: bool,
@@ -373,20 +374,23 @@ impl State {
             if let Some((morph, now)) = morph {
                 morph.push_foreground(&window.surface, now, motion, elements);
             }
-            if self.windows.popups_of(&window.surface).next().is_some() {
-                let popups = WindowPopups {
-                    window: &window.surface,
-                    motion,
-                    lane,
-                    board: board.is_some(),
-                };
-                if popups.board {
-                    self.push_window_popups(&popups, elements);
-                } else {
-                    held.push((self.windows.last_dialog(depth), popups));
-                }
+            let popups = WindowPopups {
+                window,
+                frame,
+                motion,
+                lane,
+                board: board.is_some(),
+            };
+            let last = if popups.board || self.windows.popups_of(&window.surface).next().is_none() {
+                depth
+            } else {
+                self.windows.last_dialog(depth)
+            };
+            if last == depth {
+                self.push_window_popups(&popups, elements);
+            } else {
+                held.push((last, popups));
             }
-            self.window_annotation(window, frame, motion, elements);
             if board.is_some()
                 && lane.is_some()
                 && let Some(output) = self.main_output()
@@ -408,17 +412,18 @@ impl State {
 
     fn push_window_popups(&self, popups: &WindowPopups, elements: &mut Vec<Element>) {
         let start = elements.len();
-        for popup in self.windows.popups_of(popups.window) {
+        for popup in self.windows.popups_of(&popups.window.surface) {
             if let Some(origin) = self.windows.surface_origin(&popup.surface) {
                 self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
             }
         }
         for element in &mut elements[start..] {
             element.board = popups.board;
-            element.window = Some(popups.window.clone());
+            element.window = Some(popups.window.surface.clone());
             element.moved(popups.motion);
             element.lane = popups.lane;
         }
+        self.window_annotation(popups.window, popups.frame, popups.motion, elements);
     }
 
     pub(crate) fn target_elements<'a>(
