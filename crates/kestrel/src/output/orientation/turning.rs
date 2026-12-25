@@ -62,6 +62,8 @@ impl State {
             frosting: self.scene.frosting,
         };
         let frozen = self.renderer.freeze(view, &items, &wallpaper, CLEAR)?;
+        let (fence, _) = self.renderer.submit()?;
+        self.track_frame(fence)?;
         if let Some(output) = self.output_mut(key) {
             output.wallpaper_changed = false;
         }
