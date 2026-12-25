@@ -204,8 +204,18 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
         move |timer| {
             let _ = rustix::io::read(&*timer, &mut [0; 8]);
             let _ = stream.trigger_process();
-            if let Err(error) = streamer.borrow_mut().kick(&stream) {
-                fail(error);
+            let sent = {
+                let mut streamer = streamer.borrow_mut();
+                streamer
+                    .kick(&stream)
+                    .map(|()| streamer.send_cursor(&stream))
+            };
+            match sent {
+                Ok(true) => {
+                    let _ = stream.trigger_process();
+                }
+                Ok(false) => {}
+                Err(error) => fail(error),
             }
         }
     });
@@ -299,7 +309,7 @@ impl Streamer {
             self.renegotiate(stream)?;
             return Ok(false);
         }
-        let triggered = match (outcome, self.in_flight) {
+        let delivered = match (outcome, self.in_flight) {
             (Outcome::Ready, Some(buffer)) => {
                 self.in_flight = None;
                 self.filled(buffer);
@@ -310,10 +320,10 @@ impl Streamer {
                 self.request(buffer)?;
                 false
             }
-            _ => self.send_cursor(stream),
+            _ => false,
         };
         self.kick(stream)?;
-        Ok(triggered)
+        Ok(delivered || self.send_cursor(stream))
     }
 
     fn request(&mut self, buffer: *mut pw_buffer) -> Result<(), Error> {
@@ -394,10 +404,12 @@ impl Streamer {
         if !moved || !self.streaming || self.slots.len() < 2 || self.in_flight.is_none() {
             return false;
         }
-        if self
+        let early = self
             .cursor_sent
-            .is_some_and(|sent| sent.elapsed() < CURSOR_INTERVAL)
-        {
+            .map(|sent| CURSOR_INTERVAL.saturating_sub(sent.elapsed()))
+            .filter(|wait| !wait.is_zero());
+        if let Some(wait) = early {
+            self.arm(wait);
             return false;
         }
         let Some(buffer) = self.dequeue(stream) else {
