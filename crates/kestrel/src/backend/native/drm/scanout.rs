@@ -14,7 +14,7 @@ const LINEAR: u64 = 0;
 pub(crate) struct ClientFramebuffer {
     framebuffer: framebuffer::Handle,
     gems: Vec<GemHandle>,
-    tested: bool,
+    fits: Option<bool>,
 }
 
 impl ClientFramebuffer {
@@ -47,7 +47,7 @@ impl ClientFramebuffer {
             Ok(framebuffer) => Ok(Self {
                 framebuffer,
                 gems,
-                tested: false,
+                fits: None,
             }),
             Err(error) => {
                 close_all(card, &gems);
@@ -79,14 +79,14 @@ impl Head {
         key: u64,
         params: &DmabufParams,
     ) -> Result<bool, Error> {
-        if self.refused.contains(&key) || params.size != self.info.mode || self.busy() {
+        if params.size != self.info.mode || self.busy() {
             return Ok(false);
         }
         let Some(framebuffer) = self.client_framebuffer(card, key, params) else {
             return Ok(false);
         };
-        if let Err(error) = self.test_client(card, key, framebuffer) {
-            self.refuse_client(key, &error);
+        let known = self.clients.get(&key).and_then(|client| client.fits);
+        if !known.unwrap_or_else(|| self.test_client(card, key, framebuffer)) {
             return Ok(false);
         }
         let mut request = self.client_request(framebuffer)?;
@@ -114,40 +114,42 @@ impl Head {
         Ok(true)
     }
 
-    fn test_client(
-        &mut self,
-        card: &Card,
-        key: u64,
-        framebuffer: framebuffer::Handle,
-    ) -> Result<(), Error> {
-        if self.clients.get(&key).is_some_and(|client| client.tested) {
-            return Ok(());
-        }
-        let request = self.client_request(framebuffer)?;
+    fn test_client(&mut self, card: &Card, key: u64, framebuffer: framebuffer::Handle) -> bool {
         let flags = if self.modeset {
             AtomicCommitFlags::TEST_ONLY | AtomicCommitFlags::ALLOW_MODESET
         } else {
             AtomicCommitFlags::TEST_ONLY
         };
-        card.atomic_commit(flags, request)?;
-        if let Some(client) = self.clients.get_mut(&key) {
-            client.tested = true;
+        let tested = self
+            .client_request(framebuffer)
+            .and_then(|request| Ok(card.atomic_commit(flags, request)?));
+        match &tested {
+            Ok(()) => self.judge_client(key, true),
+            Err(error) => {
+                self.refuse_client(key, error);
+            }
         }
-        Ok(())
+        tested.is_ok()
     }
 
     fn refuse_client(&mut self, key: u64, error: &Error) -> bool {
         let refused = !self.modeset && !self.passes(error);
         if refused {
-            self.refused.insert(key);
+            self.judge_client(key, false);
         }
         refused
+    }
+
+    fn judge_client(&mut self, key: u64, fits: bool) {
+        if let Some(client) = self.clients.get_mut(&key) {
+            client.fits = Some(fits);
+        }
     }
 
     pub(super) fn retest_clients(&mut self) {
         self.refused.clear();
         for client in self.clients.values_mut() {
-            client.tested = false;
+            client.fits = None;
         }
     }
 
