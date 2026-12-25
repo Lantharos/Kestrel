@@ -19,6 +19,12 @@ impl Shown {
             rect: output.rect(),
         }
     }
+
+    fn stays_in(&self, displays: &[Self]) -> bool {
+        displays
+            .iter()
+            .any(|shown| shown.key == self.key && shown.display == self.display)
+    }
 }
 
 struct Move {
@@ -147,12 +153,18 @@ impl State {
         let now = self.outputs.iter().map(Shown::of).collect();
         let before = std::mem::replace(&mut self.layouts.shown, now);
         let now = &self.layouts.shown;
+        let arrived = |display: &str| {
+            now.iter()
+                .find(|shown| shown.display == display && !shown.stays_in(&before))
+        };
+        let successor = |from: &Shown| {
+            now.iter()
+                .find(|to| to.key == from.key && to.display == from.display)
+                .or_else(|| arrived(&from.display))
+        };
         let moves: Vec<Move> = before
             .iter()
-            .filter_map(|from| {
-                let to = now.iter().find(|to| to.display == from.display)?;
-                Some(Move::of(from.rect, to))
-            })
+            .filter_map(|from| Some(Move::of(from.rect, successor(from)?)))
             .filter(|moved| moved.by != (0, 0))
             .collect();
         let mut returned = Vec::new();
@@ -160,7 +172,7 @@ impl State {
             let stance = window.stance(&before);
             let home = window.home.take().filter(|home| home.left_as == stance);
             if let Some(home) = home {
-                match now.iter().find(|shown| shown.display == home.display) {
+                match arrived(&home.display) {
                     Some(shown) => {
                         window.go_home(home, shown);
                         returned.push(window.surface.clone());
@@ -171,7 +183,7 @@ impl State {
             }
             if window.home.is_none()
                 && let Some(from) = window.shown_on(&before)
-                && !now.iter().any(|shown| shown.display == from.display)
+                && successor(from).is_none()
             {
                 window.home = Some(window.home_on(from, stance));
             }
