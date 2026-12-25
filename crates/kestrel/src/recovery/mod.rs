@@ -9,23 +9,19 @@ use std::cell::Cell;
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File};
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kestrel_protocols::activation::server::kestrel_activation_v1::KestrelActivationV1;
 use rustix::process::Pid;
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 
 use wayland_server::Resource;
 
 use crate::Error;
 use crate::poller::Poller;
 use crate::state::State;
+use crate::timer::Timer;
 use returning::Returning;
 
 const RESTARTED: &str = "KESTREL_RESTARTED";
@@ -38,9 +34,8 @@ pub(crate) struct Recovery {
     pub(crate) writer: Writer,
     changed: Cell<bool>,
     unpublished: Cell<bool>,
-    timer: OwnedFd,
+    timer: Timer,
     token: u64,
-    armed: bool,
     returning: Returning,
     lost: Vec<String>,
     reopener: Option<KestrelActivationV1>,
@@ -83,12 +78,9 @@ impl Recovery {
             });
             (returning, lost, false)
         };
-        let timer = timerfd_create(
-            TimerfdClockId::Monotonic,
-            TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-        )?;
+        let timer = Timer::new()?;
         let token = poller.reserve();
-        poller.watch(&timer, token)?;
+        poller.watch(timer.fd(), token)?;
         let mut recovery = Self {
             writer: Writer::start(folder.clone(), session),
             folder,
@@ -96,7 +88,6 @@ impl Recovery {
             unpublished: Cell::new(false),
             timer,
             token,
-            armed: false,
             returning,
             lost,
             reopener: None,
@@ -156,17 +147,7 @@ impl Recovery {
     }
 
     fn arm(&mut self, after: Duration) {
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(after.max(Duration::from_millis(1)))
-                .expect("note waits fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("the note timer can always be armed");
-        self.armed = true;
+        self.timer.arm(Some(Instant::now() + after));
     }
 }
 
@@ -175,7 +156,7 @@ impl State {
         if self.recovery.unpublished.replace(false) {
             self.publish_windows();
         }
-        if self.recovery.changed.get() && !self.recovery.armed {
+        if self.recovery.changed.get() && self.recovery.timer.armed().is_none() {
             self.recovery.arm(NOTE_AFTER);
         }
     }
@@ -184,9 +165,7 @@ impl State {
         if token != self.recovery.token {
             return false;
         }
-        let mut expirations = [0; 8];
-        let _ = rustix::io::read(&self.recovery.timer, &mut expirations);
-        self.recovery.armed = false;
+        self.recovery.timer.fired();
         if let Some(left) = self.recovery.returning.awaiting_for() {
             self.recovery.arm(left);
             return true;

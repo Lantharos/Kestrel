@@ -167,7 +167,7 @@ impl Native {
         for change in changes {
             match change {
                 SeatEvent::Disable => {
-                    self.master.stop()?;
+                    self.master.stop();
                     self.input.suspend();
                     self.drm.pause(events);
                     self.pointer.forget();
@@ -186,9 +186,10 @@ impl Native {
 
     fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
         if !self.drm.is_master() {
-            return self.master.try_later();
+            self.master.try_later();
+            return Ok(());
         }
-        self.master.stop()?;
+        self.master.stop();
         self.drm.take_over(events)?;
         events.push(Event::SessionActive(true));
         Ok(())

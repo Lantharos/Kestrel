@@ -7,14 +7,10 @@ mod swipe;
 mod tandem;
 mod tracker;
 
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
 use kestrel_protocols::workspaces::server::kestrel_workspace_manager_v1::KestrelWorkspaceManagerV1;
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use wayland_server::backend::ObjectId;
 
 pub(crate) use keys::{WorkspaceKey, read as read_keys};
@@ -25,6 +21,7 @@ use swipe::Swipe;
 use crate::Error;
 use crate::rect::Rect;
 use crate::state::State;
+use crate::timer::Timer;
 use crate::windows::Window;
 
 const POINTED_HOLD: Duration = Duration::from_millis(683);
@@ -40,7 +37,7 @@ pub(crate) struct Workspaces {
     prepended: bool,
     held_until: Option<Instant>,
     grace: Vec<(u64, Instant)>,
-    timer: OwnedFd,
+    timer: Timer,
     pub(crate) board_scale: Option<Instant>,
     pub(crate) slide: Option<Slide>,
     pub(crate) moving: Option<ObjectId>,
@@ -63,10 +60,7 @@ impl Workspaces {
             held_until: None,
             grace: Vec::new(),
             board_scale: None,
-            timer: timerfd_create(
-                TimerfdClockId::Monotonic,
-                TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-            )?,
+            timer: Timer::new()?,
             slide: None,
             moving: None,
             scroll: Scroll::default(),
@@ -76,7 +70,7 @@ impl Workspaces {
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.timer.as_fd()
+        self.timer.fd()
     }
 
     pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
@@ -101,28 +95,15 @@ impl Workspaces {
         self.board_scale = Some(Instant::now() + Duration::from_millis(160));
         self.arm()
     }
-    fn arm(&self) {
-        let wait = self
+    fn arm(&mut self) {
+        let due = self
             .grace
             .iter()
             .map(|&(_, until)| until)
             .chain(self.held_until)
             .chain(self.board_scale)
-            .min()
-            .map_or(Duration::ZERO, |until| {
-                until
-                    .saturating_duration_since(Instant::now())
-                    .max(Duration::from_millis(1))
-            });
-        let spec = Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec::try_from(wait).expect("workspace waits fit a timespec"),
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &spec)
-            .expect("the workspace timer can always be armed");
+            .min();
+        self.timer.arm(due);
     }
 
     fn keep_for(&mut self, workspace: u64, wait: Duration) {
@@ -138,8 +119,7 @@ impl Workspaces {
 
 impl State {
     pub(crate) fn workspaces_timer(&mut self) {
-        let mut expirations = [0; 8];
-        let _ = rustix::io::read(&self.workspaces.timer, &mut expirations);
+        self.workspaces.timer.fired();
         let now = Instant::now();
         let workspaces = &mut self.workspaces;
         if workspaces.board_scale.is_some_and(|at| at <= now) {
