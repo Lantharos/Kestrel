@@ -146,8 +146,11 @@ impl State {
         if window.minimized {
             return;
         }
+        let shown = window.visible();
         window.minimized = true;
-        self.animate(id, Kind::Minimize);
+        if shown {
+            self.animate(id, Kind::Minimize);
+        }
         if self.windows.focused.as_ref() == Some(id) {
             self.focus(None);
         }
