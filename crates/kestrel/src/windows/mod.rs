@@ -399,6 +399,7 @@ impl State {
         if self.windows.window(id).is_some() {
             self.stop_captures(&crate::capture::Source::Window(id.clone()));
             self.input_sources.forget(id);
+            self.foreign_forget(id);
             self.unmap_window(id);
             self.windows.stack.retain(|window| window.surface != *id);
         }

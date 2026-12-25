@@ -115,7 +115,7 @@ impl Activation {
     }
 }
 
-fn random_token(fallback: u64) -> String {
+pub(crate) fn random_token(fallback: u64) -> String {
     let mut bytes = [0u8; 16];
     let got = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     if got != bytes.len() as isize {

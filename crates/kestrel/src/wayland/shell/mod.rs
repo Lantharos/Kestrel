@@ -1,5 +1,6 @@
 mod decoration;
 mod dialog;
+mod foreign;
 mod layer;
 mod popup;
 mod swipes;
@@ -21,11 +22,14 @@ use crate::surface::Role;
 use crate::trust::Permitted;
 use crate::windows::Positioner;
 
+pub(crate) use foreign::Foreign;
+
 pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, xdg_wm_base::XdgWmBase, ()>(6, ());
     display.create_global::<State, ZwlrLayerShellV1, _>(5, permitted.clone());
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
     swipes::create_global(display);
+    foreign::create_globals(display);
     display.create_global::<State, wayland_protocols::xdg::dialog::v1::server::xdg_wm_dialog_v1::XdgWmDialogV1, ()>(1, ());
 }
 

@@ -16,13 +16,16 @@ pub(crate) struct Dim {
 
 impl State {
     pub(crate) fn dim_parent_of(&mut self, child: &ObjectId) {
-        let Some(parent) = self
+        if let Some(parent) = self
             .windows
             .window(child)
             .and_then(|window| window.parent.clone())
-        else {
-            return;
-        };
+        {
+            self.dim_behind_dialogs(parent);
+        }
+    }
+
+    pub(crate) fn dim_behind_dialogs(&mut self, parent: ObjectId) {
         let dimmed = self.attach_modal_dialogs
             && self.windows.stack.iter().any(|window| {
                 window.mapped && window.modal && window.parent.as_ref() == Some(&parent)

@@ -220,9 +220,14 @@ impl State {
             }
             self.windows.window(candidate).is_some()
         });
-        if let Some(window) = self.windows.window_mut(id) {
-            window.parent = parent;
+        let Some(window) = self.windows.window_mut(id) else {
+            return;
+        };
+        let previous = std::mem::replace(&mut window.parent, parent);
+        if let Some(previous) = previous {
+            self.dim_behind_dialogs(previous);
         }
+        self.dim_parent_of(id);
     }
 
     pub(crate) fn close_window(&mut self, id: &ObjectId) {
