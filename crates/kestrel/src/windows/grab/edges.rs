@@ -37,6 +37,15 @@ impl Edge {
     }
 }
 
+impl Window {
+    pub(super) fn resizable(&self, edges: u32) -> u32 {
+        let fixed = |min: i32, max: i32, axis: u32| if max > 0 && min == max { axis } else { 0 };
+        edges
+            & !fixed(self.min_size.0, self.max_size.0, EDGE_LEFT | EDGE_RIGHT)
+            & !fixed(self.min_size.1, self.max_size.1, EDGE_TOP | EDGE_BOTTOM)
+    }
+}
+
 impl State {
     pub(crate) fn edge_at(&self, target: Option<&ObjectId>) -> Option<Edge> {
         self.resize_edge_at(target, self.seat.position)
@@ -77,14 +86,17 @@ impl State {
             if frame.contains(x, y) {
                 return None;
             }
-            let resizable = (window.decorated || self.draws_only_inside(window))
+            let framed = (window.decorated || self.draws_only_inside(window))
                 && !window.maximized
                 && !window.fullscreen;
-            if resizable && frame.grow(MARGIN).contains(x, y) {
-                return Some(Edge {
-                    window: window.surface.clone(),
-                    edges: edges_at(frame, x, y),
-                });
+            if framed && frame.grow(MARGIN).contains(x, y) {
+                let edges = window.resizable(edges_at(frame, x, y));
+                if edges != 0 {
+                    return Some(Edge {
+                        window: window.surface.clone(),
+                        edges,
+                    });
+                }
             }
             if owner.as_ref() == Some(&window.surface) {
                 return None;
