@@ -386,7 +386,8 @@ impl State {
         let Some(focus) = focus else {
             return self.dismiss_grabbed_popups();
         };
-        let root = self.windows.root_of(&self.root_surface(&focus));
+        let surface = self.root_surface(&focus);
+        let root = self.windows.root_of(&surface);
         if self.lock.surface(&root).is_some() {
             self.set_keyboard_focus(Some(root));
             return false;
@@ -398,11 +399,10 @@ impl State {
             .find(|popup| popup.grabbed && popup.mapped)
             .map(|popup| popup.surface.clone());
         let dismissed = grabbing_client.is_some_and(|popup| {
-            !popup.same_client_as(&focus)
-                || self.windows.popup(&self.root_surface(&focus)).is_none()
+            !popup.same_client_as(&focus) || self.windows.popup(&surface).is_none()
         }) && self.dismiss_grabbed_popups();
         if self.windows.window(&root).is_some() {
-            let blocked = self.windows.blocking_dialog(&root).is_some();
+            let blocked = surface == root && self.windows.blocking_dialog(&root).is_some();
             if self.windows.focused.as_ref() != Some(&root)
                 || self.windows.stack.last().map(|window| &window.surface) != Some(&root)
             {

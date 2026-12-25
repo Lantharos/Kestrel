@@ -133,6 +133,13 @@ impl Element {
     }
 }
 
+struct WindowPopups<'a> {
+    window: &'a ObjectId,
+    motion: Motion,
+    lane: Option<usize>,
+    board: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Scene {
     pub(crate) elements: Vec<Element>,
@@ -298,7 +305,11 @@ impl State {
         let now = self.motions.now;
         let peeked = now.map_or(1.0, |now| self.peek_opacity(now));
         let mut ghosts = self.motions.ghosts.iter().peekable();
+        let mut held: Vec<(usize, WindowPopups)> = Vec::new();
         for (depth, window) in self.windows.stack.iter().enumerate() {
+            while let Some((_, popups)) = held.pop_if(|(last, _)| *last < depth) {
+                self.push_window_popups(&popups, elements);
+            }
             while let Some(ghost) = ghosts.next_if(|ghost| ghost.depth <= depth) {
                 elements.extend(ghost.element(now));
             }
@@ -362,17 +373,18 @@ impl State {
             if let Some((morph, now)) = morph {
                 morph.push_foreground(&window.surface, now, motion, elements);
             }
-            let popups = elements.len();
-            for popup in self.windows.popups_of(&window.surface) {
-                if let Some(origin) = self.windows.surface_origin(&popup.surface) {
-                    self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
+            if self.windows.popups_of(&window.surface).next().is_some() {
+                let popups = WindowPopups {
+                    window: &window.surface,
+                    motion,
+                    lane,
+                    board: board.is_some(),
+                };
+                if popups.board {
+                    self.push_window_popups(&popups, elements);
+                } else {
+                    held.push((self.windows.last_dialog(depth), popups));
                 }
-            }
-            for element in &mut elements[popups..] {
-                element.board = board.is_some();
-                element.window = Some(window.surface.clone());
-                element.moved(motion);
-                element.lane = lane;
             }
             self.window_annotation(window, frame, motion, elements);
             if board.is_some()
@@ -386,8 +398,26 @@ impl State {
                 window_preview::crop_elements(elements, start, motion, clip);
             }
         }
+        for (_, popups) in held.iter().rev() {
+            self.push_window_popups(popups, elements);
+        }
         for ghost in ghosts {
             elements.extend(ghost.element(now));
+        }
+    }
+
+    fn push_window_popups(&self, popups: &WindowPopups, elements: &mut Vec<Element>) {
+        let start = elements.len();
+        for popup in self.windows.popups_of(popups.window) {
+            if let Some(origin) = self.windows.surface_origin(&popup.surface) {
+                self.push_tree(&popup.surface, origin, elements, !popup.dismissed);
+            }
+        }
+        for element in &mut elements[start..] {
+            element.board = popups.board;
+            element.window = Some(popups.window.clone());
+            element.moved(popups.motion);
+            element.lane = popups.lane;
         }
     }
 

@@ -73,6 +73,16 @@ impl Windows {
         self.restack();
     }
 
+    pub(crate) fn last_dialog(&self, depth: usize) -> usize {
+        (depth + 1..self.stack.len())
+            .rev()
+            .find(|&index| {
+                self.lineage(&self.stack[index].surface)
+                    .any(|member| member == depth)
+            })
+            .unwrap_or(depth)
+    }
+
     pub(crate) fn blocking_dialog(&self, id: &ObjectId) -> Option<&ObjectId> {
         self.stack
             .iter()
