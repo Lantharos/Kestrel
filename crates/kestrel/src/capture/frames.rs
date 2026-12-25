@@ -8,6 +8,7 @@ use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::capture::{Kind, Phase, Session, Source};
+use crate::gpu::unless_lost;
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Readback};
 use crate::scene::Element;
@@ -85,7 +86,7 @@ impl State {
         Ok(readbacks)
     }
 
-    pub(crate) fn output_captured(&mut self, key: u32) {
+    pub(crate) fn output_captured(&mut self, key: u32, captured: bool) {
         let serial = self.renderer.serial();
         for session in &mut self.captures.sessions {
             if session.source.output() == Some(key)
@@ -94,6 +95,10 @@ impl State {
                 && let Some(frame) = session.frame.as_mut()
                 && frame.readback.is_some()
             {
+                if !captured {
+                    fail(session, FailureReason::Unknown);
+                    continue;
+                }
                 frame.phase = Phase::Copying(serial);
                 frame.damage = std::mem::take(&mut session.damage);
             }
@@ -112,15 +117,10 @@ impl State {
             let Some(readback) = self.prepare_readback(index)? else {
                 continue;
             };
-            let session = &self.captures.sessions[index];
-            let (size, source, kind) = (session.size, session.source.clone(), session.kind);
-            let items = match (&source, kind) {
-                (Source::Window(root), Kind::Picture) => {
-                    self.window_items(root, session.paints_cursor)
-                }
-                _ => self.pointer_items(&source)?,
-            };
-            self.renderer.capture(&items, size, &readback)?;
+            if let Err(error) = unless_lost(self.draw_capture(index, &readback))? {
+                self.fail_capture(index, &error);
+                continue;
+            }
             let serial = self.renderer.serial();
             let session = &mut self.captures.sessions[index];
             session.dirty = false;
@@ -130,6 +130,22 @@ impl State {
             }
         }
         Ok(())
+    }
+
+    fn draw_capture(&mut self, index: usize, readback: &Readback) -> Result<(), Error> {
+        let session = &self.captures.sessions[index];
+        let (size, source, kind) = (session.size, session.source.clone(), session.kind);
+        let items = match (&source, kind) {
+            (Source::Window(root), Kind::Picture) => self.window_items(root, session.paints_cursor),
+            _ => self.pointer_items(&source)?,
+        };
+        self.renderer.capture(&items, size, readback)
+    }
+
+    fn fail_capture(&mut self, index: usize, error: &Error) {
+        eprintln!("kestrel: a capture failed: {error}");
+        self.forget_readbacks(index);
+        fail(&mut self.captures.sessions[index], FailureReason::Unknown);
     }
 
     fn window_items(&self, root: &ObjectId, paints_cursor: bool) -> Vec<DrawItem> {
@@ -178,7 +194,13 @@ impl State {
             );
             return Ok(None);
         }
-        let readback = self.readback_for(index)?;
+        let readback = match unless_lost(self.readback_for(index))? {
+            Ok(readback) => readback,
+            Err(error) => {
+                self.fail_capture(index, &error);
+                return Ok(None);
+            }
+        };
         let session = &mut self.captures.sessions[index];
         match &readback {
             Some(readback) => {

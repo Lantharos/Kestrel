@@ -1,4 +1,5 @@
 use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window};
+use crate::gpu::unless_lost;
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
 
@@ -164,12 +165,19 @@ impl State {
         let [active, paused] = loading.labels.recv()?;
         let mut upload = |label: Label| -> Result<_, Error> {
             Ok((
-                self.annotation_texture(label.width, HEIGHT, &label.pixels)?,
+                self.renderer
+                    .create_picture((label.width, HEIGHT), &label.pixels)?,
                 label.width as i32 / 2,
             ))
         };
-        self.annotation.strip.images = Some([upload(active)?, upload(paused)?]);
-        self.damaged = true;
+        let uploaded = upload(active).and_then(|active| Ok([active, upload(paused)?]));
+        match unless_lost(uploaded)? {
+            Ok(images) => {
+                self.annotation.strip.images = Some(images);
+                self.damaged = true;
+            }
+            Err(error) => eprintln!("kestrel: a window's labels can't be shown: {error}"),
+        }
         Ok(())
     }
 

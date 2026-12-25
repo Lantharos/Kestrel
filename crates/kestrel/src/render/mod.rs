@@ -22,11 +22,12 @@ use wayland_server::protocol::wl_output::Transform;
 pub(crate) use blur::Material;
 pub(crate) use frosted::{Frosting, Wallpaper};
 pub(crate) use lens::{GlassLens, Lenses};
-pub(crate) use output::{Damage, NewTarget};
+pub(crate) use output::{Damage, NewTarget, Slot};
+pub(crate) use present::Rendered;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
-use crate::gpu::{Gpu, Staging};
+use crate::gpu::{Gpu, Staging, unless_lost};
 use crate::rect::{Area, Rect};
 use blur::Level;
 use draw::Draw;
@@ -396,6 +397,30 @@ impl Renderer {
         self.textures.create_shm(&self.gpu, size, format)
     }
 
+    pub(crate) fn create_picture(
+        &mut self,
+        size: (u32, u32),
+        pixels: &[u8],
+    ) -> Result<TextureId, Error> {
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
+            .expect("ARGB8888 is a client format");
+        let texture = self.create_shm_texture(size, format)?;
+        self.begin()?;
+        let uploaded = self.upload(
+            texture,
+            &ShmUpload {
+                pixels,
+                stride: size.0 * 4,
+                damage: &[Rect::new(0, 0, size.0 as i32, size.1 as i32)],
+            },
+        );
+        if let Err(error) = uploaded {
+            self.textures.remove(texture);
+            return Err(error);
+        }
+        Ok(texture)
+    }
+
     pub(crate) fn import_dmabuf(&mut self, params: &DmabufParams) -> Result<TextureId, Error> {
         self.textures.import_dmabuf(&self.gpu, params)
     }
@@ -460,8 +485,8 @@ impl Renderer {
         texture: &mut TextureId,
     ) -> Result<(), Error> {
         if self.textures.get(*texture).size != size {
-            self.textures.remove(*texture);
-            *texture = self.snapshot(items, size)?;
+            let redrawn = self.snapshot(items, size)?;
+            self.textures.remove(std::mem::replace(texture, redrawn));
         } else {
             self.flush_copies();
             Draw::new(self, size, None).snapshot(items, *texture);
@@ -477,18 +502,30 @@ impl Renderer {
         clear: [f32; 4],
     ) -> Result<Option<TextureId>, Error> {
         let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let logical = view.logical();
-        let frozen = if view.targets.is_empty() {
-            None
-        } else {
-            let texture = self.textures.create_snapshot(&self.gpu, logical)?;
-            self.flush_copies();
-            self.ready_glass(&mut view, items, wallpaper, clear)?;
-            Draw::new(self, logical, view.blur.as_mut()).freeze(items, texture, clear);
-            Some(texture)
-        };
+        let frozen = self.freeze_view(&mut view, items, wallpaper, clear);
         self.views.insert(id, view);
-        Ok(frozen)
+        frozen
+    }
+
+    fn freeze_view(
+        &mut self,
+        view: &mut View,
+        items: &[DrawItem],
+        wallpaper: &Wallpaper,
+        clear: [f32; 4],
+    ) -> Result<Option<TextureId>, Error> {
+        if view.targets.is_empty() {
+            return Ok(None);
+        }
+        let logical = view.logical();
+        let Ok(texture) = unless_lost(self.textures.create_snapshot(&self.gpu, logical))? else {
+            return Ok(None);
+        };
+        self.flush_copies();
+        let glass = self.ready_glass(view, items, wallpaper, clear)?;
+        Draw::new(self, logical, view.blur.as_mut().filter(|_| glass))
+            .freeze(items, texture, clear);
+        Ok(Some(texture))
     }
 
     pub(crate) fn settle_view(&mut self, id: u32) -> Result<(), Error> {

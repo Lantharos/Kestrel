@@ -209,6 +209,9 @@ impl State {
             return false;
         }
         self.visual_frame_due(output)
+            || self.output(output).is_some_and(|output| {
+                output.starved && (!output.damage.is_empty() || output.recolored)
+            })
             || self.animating()
             || self.color.transitioning()
             || self

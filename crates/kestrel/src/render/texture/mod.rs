@@ -13,7 +13,7 @@ pub(crate) use format::{
 };
 pub(crate) use shm::{PendingCopy, ShmUpload};
 
-use crate::gpu::{Gpu, color_range};
+use crate::gpu::Gpu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TextureId(u32);
@@ -57,23 +57,6 @@ impl Texture {
             gpu.device.destroy_image(self.image, None);
             gpu.free(self.memory);
         }
-    }
-}
-
-fn create_view(
-    gpu: &Gpu,
-    image: vk::Image,
-    format: vk::Format,
-) -> Result<vk::ImageView, vk::Result> {
-    unsafe {
-        gpu.device.create_image_view(
-            &vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(format)
-                .subresource_range(color_range()),
-            None,
-        )
     }
 }
 

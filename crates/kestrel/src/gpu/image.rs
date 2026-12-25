@@ -1,0 +1,103 @@
+use ash::vk;
+
+use super::{Gpu, color_range};
+use crate::Error;
+
+pub(crate) struct OwnedImage {
+    pub(crate) image: vk::Image,
+    pub(crate) view: vk::ImageView,
+    pub(crate) memory: vk::DeviceMemory,
+    pub(crate) bytes: u64,
+}
+
+impl OwnedImage {
+    pub(crate) fn new(
+        gpu: &Gpu,
+        size: (u32, u32),
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+    ) -> Result<Self, Error> {
+        if size.0.max(size.1) > gpu.largest_image {
+            return Err(format!(
+                "a {}x{} image is larger than the GPU allows",
+                size.0, size.1
+            )
+            .into());
+        }
+        let image = unsafe {
+            gpu.device.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(format)
+                    .extent(vk::Extent3D {
+                        width: size.0,
+                        height: size.1,
+                        depth: 1,
+                    })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::OPTIMAL)
+                    .usage(usage)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                    .initial_layout(vk::ImageLayout::UNDEFINED),
+                None,
+            )?
+        };
+        let mut made = Self {
+            image,
+            view: vk::ImageView::null(),
+            memory: vk::DeviceMemory::null(),
+            bytes: 0,
+        };
+        if let Err(error) = made.back(gpu, format) {
+            made.destroy(gpu);
+            return Err(error);
+        }
+        Ok(made)
+    }
+
+    fn back(&mut self, gpu: &Gpu, format: vk::Format) -> Result<(), Error> {
+        let requirements = unsafe { gpu.device.get_image_memory_requirements(self.image) };
+        self.bytes = requirements.size;
+        (self.memory, _) = gpu.allocate_for(
+            requirements,
+            &[
+                vk::MemoryPropertyFlags::DEVICE_LOCAL,
+                vk::MemoryPropertyFlags::empty(),
+            ],
+        )?;
+        unsafe {
+            gpu.device.bind_image_memory(self.image, self.memory, 0)?;
+        }
+        self.view = gpu.view_of(self.image, format)?;
+        Ok(())
+    }
+
+    fn destroy(&self, gpu: &Gpu) {
+        unsafe {
+            gpu.device.destroy_image_view(self.view, None);
+            gpu.device.destroy_image(self.image, None);
+        }
+        gpu.free(self.memory);
+    }
+}
+
+impl Gpu {
+    pub(crate) fn view_of(
+        &self,
+        image: vk::Image,
+        format: vk::Format,
+    ) -> Result<vk::ImageView, vk::Result> {
+        unsafe {
+            self.device.create_image_view(
+                &vk::ImageViewCreateInfo::default()
+                    .image(image)
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(format)
+                    .subresource_range(color_range()),
+                None,
+            )
+        }
+    }
+}

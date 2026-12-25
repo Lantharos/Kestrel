@@ -49,6 +49,7 @@ pub(crate) struct Output {
     pub(crate) adaptive_sync: bool,
     pub(crate) lifted: Vec<Lifted>,
     pub(crate) recolored: bool,
+    pub(crate) starved: bool,
     pub(crate) wallpaper_changed: bool,
     default_scale_120: u32,
 }
@@ -80,6 +81,7 @@ impl Output {
             adaptive_sync: true,
             lifted: Vec::new(),
             recolored: false,
+            starved: false,
             wallpaper_changed: true,
             default_scale_120,
         };

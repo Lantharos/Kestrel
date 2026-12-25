@@ -355,6 +355,14 @@ impl<'a> Draw<'a> {
                 .is_some_and(|e| e.backdrop.is_some() && (!self.capturing || e.captured))
             {
                 let effect = item.effect.as_ref().expect("filter");
+                if self.blur.is_none() && (!item.bar || !effect.passes.is_empty()) {
+                    if item.bar {
+                        let texture = self.renderer.textures.get(item.texture);
+                        let (view, opaque) = (texture.view, texture.format.opaque);
+                        self.textured(item, view, &[], opaque, None);
+                    }
+                    continue;
+                }
                 let work = if effect.clips.is_empty() {
                     region
                 } else {

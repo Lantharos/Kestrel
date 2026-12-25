@@ -1,10 +1,10 @@
 use ash::vk;
 
 use crate::Error;
-use crate::gpu::{Gpu, Staging};
+use crate::gpu::{Gpu, OwnedImage, Staging};
 use crate::rect::Rect;
 use crate::render::texture::{
-    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures, create_view,
+    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures,
 };
 
 pub(crate) struct ShmUpload<'a> {
@@ -150,37 +150,12 @@ fn owned_texture(
     usage: vk::ImageUsageFlags,
     source: Source,
 ) -> Result<Texture, Error> {
-    let device = &gpu.device;
-    let image = unsafe {
-        device.create_image(
-            &vk::ImageCreateInfo::default()
-                .image_type(vk::ImageType::TYPE_2D)
-                .format(format.vk)
-                .extent(vk::Extent3D {
-                    width: size.0,
-                    height: size.1,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::TYPE_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage)
-                .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                .initial_layout(vk::ImageLayout::UNDEFINED),
-            None,
-        )?
-    };
-    let requirements = unsafe { device.get_image_memory_requirements(image) };
-    let memory = gpu.allocate(
-        &vk::MemoryAllocateInfo::default()
-            .allocation_size(requirements.size)
-            .memory_type_index(
-                gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-            ),
-    )?;
-    unsafe { device.bind_image_memory(image, memory, 0)? };
-    let view = create_view(gpu, image, format.vk)?;
+    let OwnedImage {
+        image,
+        view,
+        memory,
+        ..
+    } = OwnedImage::new(gpu, size, format.vk, usage)?;
     Ok(Texture {
         image,
         view,

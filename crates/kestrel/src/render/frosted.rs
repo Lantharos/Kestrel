@@ -59,9 +59,8 @@ impl Frosted {
         size: (u32, u32),
         format: vk::Format,
         retired: &mut Vec<Level>,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         let half = (size.0 >> 1, size.1 >> 1);
-        let mut made = false;
         for (slot, wanted) in [
             (&mut self.clear, frosting.any()),
             (&mut self.luca, frosting.luca),
@@ -70,13 +69,13 @@ impl Frosted {
             match (slot.is_some(), wanted) {
                 (false, true) => {
                     *slot = Some(Level::new(gpu, half, format, USAGE)?);
-                    made = true;
+                    self.stale = true;
                 }
                 (true, false) => retired.extend(slot.take()),
                 _ => {}
             }
         }
-        Ok(made)
+        Ok(())
     }
 
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {

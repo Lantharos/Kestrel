@@ -172,18 +172,10 @@ impl State {
         else {
             return;
         };
+        self.forget_readbacks(index);
         let mut session = self.captures.sessions.remove(index);
         Recording::end(&mut session);
         self.cursor_moved |= session.paints_cursor;
-        let imported = session.imports.iter().map(|&(_, id)| id);
-        for id in session
-            .readback
-            .map(|(id, _)| id)
-            .into_iter()
-            .chain(imported)
-        {
-            self.renderer.drop_readback(id);
-        }
     }
 
     pub(crate) fn stop_captures(&mut self, source: &Source) {

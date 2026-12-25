@@ -166,6 +166,10 @@ impl Draw<'_> {
         region: Rect,
         backdrop: Option<Backdrop>,
     ) {
+        if self.blur.is_none() {
+            self.tint(glass, pieces);
+            return;
+        }
         if glass.wallpaper {
             self.frosted_glass(glass, pieces);
             self.scissor(region);
@@ -211,6 +215,41 @@ impl Draw<'_> {
             }
         }
         self.scissor(region);
+    }
+
+    fn tint(&self, glass: &GlassDraw, pieces: &[GlassCut]) {
+        let [red, green, blue] = glass.tint;
+        let color = vk::ClearAttachment::default()
+            .aspect_mask(vk::ImageAspectFlags::COLOR)
+            .clear_value(vk::ClearValue {
+                color: vk::ClearColorValue {
+                    float32: [red, green, blue, 1.0],
+                },
+            });
+        let rects: Vec<_> = pieces
+            .iter()
+            .filter(|piece| piece.shade.is_none())
+            .map(|piece| vk::ClearRect {
+                rect: vk::Rect2D {
+                    offset: vk::Offset2D {
+                        x: piece.rect.x0,
+                        y: piece.rect.y0,
+                    },
+                    extent: vk::Extent2D {
+                        width: piece.rect.width() as u32,
+                        height: piece.rect.height() as u32,
+                    },
+                },
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .collect();
+        unsafe {
+            self.renderer
+                .gpu
+                .device
+                .cmd_clear_attachments(self.cmd, &[color], &rects)
+        };
     }
 
     fn blurred(

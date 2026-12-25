@@ -1,12 +1,4 @@
-use crate::{
-    Error,
-    rect::Rect,
-    render::{
-        TextureId,
-        texture::{ClientFormat, ShmUpload},
-    },
-    state::State,
-};
+use crate::{Error, gpu::unless_lost, render::TextureId, state::State};
 use image::{ImageReader, Limits};
 use std::{os::unix::net::UnixDatagram, sync::mpsc, thread};
 pub(super) struct Sheet {
@@ -101,19 +93,16 @@ impl State {
             let Some(slot) = self.visuals.sheets.get_mut(&id) else {
                 continue;
             };
-            let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-            let tex = self.renderer.create_shm_texture((width, height), format)?;
-            self.renderer.begin()?;
-            self.renderer.upload(
-                tex,
-                &ShmUpload {
-                    pixels: &pixels,
-                    stride: width * 4,
-                    damage: &[Rect::new(0, 0, width as i32, height as i32)],
-                },
-            )?;
+            let texture = match unless_lost(self.renderer.create_picture((width, height), &pixels))?
+            {
+                Ok(texture) => texture,
+                Err(error) => {
+                    eprintln!("kestrel: a sprite sheet can't be shown: {error}");
+                    continue;
+                }
+            };
             *slot = Some(Sheet {
-                texture: tex,
+                texture,
                 alpha,
                 width: width as usize,
                 height: height as usize,

@@ -4,11 +4,14 @@ use std::time::Instant;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::motion::window::{self, Animation};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Renderer, TextureId};
 use crate::scene::{Element, Look, Motion};
 use crate::state::State;
+
+const LONGEST_SIDE: f32 = 8192.0;
 
 struct PendingPiece {
     edge: Option<crate::render::TitlebarEdge>,
@@ -52,6 +55,7 @@ impl Picture {
             return Ok(());
         }
         let frame = self.look.frame;
+        let scale = scale.min(LONGEST_SIDE / frame.width().max(frame.height()) as f32);
         let items: Vec<DrawItem> = self
             .pending
             .iter()
@@ -67,9 +71,13 @@ impl Picture {
             (frame.width() as f32 * scale).ceil() as u32,
             (frame.height() as f32 * scale).ceil() as u32,
         );
-        self.texture = Some(renderer.snapshot(&items, size)?);
+        let drawn = renderer.snapshot(&items, size);
         self.unpin(renderer);
         self.pending.clear();
+        match unless_lost(drawn)? {
+            Ok(texture) => self.texture = Some(texture),
+            Err(error) => eprintln!("kestrel: a window changes without an animation: {error}"),
+        }
         Ok(())
     }
 }
@@ -192,6 +200,12 @@ impl State {
         {
             picture.render(renderer, scale)?;
         }
+        self.motions
+            .ghosts
+            .retain(|ghost| ghost.picture.texture.is_some());
+        self.motions
+            .morphs
+            .retain(|_, morph| morph.picture.texture.is_some());
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 use super::FADE;
 use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window, strip};
+use crate::gpu::unless_lost;
 use std::time::Instant;
 use std::{
     io::{Read, Write},
@@ -319,7 +320,13 @@ impl State {
             && let Some(picture) = picture
         {
             let texture =
-                self.annotation_texture(picture.size.0, picture.size.1, &picture.pixels)?;
+                match unless_lost(self.renderer.create_picture(picture.size, &picture.pixels))? {
+                    Ok(texture) => texture,
+                    Err(error) => {
+                        eprintln!("kestrel: a drawing can't be shown: {error}");
+                        return self.prepare_ink();
+                    }
+                };
             self.clear_layer(job.layer);
             self.agent_activity();
             let lifetime = if job.layer == 0 { 15 } else { 8 };

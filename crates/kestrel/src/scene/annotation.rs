@@ -6,10 +6,7 @@ use super::{Element, Motion};
 use crate::{
     Error,
     rect::Rect,
-    render::{
-        TextureId,
-        texture::{ClientFormat, ShmUpload},
-    },
+    render::TextureId,
     shortcuts::{ALT, CONTROL, SHIFT},
     state::State,
     windows::Window,
@@ -269,27 +266,10 @@ impl State {
     }
 
     fn glow_texture(&mut self, glow: Glow) -> Result<TextureId, Error> {
-        self.annotation_texture(glow::SIZE, glow::SIZE, &glow.pixels(self.annotation.accent))
-    }
-
-    fn annotation_texture(
-        &mut self,
-        side: u32,
-        height: u32,
-        pixels: &[u8],
-    ) -> Result<TextureId, Error> {
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-        let texture = self.renderer.create_shm_texture((side, height), format)?;
-        self.renderer.begin()?;
-        self.renderer.upload(
-            texture,
-            &ShmUpload {
-                pixels,
-                stride: side * 4,
-                damage: &[Rect::new(0, 0, side as i32, height as i32)],
-            },
-        )?;
-        Ok(texture)
+        self.renderer.create_picture(
+            (glow::SIZE, glow::SIZE),
+            &glow.pixels(self.annotation.accent),
+        )
     }
 
     pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {

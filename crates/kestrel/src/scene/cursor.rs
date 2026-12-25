@@ -1,6 +1,7 @@
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::rect::Rect;
 use crate::render::TextureId;
 use crate::render::texture::{ClientFormat, ShmUpload};
@@ -29,13 +30,17 @@ impl State {
         if let Some(image) = image {
             let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
                 .expect("ARGB8888 is a client format");
-            let texture = self.renderer.create_shm_texture(image.size, format)?;
-            self.software_cursor = Some(SoftwareCursor {
-                texture,
-                image,
-                factor: 1.0,
-                uploaded: false,
-            });
+            match unless_lost(self.renderer.create_shm_texture(image.size, format))? {
+                Ok(texture) => {
+                    self.software_cursor = Some(SoftwareCursor {
+                        texture,
+                        image,
+                        factor: 1.0,
+                        uploaded: false,
+                    });
+                }
+                Err(error) => eprintln!("kestrel: the cursor can't be drawn: {error}"),
+            }
         }
         self.damaged = true;
         Ok(())
@@ -75,15 +80,18 @@ impl State {
             return Ok(());
         };
         let (width, height) = cursor.image.size;
-        self.renderer.upload(
+        cursor.uploaded = true;
+        let uploaded = self.renderer.upload(
             cursor.texture,
             &ShmUpload {
                 pixels: &cursor.image.pixels,
                 stride: width * 4,
                 damage: &[Rect::new(0, 0, width as i32, height as i32)],
             },
-        )?;
-        cursor.uploaded = true;
+        );
+        if let Err(error) = unless_lost(uploaded)? {
+            eprintln!("kestrel: the cursor can't be drawn: {error}");
+        }
         Ok(())
     }
 

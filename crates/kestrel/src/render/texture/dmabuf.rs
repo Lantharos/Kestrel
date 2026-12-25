@@ -6,7 +6,7 @@ use ash::vk::TaggedStructure;
 use crate::Error;
 use crate::gpu::Gpu;
 use crate::render::texture::{
-    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures, create_view,
+    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures,
 };
 
 pub(crate) struct DmabufPlane {
@@ -95,7 +95,14 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
             return Err(error);
         }
     };
-    let view = create_view(gpu, image, format.vk)?;
+    let view = match gpu.view_of(image, format.vk) {
+        Ok(view) => view,
+        Err(error) => {
+            unsafe { device.destroy_image(image, None) };
+            gpu.free(memory);
+            return Err(error.into());
+        }
+    };
     Ok(Texture {
         image,
         view,

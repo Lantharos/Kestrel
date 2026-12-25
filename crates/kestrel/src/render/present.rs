@@ -3,10 +3,12 @@ use std::os::fd::OwnedFd;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::output::map_rect;
 use crate::rect::Rect;
 use crate::render::blur::Level;
 use crate::render::draw::{Draw, TargetDraw, Turn};
+use crate::render::glass::Pane;
 use crate::render::output::{Slot, View};
 use crate::render::readback::Target;
 use crate::render::{
@@ -14,8 +16,13 @@ use crate::render::{
     Wallpaper, glass,
 };
 
+pub(crate) enum Rendered {
+    Unchanged,
+    Drawn { captured: bool },
+}
+
 impl Renderer {
-    pub(crate) fn render(&mut self, slot: Slot, pass: &Pass) -> Result<bool, Error> {
+    pub(crate) fn render(&mut self, slot: Slot, pass: &Pass) -> Result<Rendered, Error> {
         let id = slot.view;
         self.flush_copies();
         let readbacks = self.readbacks.targets(pass.readbacks, self.serial);
@@ -31,7 +38,7 @@ impl Renderer {
         view: &mut View,
         pass: &Pass,
         mut readbacks: Vec<Target>,
-    ) -> Result<bool, Error> {
+    ) -> Result<Rendered, Error> {
         let Pass {
             items,
             damage,
@@ -41,7 +48,10 @@ impl Renderer {
         } = *pass;
         let logical = view.logical();
         let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
-        self.ready_glass(view, items, &pass.wallpaper, clear)?;
+        let flat = !self.ready_glass(view, items, &pass.wallpaper, clear)?;
+        if std::mem::replace(&mut view.flat, flat) != flat {
+            view.resized = true;
+        }
         let mut damage: Vec<Rect> = if view.resized || spin.is_some() {
             vec![full]
         } else {
@@ -52,7 +62,7 @@ impl Renderer {
                 .collect()
         };
         if damage.is_empty() && !view.recolor {
-            return Ok(false);
+            return Ok(Rendered::Unchanged);
         }
         let reach = items
             .iter()
@@ -68,31 +78,13 @@ impl Renderer {
         glass::spread_damage(&panes, &mut damage);
         let changed: Damage = damage.iter().copied().collect();
         let frame_number = view.history.record(changed.clone());
+        let mut captured = true;
         if !readbacks.is_empty()
             && items
                 .iter()
                 .any(|item| item.effect.as_ref().is_some_and(|effect| !effect.captured))
         {
-            let fresh = view.capture.is_none();
-            if fresh {
-                view.capture = Some((
-                    Level::new(&self.gpu, logical, view.format.vk, CANVAS)?,
-                    frame_number,
-                ));
-            }
-            let (canvas, rendered) = view.capture.as_mut().expect("capture canvas");
-            let paint = if fresh {
-                Damage::whole(full)
-            } else {
-                glass::spread_regions(&panes, view.history.since(Some(*rendered), full))
-            };
-            let mut draw = Draw::new(self, logical, view.blur.as_mut());
-            draw.capturing = true;
-            if !paint.regions().is_empty() {
-                draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
-            }
-            draw.read_back(canvas.image, logical, &super::draw::SAMPLED, &readbacks);
-            *rendered = frame_number;
+            captured = self.capture_apart(view, items, &panes, clear, &readbacks, frame_number)?;
             readbacks.clear();
         } else if view
             .capture
@@ -119,7 +111,7 @@ impl Renderer {
         });
         if view.transform == Transform::Normal && spin.is_none() && tone.is_none() {
             view.canvas_stale = view.canvas.is_some();
-            Draw::new(self, logical, view.blur.as_mut()).record(
+            Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat)).record(
                 items,
                 output,
                 missed.regions(),
@@ -145,7 +137,7 @@ impl Renderer {
                 regions: missed.regions(),
                 size: view.size,
             };
-            let mut draw = Draw::new(self, logical, view.blur.as_mut());
+            let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat));
             if !paint.regions().is_empty() {
                 draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
             }
@@ -171,6 +163,41 @@ impl Renderer {
             index,
             damage,
         });
+        Ok(Rendered::Drawn { captured })
+    }
+
+    fn capture_apart(
+        &mut self,
+        view: &mut View,
+        items: &[DrawItem],
+        panes: &[Pane],
+        clear: [f32; 4],
+        readbacks: &[Target],
+        frame: u64,
+    ) -> Result<bool, Error> {
+        let logical = view.logical();
+        let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
+        let fresh = view.capture.is_none();
+        if fresh {
+            match unless_lost(Level::new(&self.gpu, logical, view.format.vk, CANVAS))? {
+                Ok(canvas) => view.capture = Some((canvas, frame)),
+                Err(_) => return Ok(false),
+            }
+        }
+        let flat = view.flat;
+        let (canvas, rendered) = view.capture.as_mut().expect("capture canvas");
+        let paint = if fresh {
+            Damage::whole(full)
+        } else {
+            glass::spread_regions(panes, view.history.since(Some(*rendered), full))
+        };
+        let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| !flat));
+        draw.capturing = true;
+        if !paint.regions().is_empty() {
+            draw.record_canvas(items, canvas, fresh, paint.regions(), clear);
+        }
+        draw.read_back(canvas.image, logical, &super::draw::SAMPLED, readbacks);
+        *rendered = frame;
         Ok(true)
     }
 
@@ -211,7 +238,7 @@ impl Renderer {
         items: &[DrawItem],
         wallpaper: &Wallpaper,
         clear: [f32; 4],
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         if wallpaper.changed
             && let Some(blur) = &mut view.blur
         {
@@ -222,30 +249,35 @@ impl Renderer {
             .iter()
             .any(|i| i.effect.as_ref().is_some_and(|e| e.backdrop.is_some()));
         if view.blur.is_none() && !filtered && glass().next().is_none() {
-            return Ok(());
+            return Ok(true);
         }
-        if self.grain.is_none() && glass().any(|glass| glass.material != Material::Rina) {
-            self.prepare_grain()?;
+        if self.grain.is_none()
+            && glass().any(|glass| glass.material != Material::Rina)
+            && unless_lost(self.prepare_grain())?.is_err()
+        {
+            return Ok(false);
         }
         let size = view.logical();
         let format = view.format.vk;
         let blur = view.blur.get_or_insert_default();
         let mut retired = Vec::new();
-        blur.prepare(&self.gpu, size, format, items, self.serial, &mut retired)?;
         let frosting = glass()
             .filter(|glass| glass.wallpaper)
             .fold(wallpaper.frosting, |frosting, glass| {
                 frosting.with(glass.material, glass.frost)
             });
-        if blur
-            .frosted
-            .follow(&self.gpu, frosting, size, format, &mut retired)?
-        {
-            blur.frosted.stale = true;
-        }
+        let prepared = blur
+            .prepare(&self.gpu, size, format, items, self.serial, &mut retired)
+            .and_then(|()| {
+                blur.frosted
+                    .follow(&self.gpu, frosting, size, format, &mut retired)
+            });
         let serial = self.serial;
         self.retired_levels
             .extend(retired.into_iter().map(|level| (serial, level)));
+        if unless_lost(prepared)?.is_err() {
+            return Ok(false);
+        }
         if blur.frosted.stale && glass().any(|glass| glass.wallpaper) {
             let half = (size.0 >> 1, size.1 >> 1);
             let shrunk: Vec<DrawItem> = wallpaper
@@ -259,6 +291,6 @@ impl Renderer {
             blur.frosted.stale = false;
             Draw::new(self, half, Some(blur)).frost(&shrunk, clear);
         }
-        Ok(())
+        Ok(true)
     }
 }

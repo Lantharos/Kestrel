@@ -1,5 +1,6 @@
 use crate::{
     Error,
+    gpu::unless_lost,
     rect::Area,
     render::{DrawItem, Renderer, SeeThroughDraw, ShadowDraw, Shape, TextureId},
     scene::Element,
@@ -28,6 +29,18 @@ impl From<&DrawItem> for Piece {
             shape: item.shape,
             shadow: item.shadow,
             see_through: item.see_through,
+        }
+    }
+}
+
+fn shift(parts: &mut [DrawItem], x: f32, y: f32) {
+    for part in parts {
+        part.destination = part.destination.translate(x, y);
+        if let Some(shape) = &mut part.shape {
+            shape.area = shape.area.translate(x, y);
+        }
+        if let Some(shadow) = &mut part.shadow {
+            shadow.frame = shadow.frame.translate(x, y);
         }
     }
 }
@@ -88,18 +101,25 @@ impl Picture {
             item.effect = Some(pass);
             let items = std::slice::from_mut(&mut item);
             renderer.stage_lenses(items)?;
-            if let Some(stage) = cached {
-                renderer.redraw_snapshot(items, size, &mut stage.texture)?;
-                stage.program = program;
-                stage.data = data;
-                source = stage.texture;
-            } else {
-                source = renderer.snapshot(items, size)?;
-                self.stages.push(Stage {
-                    texture: source,
-                    program,
-                    data,
-                });
+            let drawn = match cached {
+                Some(stage) => renderer
+                    .redraw_snapshot(items, size, &mut stage.texture)
+                    .map(|()| stage.texture),
+                None => renderer.snapshot(items, size),
+            };
+            let Ok(texture) = unless_lost(drawn)? else {
+                self.dirty = true;
+                break;
+            };
+            source = texture;
+            let stage = Stage {
+                texture,
+                program,
+                data,
+            };
+            match self.stages.get_mut(i) {
+                Some(known) => *known = stage,
+                None => self.stages.push(stage),
             }
         }
         Ok(source)
@@ -192,57 +212,59 @@ impl Windows {
                 start = end;
                 continue;
             }
-            let glass = parts.iter_mut().find_map(|item| item.glass.take());
             let window = parts[0].window.clone();
             for part in parts.iter_mut() {
                 part.effect = None;
-                let relative = |area_: Area| area_.translate(-area.x, -area.y);
-                part.destination = relative(part.destination);
-                if let Some(shape) = &mut part.shape {
-                    shape.area = relative(shape.area);
-                }
-                if let Some(shadow) = &mut part.shadow {
-                    shadow.frame = relative(shadow.frame);
-                }
             }
-            let content = || parts.iter().map(Piece::from);
-            let cached = self.0.iter_mut().find(|picture| {
+            shift(parts, -area.x, -area.y);
+            let known = self.0.iter().position(|picture| {
                 !picture.shown
                     && display == picture.display
                     && window == picture.window
                     && (window.is_some() || picture.parts[0].texture == parts[0].texture)
             });
-            let mut changed = false;
-            let picture = match cached {
-                Some(picture) => {
-                    picture.shown = true;
-                    if picture.dirty
-                        || picture.parts.len() != parts.len()
-                        || picture.parts.iter().zip(content()).any(|(a, b)| *a != b)
-                    {
-                        changed = true;
-                        renderer.redraw_snapshot(parts, size, &mut picture.texture)?;
-                        picture.parts.clear();
-                        picture.parts.extend(content());
-                        picture.dirty = false;
-                    }
-                    picture
-                }
-                None => {
-                    let texture = renderer.snapshot(parts, size)?;
+            let stale = known.is_none_or(|index| {
+                let picture = &self.0[index];
+                picture.dirty
+                    || picture.parts.len() != parts.len()
+                    || picture
+                        .parts
+                        .iter()
+                        .zip(parts.iter())
+                        .any(|(known, part)| *known != Piece::from(part))
+            });
+            let drawn = match known {
+                Some(index) if stale => renderer
+                    .redraw_snapshot(parts, size, &mut self.0[index].texture)
+                    .map(|()| index),
+                Some(index) => Ok(index),
+                None => renderer.snapshot(parts, size).map(|texture| {
                     self.0.push(Picture {
                         stages: Vec::new(),
                         display,
                         window,
                         texture,
-                        parts: content().collect(),
+                        parts: Vec::new(),
                         dirty: false,
-                        shown: true,
+                        shown: false,
                     });
-                    self.0.last_mut().expect("inserted picture")
-                }
+                    self.0.len() - 1
+                }),
             };
-            let texture = picture.shade(renderer, size, &mut effect, changed)?;
+            let Ok(index) = unless_lost(drawn)? else {
+                shift(parts, area.x, area.y);
+                start = end;
+                continue;
+            };
+            let picture = &mut self.0[index];
+            picture.shown = true;
+            if stale {
+                picture.parts.clear();
+                picture.parts.extend(parts.iter().map(Piece::from));
+                picture.dirty = false;
+            }
+            let glass = parts.iter_mut().find_map(|item| item.glass.take());
+            let texture = picture.shade(renderer, size, &mut effect, stale)?;
             let mut group = DrawItem::plain(texture, area, [0., 0., 1., 1.]);
             group.effect = Some(effect);
             group.glass = glass;

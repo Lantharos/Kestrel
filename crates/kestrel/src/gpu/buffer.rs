@@ -40,42 +40,48 @@ impl HostBuffer {
                 None,
             )?
         };
-        let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-        let visible = vk::MemoryPropertyFlags::HOST_VISIBLE;
-        let coherent_flag = vk::MemoryPropertyFlags::HOST_COHERENT;
-        let cached = vk::MemoryPropertyFlags::HOST_CACHED;
-        let (memory_type, coherent) = if prefer_cached {
-            if let Ok(index) = gpu.memory_type(requirements, visible | cached | coherent_flag) {
-                (index, true)
-            } else if let Ok(index) = gpu.memory_type(requirements, visible | cached) {
-                (index, false)
-            } else {
-                (
-                    gpu.memory_type(requirements, visible | coherent_flag)?,
-                    true,
-                )
-            }
-        } else {
-            (
-                gpu.memory_type(requirements, visible | coherent_flag)?,
-                true,
-            )
-        };
-        let memory = gpu.allocate(
-            &vk::MemoryAllocateInfo::default()
-                .allocation_size(requirements.size)
-                .memory_type_index(memory_type),
-        )?;
-        unsafe { device.bind_buffer_memory(buffer, memory, 0)? };
-        let mapped =
-            unsafe { device.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())? };
-        Ok(Self {
+        let mut made = Self {
             buffer,
-            memory,
-            mapped: mapped.cast(),
+            memory: vk::DeviceMemory::null(),
+            mapped: std::ptr::null_mut(),
             capacity,
-            coherent,
-        })
+            coherent: true,
+        };
+        if let Err(error) = made.back(gpu, prefer_cached) {
+            made.destroy(gpu);
+            return Err(error);
+        }
+        Ok(made)
+    }
+
+    fn back(&mut self, gpu: &Gpu, prefer_cached: bool) -> Result<(), Error> {
+        let device = &gpu.device;
+        let requirements = unsafe { device.get_buffer_memory_requirements(self.buffer) };
+        let visible = vk::MemoryPropertyFlags::HOST_VISIBLE;
+        let coherent = vk::MemoryPropertyFlags::HOST_COHERENT;
+        let cached = vk::MemoryPropertyFlags::HOST_CACHED;
+        let preferred = [
+            visible | cached | coherent,
+            visible | cached,
+            visible | coherent,
+        ];
+        let (memory, flags) = gpu.allocate_for(
+            requirements,
+            if prefer_cached {
+                &preferred
+            } else {
+                &preferred[2..]
+            },
+        )?;
+        self.memory = memory;
+        self.coherent = flags.contains(coherent);
+        unsafe {
+            device.bind_buffer_memory(self.buffer, memory, 0)?;
+            self.mapped = device
+                .map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())?
+                .cast();
+        }
+        Ok(())
     }
 
     pub(crate) fn capacity(&self) -> u64 {

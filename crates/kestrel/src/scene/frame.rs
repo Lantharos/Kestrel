@@ -4,10 +4,11 @@ use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::Error;
 use crate::backend::Backend;
+use crate::gpu::unless_lost;
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::{
-    Damage, DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Wallpaper,
+    Damage, DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece, Pass, Rendered, Slot, Wallpaper,
 };
 use crate::scene::Element;
 use crate::scene::look::{placed_shadow, placed_shape};
@@ -17,6 +18,14 @@ use crate::surface::DropSpec;
 pub(crate) const CLEAR: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const KEPT_FENCES: usize = 3;
 const MAX_RECTS: usize = 32;
+type Preparation = fn(&mut State) -> Result<(), Error>;
+const PREPARATIONS: [Preparation; 5] = [
+    State::prepare_tile_preview,
+    State::prepare_flash,
+    State::prepare_board_grid,
+    State::prepare_annotation,
+    State::prepare_countdown,
+];
 
 impl DropSpec {
     fn placed(self, element: &Element, pane: Rect) -> Option<Rect> {
@@ -165,44 +174,16 @@ impl State {
         self.upload_software_cursor()?;
         self.upload_surfaces()?;
         for (index, slot) in ready {
-            let key = self.outputs[index].key();
-            let readbacks = self.output_readbacks(key)?;
-            let output = &self.outputs[index];
-            let mut items = self.items_for(output, false);
-            let wallpaper = self.wallpaper_for(output);
-            let damage: Vec<Rect> = output
-                .damage
-                .iter()
-                .map(|&rect| output.to_physical(rect))
-                .collect();
-            let wallpaper_changed = output.wallpaper_changed;
-            if !self.visuals.layers_empty() {
-                self.visuals.monitor.observe(&items);
+            let composed = unless_lost(self.compose(index, slot))?;
+            let starved = &mut self.outputs[index].starved;
+            match composed {
+                Ok(()) => *starved = false,
+                Err(error) => {
+                    if !std::mem::replace(starved, true) {
+                        eprintln!("kestrel: a monitor keeps its last picture: {error}");
+                    }
+                }
             }
-            self.visuals
-                .windows
-                .compose(&mut self.renderer, key, &mut items)?;
-            self.renderer.stage_lenses(&mut items)?;
-            let pass = Pass {
-                items: &items,
-                wallpaper: Wallpaper {
-                    items: &wallpaper,
-                    changed: wallpaper_changed,
-                    frosting: self.scene.frosting,
-                },
-                damage: &damage,
-                clear: CLEAR,
-                readbacks: &readbacks,
-                spin: self.spin_for(key),
-            };
-            if self.renderer.render(slot, &pass)? {
-                self.output_captured(key);
-            }
-            self.queue_presentation(index, crate::health::FramePath::Composite);
-            let output = &mut self.outputs[index];
-            output.damage.clear();
-            output.recolored = false;
-            output.wallpaper_changed = false;
         }
         self.capture_drawn()?;
         self.sample_sheets()?;
@@ -227,6 +208,48 @@ impl State {
         Ok(())
     }
 
+    fn compose(&mut self, index: usize, slot: Slot) -> Result<(), Error> {
+        let key = self.outputs[index].key();
+        let readbacks = self.output_readbacks(key)?;
+        let output = &self.outputs[index];
+        let mut items = self.items_for(output, false);
+        let wallpaper = self.wallpaper_for(output);
+        let damage: Vec<Rect> = output
+            .damage
+            .iter()
+            .map(|&rect| output.to_physical(rect))
+            .collect();
+        let wallpaper_changed = output.wallpaper_changed;
+        if !self.visuals.layers_empty() {
+            self.visuals.monitor.observe(&items);
+        }
+        self.visuals
+            .windows
+            .compose(&mut self.renderer, key, &mut items)?;
+        self.renderer.stage_lenses(&mut items)?;
+        let pass = Pass {
+            items: &items,
+            wallpaper: Wallpaper {
+                items: &wallpaper,
+                changed: wallpaper_changed,
+                frosting: self.scene.frosting,
+            },
+            damage: &damage,
+            clear: CLEAR,
+            readbacks: &readbacks,
+            spin: self.spin_for(key),
+        };
+        if let Rendered::Drawn { captured } = self.renderer.render(slot, &pass)? {
+            self.output_captured(key, captured);
+        }
+        self.queue_presentation(index, crate::health::FramePath::Composite);
+        let output = &mut self.outputs[index];
+        output.damage.clear();
+        output.recolored = false;
+        output.wallpaper_changed = false;
+        Ok(())
+    }
+
     fn output_of_view(&self, view: u32) -> Option<u32> {
         self.outputs
             .iter()
@@ -242,11 +265,11 @@ impl State {
             self.renderer.begin()?;
             self.take_snapshots()?;
         }
-        self.prepare_tile_preview()?;
-        self.prepare_flash()?;
-        self.prepare_board_grid()?;
-        self.prepare_annotation()?;
-        self.prepare_countdown()?;
+        for prepare in PREPARATIONS {
+            if let Err(error) = unless_lost(prepare(self))? {
+                eprintln!("kestrel: a part of the desktop can't be drawn: {error}");
+            }
+        }
         let (elements, wallpaper) = self.build_scene();
         if self.wallpaper_changed(&elements[..wallpaper]) {
             for output in &mut self.outputs {

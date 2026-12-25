@@ -1,11 +1,4 @@
-use crate::{
-    Error,
-    rect::Rect,
-    render::texture::{ClientFormat, ShmUpload},
-    scene::Element,
-    settings::Scheme,
-    state::State,
-};
+use crate::{Error, rect::Rect, scene::Element, settings::Scheme, state::State};
 use wayland_server::backend::ObjectId;
 
 const SIDE: i32 = 512;
@@ -16,10 +9,6 @@ impl State {
         if !self.boards.active || self.boards.grid.is_some() {
             return Ok(());
         }
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-        let texture = self
-            .renderer
-            .create_shm_texture((SIDE as u32, SIDE as u32), format)?;
         let mut pixels = vec![0u8; (SIDE * SIDE * 4) as usize];
         for y in (GAP / 2..SIDE).step_by(GAP as usize) {
             for x in (GAP / 2..SIDE).step_by(GAP as usize) {
@@ -33,15 +22,9 @@ impl State {
                 }
             }
         }
-        self.renderer.begin()?;
-        self.renderer.upload(
-            texture,
-            &ShmUpload {
-                pixels: &pixels,
-                stride: (SIDE * 4) as u32,
-                damage: &[Rect::new(0, 0, SIDE, SIDE)],
-            },
-        )?;
+        let texture = self
+            .renderer
+            .create_picture((SIDE as u32, SIDE as u32), &pixels)?;
         self.boards.grid = Some(texture);
         Ok(())
     }

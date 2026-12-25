@@ -104,6 +104,17 @@ impl State {
         }))
     }
 
+    pub(super) fn forget_readbacks(&mut self, index: usize) {
+        let session = &mut self.captures.sessions[index];
+        let kept = session.readback.take().map(|(id, _)| id);
+        for id in kept
+            .into_iter()
+            .chain(session.imports.drain(..).map(|(_, id)| id))
+        {
+            self.renderer.drop_readback(id);
+        }
+    }
+
     fn forget_imports(&mut self, index: usize) {
         let renderer = &mut self.renderer;
         self.captures.sessions[index]
