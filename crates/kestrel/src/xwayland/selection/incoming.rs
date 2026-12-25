@@ -13,6 +13,7 @@ use x11rb::protocol::xproto::{
 
 use crate::seat::Selection;
 use crate::state::State;
+use crate::trust::Trust;
 use crate::xwayland::selection::{NONE, TRANSFER_TIMEOUT};
 use crate::xwayland::wm::Wm;
 
@@ -113,23 +114,25 @@ impl State {
         if event.owner == wm.window {
             return;
         }
-        if event.owner == NONE {
-            if matches!(self.seat.selection, Some(Selection::X11(_, _))) {
-                self.set_selection(None);
-            }
-            return;
-        }
-        let x11_focused = !self.lock.locked
-            && self
-                .windows
-                .focused
-                .as_ref()
-                .and_then(|focused| self.windows.window(focused))
-                .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
-        if !x11_focused {
-            return;
-        }
         wm.selections.owned = false;
+        if event.owner == NONE {
+            self.forget_x11_selections();
+            self.claim_x11_selection();
+            return;
+        }
+        let x11_focused = self
+            .windows
+            .focused
+            .as_ref()
+            .and_then(|focused| self.windows.window(focused))
+            .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
+        let shares = x11_focused
+            || Trust::of_sandbox(wm.sandbox_of(event.owner), &self.permitted)
+                .may_share_clipboard(&self.permitted);
+        if self.lock.locked || !shares {
+            self.refuse_x11_selection();
+            return;
+        }
         let targets = wm.atoms.TARGETS;
         let Some(property) = wm.property_for(event.selection, targets) else {
             return;

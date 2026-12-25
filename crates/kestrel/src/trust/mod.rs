@@ -47,7 +47,7 @@ impl Trust {
         Self::of_sandbox(Sandbox::Inside(sandboxed), permitted)
     }
 
-    fn of_sandbox(sandbox: Sandbox, permitted: &Permitted) -> Self {
+    pub(crate) fn of_sandbox(sandbox: Sandbox, permitted: &Permitted) -> Self {
         let full_access = sandbox
             .app_id()
             .is_some_and(|app| permitted.allows(&FULL_ACCESS, app));

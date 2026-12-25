@@ -75,24 +75,30 @@ impl State {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };
-        let atom = wm.atoms.CLIPBOARD;
-        let bridge = &mut wm.selections;
-        let owner = match &self.seat.selection {
-            Some(Selection::Client(_) | Selection::Control(_) | Selection::Saved(_)) => {
-                Some(wm.window)
-            }
-            Some(Selection::X11(_, _)) => {
-                bridge.owned = false;
-                None
-            }
-            None if bridge.owned => Some(NONE),
-            None => None,
-        };
-        if let Some(owner) = owner {
-            bridge.owned = owner != NONE;
-            let _ = wm.connection.set_selection_owner(owner, atom, CURRENT_TIME);
-            let _ = wm.connection.flush();
+        match &self.seat.selection {
+            Some(Selection::X11(_, _)) => wm.selections.owned = false,
+            None if !wm.selections.owned => {}
+            _ => self.replace_x11_selection(),
         }
+    }
+
+    fn replace_x11_selection(&mut self) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let owned = self.seat.selection.is_some();
+        wm.selections.owned = owned;
+        let _ = wm.connection.set_selection_owner(
+            if owned { wm.window } else { NONE },
+            wm.atoms.CLIPBOARD,
+            CURRENT_TIME,
+        );
+        let _ = wm.connection.flush();
+    }
+
+    fn refuse_x11_selection(&mut self) {
+        self.forget_x11_selections();
+        self.replace_x11_selection();
     }
 
     pub(crate) fn forget_x11_selections(&mut self) {
