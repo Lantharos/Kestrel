@@ -4,6 +4,7 @@ use wayland_server::protocol::wl_shm::Format;
 
 use crate::Error;
 use crate::capture::Session;
+use crate::capture::writer::{Job, rows};
 use crate::render::Readback;
 use crate::render::texture::ClientFormat;
 use crate::state::State;
@@ -40,6 +41,7 @@ impl State {
         index: usize,
         buffer: &WlBuffer,
     ) -> Result<Option<Readback>, Error> {
+        self.start_writer()?;
         let session = &self.captures.sessions[index];
         let Some(stride) = shm_stride(buffer, session) else {
             return Ok(None);
@@ -128,27 +130,25 @@ impl State {
             });
     }
 
-    pub(super) fn write_capture(&mut self, index: usize) -> bool {
+    pub(super) fn capture_job(&mut self, index: usize) -> Option<Job> {
+        let outdated = self.reported_damage(index);
         let session = &self.captures.sessions[index];
-        let Some(frame) = session.frame.as_ref() else {
-            return false;
+        let frame = session.frame.as_ref()?;
+        let BufferData::Shm(shm) = frame.buffer.as_ref()?.data::<BufferData>()? else {
+            return None;
         };
-        let Some(buffer) = frame.buffer.as_ref() else {
-            return false;
-        };
-        match buffer.data::<BufferData>() {
-            Some(BufferData::Dmabuf(_)) => frame.readback.is_some(),
-            Some(BufferData::Shm(shm)) => {
-                let Some((id, len)) = session.readback else {
-                    return false;
-                };
-                let (pool, offset) = (shm.pool.clone(), shm.offset as u64);
-                self.renderer
-                    .read(id, len)
-                    .is_some_and(|bytes| pool.write(offset, bytes).is_ok())
-            }
-            None => false,
-        }
+        let changed = outdated
+            .into_iter()
+            .chain(frame.outdated.regions().iter().copied());
+        let (readback, _) = session.readback?;
+        Some(Job {
+            frame: frame.resource.clone(),
+            readback,
+            parts: rows(changed, session.size.1, shm.stride),
+            pool: shm.pool.clone(),
+            offset: shm.offset as u64,
+            memory: self.renderer.lend_readback(readback)?,
+        })
     }
 }
 

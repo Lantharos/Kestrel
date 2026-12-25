@@ -3,6 +3,8 @@ use ash::vk;
 use crate::Error;
 use crate::gpu::Gpu;
 
+unsafe impl Send for HostBuffer {}
+
 pub(crate) struct HostBuffer {
     pub(crate) buffer: vk::Buffer,
     memory: vk::DeviceMemory,
@@ -93,8 +95,7 @@ impl HostBuffer {
         unsafe { std::slice::from_raw_parts_mut(self.mapped.add(offset as usize), len as usize) }
     }
 
-    pub(crate) fn read(&self, gpu: &Gpu, offset: u64, len: u64) -> &[u8] {
-        assert!(offset + len <= self.capacity);
+    pub(crate) fn refresh(&self, gpu: &Gpu) {
         if !self.coherent {
             let range = vk::MappedMemoryRange::default()
                 .memory(self.memory)
@@ -102,7 +103,10 @@ impl HostBuffer {
                 .size(vk::WHOLE_SIZE);
             let _ = unsafe { gpu.device.invalidate_mapped_memory_ranges(&[range]) };
         }
-        unsafe { std::slice::from_raw_parts(self.mapped.add(offset as usize), len as usize) }
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.mapped, self.capacity as usize) }
     }
 
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {

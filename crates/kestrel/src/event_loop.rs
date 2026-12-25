@@ -261,6 +261,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 crate::poller::TANDEM_INK => state.ink_ready()?,
                 crate::poller::TANDEM_LABELS => state.strip_ready()?,
                 crate::poller::HIDDEN => state.release_hidden(),
+                crate::poller::CAPTURES => state.captures_written(),
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
                 crate::poller::RELIGHT => state.restore_monitors(),

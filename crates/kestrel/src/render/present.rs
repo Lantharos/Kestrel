@@ -18,7 +18,7 @@ use crate::render::{
 
 pub(crate) enum Rendered {
     Unchanged,
-    Drawn { captured: bool },
+    Drawn { captured: bool, changed: Damage },
 }
 
 impl Renderer {
@@ -127,7 +127,7 @@ impl Renderer {
             let paint = if fresh || spin.is_some() {
                 Damage::whole(full)
             } else {
-                glass::spread_regions(&panes, kept, changed)
+                glass::spread_regions(&panes, kept, changed.clone())
             };
             let map = |rect| map_rect(view.transform, rect, (logical.0 as i32, logical.1 as i32));
             missed.map(map);
@@ -164,7 +164,7 @@ impl Renderer {
             index,
             damage,
         });
-        Ok(Rendered::Drawn { captured })
+        Ok(Rendered::Drawn { captured, changed })
     }
 
     fn capture_apart(

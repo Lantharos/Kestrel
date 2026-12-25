@@ -55,7 +55,7 @@ impl Damage {
         removed
     }
 
-    fn add(&mut self, mut rect: Rect) {
+    pub(crate) fn add(&mut self, mut rect: Rect) {
         if rect.is_empty() {
             return;
         }

@@ -125,6 +125,17 @@ impl Output {
         self.scale.ceil() as i32
     }
 
+    pub(crate) fn to_logical(&self, rect: Rect) -> Rect {
+        let scale = self.scale;
+        let logical = Rect {
+            x0: (f64::from(rect.x0) / scale).floor() as i32,
+            y0: (f64::from(rect.y0) / scale).floor() as i32,
+            x1: (f64::from(rect.x1) / scale).ceil() as i32,
+            y1: (f64::from(rect.y1) / scale).ceil() as i32,
+        };
+        logical.translate(self.origin.0, self.origin.1)
+    }
+
     pub(crate) fn to_physical(&self, rect: Rect) -> Rect {
         let scale = self.scale;
         let rect = rect.translate(-self.origin.0, -self.origin.1);

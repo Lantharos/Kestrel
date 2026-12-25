@@ -3,6 +3,7 @@ mod frames;
 mod pointer;
 mod recordings;
 mod sample;
+mod writer;
 
 use kestrel_protocols::window_recordings::server::kestrel_window_recordings_v1::KestrelWindowRecordingsV1;
 use wayland_protocols::ext::image_copy_capture::v1::server::{
@@ -64,6 +65,7 @@ pub(crate) struct Session {
 pub(crate) struct Frame {
     pub(crate) resource: ExtImageCopyCaptureFrameV1,
     pub(crate) buffer: Option<WlBuffer>,
+    pub(crate) outdated: crate::render::Damage,
     pub(crate) phase: Phase,
     pub(crate) damage: Vec<Rect>,
     pub(crate) readback: Option<u32>,
@@ -74,6 +76,7 @@ pub(crate) enum Phase {
     Attaching,
     Waiting,
     Copying(u64),
+    Writing,
 }
 
 #[derive(Default)]
@@ -81,6 +84,7 @@ pub(crate) struct Captures {
     pub(crate) sessions: Vec<Session>,
     pub(crate) pointers: Vec<Pointer>,
     pub(crate) watchers: Vec<KestrelWindowRecordingsV1>,
+    writer: Option<writer::Writer>,
 }
 
 impl Captures {

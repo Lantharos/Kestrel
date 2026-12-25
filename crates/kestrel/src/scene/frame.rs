@@ -264,8 +264,8 @@ impl State {
             readbacks: &readbacks,
             spin: self.spin_for(key),
         };
-        if let Rendered::Drawn { captured } = self.renderer.render(slot, &pass)? {
-            self.output_captured(key, captured);
+        if let Rendered::Drawn { captured, changed } = self.renderer.render(slot, &pass)? {
+            self.output_captured(key, captured, &changed);
         }
         self.queue_presentation(index, crate::health::FramePath::Composite);
         let output = &mut self.outputs[index];

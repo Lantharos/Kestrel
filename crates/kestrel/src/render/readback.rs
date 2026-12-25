@@ -34,24 +34,25 @@ struct Kept {
 }
 
 enum Into {
-    Memory(HostBuffer),
+    Memory(Option<HostBuffer>),
     Image(Texture),
 }
 
 impl Kept {
     fn destroy(&mut self, gpu: &Gpu) {
         match &mut self.into {
-            Into::Memory(buffer) => buffer.destroy(gpu),
+            Into::Memory(Some(buffer)) => buffer.destroy(gpu),
+            Into::Memory(None) => {}
             Into::Image(texture) => texture.destroy(gpu),
         }
     }
 
-    fn target(&self, readback: &Readback) -> Target {
+    fn target(&self, readback: &Readback) -> Option<Target> {
         match &self.into {
-            Into::Memory(buffer) => {
-                Target::Memory(buffer.buffer, readback.row_length, readback.region)
-            }
-            Into::Image(texture) => Target::Image(texture.image, readback.region),
+            Into::Memory(buffer) => buffer
+                .as_ref()
+                .map(|buffer| Target::Memory(buffer.buffer, readback.row_length, readback.region)),
+            Into::Image(texture) => Some(Target::Image(texture.image, readback.region)),
         }
     }
 }
@@ -74,7 +75,7 @@ impl Readbacks {
             .filter_map(|readback| {
                 let kept = self.kept.get_mut(&readback.id)?;
                 kept.last_used = serial;
-                Some(kept.target(readback))
+                kept.target(readback)
             })
             .collect()
     }
@@ -96,7 +97,7 @@ impl Readbacks {
 impl Renderer {
     pub(crate) fn create_readback(&mut self, len: u64) -> Result<u32, Error> {
         let buffer = HostBuffer::readback(&self.gpu, len)?;
-        Ok(self.readbacks.insert(Into::Memory(buffer)))
+        Ok(self.readbacks.insert(Into::Memory(Some(buffer))))
     }
 
     pub(crate) fn import_readback(&mut self, params: &DmabufParams) -> Result<u32, Error> {
@@ -109,15 +110,34 @@ impl Renderer {
     }
 
     pub(crate) fn has_readback(&self, id: u32) -> bool {
-        self.readbacks.kept.contains_key(&id)
+        self.readbacks
+            .kept
+            .get(&id)
+            .is_some_and(|kept| !matches!(kept.into, Into::Memory(None)))
+    }
+
+    pub(crate) fn lend_readback(&mut self, id: u32) -> Option<HostBuffer> {
+        let Into::Memory(buffer) = &mut self.readbacks.kept.get_mut(&id)?.into else {
+            return None;
+        };
+        let buffer = buffer.take()?;
+        buffer.refresh(&self.gpu);
+        Some(buffer)
+    }
+
+    pub(crate) fn return_readback(&mut self, id: u32, mut buffer: HostBuffer) {
+        match self.readbacks.kept.get_mut(&id) {
+            Some(kept) => kept.into = Into::Memory(Some(buffer)),
+            None => buffer.destroy(&self.gpu),
+        }
     }
 
     pub(crate) fn read(&mut self, id: u32, len: u64) -> Option<&[u8]> {
-        let Into::Memory(buffer) = &self.readbacks.kept.get(&id)?.into else {
+        let Into::Memory(Some(buffer)) = &self.readbacks.kept.get(&id)?.into else {
             return None;
         };
-        let len = len.min(buffer.capacity());
-        Some(buffer.read(&self.gpu, 0, len))
+        buffer.refresh(&self.gpu);
+        buffer.bytes().get(..len as usize)
     }
 
     pub(crate) fn drop_readback(&mut self, id: u32) {

@@ -14,6 +14,7 @@ impl State {
     pub(crate) fn recover_gpu(&mut self, backend: &mut Backend) -> Result<(), Error> {
         eprintln!("kestrel: the GPU was reset, starting over on a new device");
         self.health.set_recovering(true);
+        self.finish_writing();
         let lost = self.renderer.recover()?;
         for id in self.renderer.take_retired() {
             backend.remove_target(id);
