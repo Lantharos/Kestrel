@@ -438,8 +438,6 @@ impl State {
             buffer.release();
             false
         });
-        if !self.damaged {
-            self.renderer.collect();
-        }
+        self.renderer.collect(|texture| self.scene.shows(texture));
     }
 }

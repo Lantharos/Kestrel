@@ -167,6 +167,12 @@ impl Scene {
         self.elements.retain(kept);
     }
 
+    pub(crate) fn shows(&self, texture: TextureId) -> bool {
+        self.elements.iter().any(|element| {
+            element.texture == texture || element.edge.is_some_and(|edge| edge.texture == texture)
+        })
+    }
+
     pub(crate) fn hit(
         &self,
         surfaces: &HashMap<ObjectId, Surface>,

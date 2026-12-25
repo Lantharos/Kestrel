@@ -308,9 +308,9 @@ impl Renderer {
         self.serial
     }
 
-    pub(crate) fn collect(&mut self) {
+    pub(crate) fn collect(&mut self, shown: impl Fn(TextureId) -> bool) {
         let completed = self.completed();
-        self.textures.collect(&self.gpu, completed);
+        self.textures.collect(&self.gpu, completed, shown);
         self.collect_readbacks(completed);
         let gpu = &self.gpu;
         self.effects.collect(&self.gpu.device, completed);

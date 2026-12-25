@@ -104,6 +104,7 @@ impl State {
             for output in &mut self.outputs {
                 output.damage.clear();
             }
+            self.release_finished();
             return Ok(());
         }
         if !self.renderer.has_room() {
@@ -111,10 +112,11 @@ impl State {
         }
         if self.damaged {
             if !self.scene_due(backend) {
+                self.release_finished();
                 return self.stage_uploads();
             }
             let layout_changed = self.update_scene()?;
-            self.renderer.collect();
+            self.renderer.collect(|texture| self.scene.shows(texture));
             self.track_pointers();
             self.update_remote_devices();
             if layout_changed {

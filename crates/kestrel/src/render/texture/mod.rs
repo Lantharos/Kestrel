@@ -130,14 +130,14 @@ impl Textures {
         self.pinned.remove(&id);
     }
 
-    pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64) {
+    pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64, shown: impl Fn(TextureId) -> bool) {
         self.doomed.retain(|&id| {
             if self.pinned.contains(&id) {
                 return true;
             }
             let slot = &mut self.slots[id.0 as usize];
             let texture = slot.as_ref().expect("doomed textures are still stored");
-            if texture.last_used > completed {
+            if texture.last_used > completed || shown(id) {
                 return true;
             }
             texture.destroy(gpu);
