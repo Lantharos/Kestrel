@@ -2,7 +2,7 @@ use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
@@ -13,17 +13,16 @@ use x11rb::protocol::xproto::{
 
 use crate::seat::Selection;
 use crate::state::State;
-use crate::xwayland::selection::NONE;
+use crate::xwayland::selection::{NONE, TRANSFER_TIMEOUT};
 use crate::xwayland::wm::Wm;
 
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_READERS: usize = 8;
 
 pub(super) struct Incoming {
     readers: Vec<OwnedFd>,
     chunks: Vec<Sender<Arc<Vec<u8>>>>,
     incremental: bool,
-    deadline: Instant,
+    pub(super) deadline: Instant,
 }
 
 impl Incoming {
@@ -60,18 +59,6 @@ impl Incoming {
 }
 
 impl Wm {
-    fn arm_transfers(&mut self) {
-        self.transfer_timer
-            .arm(self.selections.incoming.values().map(|i| i.deadline).min());
-    }
-
-    pub(crate) fn expire_transfers(&mut self) {
-        self.transfer_timer.fired();
-        let now = Instant::now();
-        self.selections.incoming.retain(|_, i| i.deadline > now);
-        self.arm_transfers();
-    }
-
     fn take_property(&self, property: u32) -> Option<GetPropertyReply> {
         self.connection
             .get_property(true, self.window, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -121,7 +108,7 @@ impl State {
         };
         wm.selections.generation = wm.selections.generation.wrapping_add(1);
         wm.selections.incoming.clear();
-        wm.transfer_timer.arm(None);
+        wm.arm_transfers();
         wm.selections.offered.clear();
         if event.owner == wm.window {
             return;

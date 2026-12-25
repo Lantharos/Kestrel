@@ -3,6 +3,7 @@ mod outgoing;
 mod targets;
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
@@ -12,9 +13,10 @@ use crate::seat::Selection;
 use crate::state::State;
 use crate::xwayland::wm::Wm;
 use incoming::Incoming;
-use outgoing::{Incremental, Outgoing};
+use outgoing::Outgoing;
 
 const NONE: u32 = 0;
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(crate) struct Selections {
@@ -24,10 +26,31 @@ pub(crate) struct Selections {
     properties: HashMap<(u32, u32), u32>,
     incoming: HashMap<u32, Incoming>,
     outgoing: HashMap<u64, Outgoing>,
-    incremental: Vec<Incremental>,
 }
 
 impl Wm {
+    fn arm_transfers(&mut self) {
+        let incoming = self.selections.incoming.values().map(|t| t.deadline);
+        let outgoing = self.selections.outgoing.values().map(|t| t.deadline);
+        self.transfer_timer.arm(incoming.chain(outgoing).min());
+    }
+
+    pub(crate) fn expire_transfers(&mut self) {
+        self.transfer_timer.fired();
+        let now = Instant::now();
+        self.selections.incoming.retain(|_, t| t.deadline > now);
+        let expired: Vec<Outgoing> = self
+            .selections
+            .outgoing
+            .extract_if(|_, t| t.deadline <= now)
+            .map(|(_, transfer)| transfer)
+            .collect();
+        for transfer in &expired {
+            self.refuse(transfer);
+        }
+        self.arm_transfers();
+    }
+
     fn property_for(&mut self, selection: u32, target: u32) -> Option<u32> {
         if let Some(&property) = self.selections.properties.get(&(selection, target)) {
             return Some(property);
