@@ -189,6 +189,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         for &key in &keys {
             backend.set_variable_refresh(key, state.wants_variable_refresh(key));
         }
+        flusher.flush(&state.poller);
         let started_over = state.draw(&mut backend)?;
         if let Some(profile) = &mut state.health.profile {
             profile.defer_input(&state.outputs);
