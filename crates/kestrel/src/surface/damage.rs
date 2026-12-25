@@ -3,6 +3,12 @@ use crate::surface::ViewportSource;
 
 const MOST_RECTS: usize = 128;
 const TOLERANCE: f64 = 1e-6;
+pub(crate) const EVERYWHERE: Rect = Rect {
+    x0: 0,
+    y0: 0,
+    x1: i32::MAX / 4,
+    y1: i32::MAX / 4,
+};
 
 pub(crate) fn add(damage: &mut Vec<Rect>, rect: Rect) {
     if damage.len() < MOST_RECTS {

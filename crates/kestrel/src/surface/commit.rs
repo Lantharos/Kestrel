@@ -4,7 +4,7 @@ use wayland_server::backend::ObjectId;
 use crate::gpu::dmabuf_sync;
 use crate::render::Damage;
 use crate::state::State;
-use crate::surface::damage::Mapping;
+use crate::surface::damage::{EVERYWHERE, Mapping};
 use crate::surface::queue::Child;
 use crate::surface::{BufferData, Commit, Pending, Standing};
 
@@ -121,9 +121,15 @@ impl State {
         if let Some(scale) = pending.scale {
             surface.scale = scale;
         }
-        if let Some(source) = pending.viewport_source {
-            surface.viewport_source = source;
+        let mut buffer_damage = pending.buffer_damage;
+        if let Some(source) = pending.viewport_source
+            && source != std::mem::replace(&mut surface.viewport_source, source)
+            && std::mem::take(&mut surface.changed_beyond_crop)
+        {
+            buffer_damage.push(EVERYWHERE);
         }
+        surface.changed_beyond_crop |=
+            surface.viewport_source.is_some() && !pending.damage.is_empty();
         if let Some(destination) = pending.viewport_destination {
             surface.viewport_destination = destination;
         }
@@ -181,7 +187,6 @@ impl State {
                 surface.viewport_destination,
             )
         });
-        let mut buffer_damage = pending.buffer_damage;
         if let Some(mapping) = &mapping {
             surface.damage.extend(
                 buffer_damage

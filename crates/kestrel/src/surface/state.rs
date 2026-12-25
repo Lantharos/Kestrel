@@ -110,6 +110,12 @@ impl Pending {
         }
         self.offset.0 += newer.offset.0;
         self.offset.1 += newer.offset.1;
+        let remapped = newer.scale.is_some()
+            || newer.viewport_source.is_some()
+            || newer.viewport_destination.is_some();
+        if remapped && !self.damage.is_empty() {
+            damage::add(&mut self.buffer_damage, damage::EVERYWHERE);
+        }
         for rect in newer.damage {
             damage::add(&mut self.damage, rect);
         }

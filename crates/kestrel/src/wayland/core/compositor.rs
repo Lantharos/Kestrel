@@ -200,5 +200,5 @@ impl Dispatch<wl_callback::WlCallback, ()> for State {
 }
 
 fn damaged(x: i32, y: i32, width: i32, height: i32) -> Rect {
-    Rect::new(x, y, width, height).intersect(Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4))
+    Rect::new(x, y, width, height).intersect(damage::EVERYWHERE)
 }
