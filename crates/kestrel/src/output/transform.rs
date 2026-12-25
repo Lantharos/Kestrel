@@ -31,13 +31,13 @@ pub(crate) fn map_point(
     (width, height): (f64, f64),
 ) -> (f64, f64) {
     match transform {
-        Transform::_90 => (height - y, x),
+        Transform::_90 => (y, width - x),
         Transform::_180 => (width - x, height - y),
-        Transform::_270 => (y, width - x),
+        Transform::_270 => (height - y, x),
         Transform::Flipped => (width - x, y),
-        Transform::Flipped90 => (height - y, width - x),
+        Transform::Flipped90 => (y, x),
         Transform::Flipped180 => (x, height - y),
-        Transform::Flipped270 => (y, x),
+        Transform::Flipped270 => (height - y, width - x),
         _ => (x, y),
     }
 }
