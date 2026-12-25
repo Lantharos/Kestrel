@@ -187,7 +187,6 @@ pub(crate) struct Popup {
     pub(crate) positioner: Positioner,
     pub(crate) placement: Rect,
     pub(crate) pending_placements: Vec<(u32, Rect)>,
-    pub(crate) acked: Option<u32>,
     pub(crate) geometry: Option<Rect>,
     pub(crate) pending_geometry: Option<Rect>,
     pub(crate) configured: bool,
@@ -200,14 +199,11 @@ pub(crate) struct Popup {
 }
 
 impl Popup {
-    pub(crate) fn apply_acked_placement(&mut self) -> bool {
-        let Some(acked) = self.acked.take() else {
-            return false;
-        };
+    pub(crate) fn apply_acked_placement(&mut self, acked: Option<u32>) -> bool {
         let Some(index) = self
             .pending_placements
             .iter()
-            .rposition(|&(serial, _)| serial == acked)
+            .rposition(|&(serial, _)| Some(serial) == acked)
         else {
             return false;
         };

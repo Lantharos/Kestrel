@@ -85,6 +85,7 @@ pub(crate) struct Pending {
     pub(crate) acquire: Option<SyncPoint>,
     pub(crate) release: Option<SyncPoint>,
     pub(crate) timing: PendingTiming,
+    pub(crate) acked: Option<u32>,
 }
 
 impl Pending {
@@ -136,6 +137,9 @@ impl Pending {
         self.timing.merge(newer.timing);
         if newer.shows.is_some() {
             self.shows = newer.shows;
+        }
+        if newer.acked.is_some() {
+            self.acked = newer.acked;
         }
     }
 }
