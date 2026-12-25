@@ -5,6 +5,7 @@ mod master;
 mod session;
 
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -286,23 +287,30 @@ fn primary_card() -> Result<PathBuf, Error> {
     let mut enumerator = udev::Enumerator::new()?;
     enumerator.match_subsystem("drm")?;
     enumerator.match_sysname("card[0-9]*")?;
-    let mut cards: Vec<(bool, PathBuf)> = enumerator
-        .scan_devices()?
+    let devices: Vec<udev::Device> = enumerator.scan_devices()?.collect();
+    let connected: Vec<PathBuf> = devices
+        .iter()
+        .filter(|device| {
+            device
+                .attribute_value("status")
+                .is_some_and(|status| status == "connected")
+        })
+        .filter_map(|connector| Some(connector.parent()?.syspath().to_owned()))
+        .collect();
+    devices
+        .iter()
         .filter_map(|device| {
             let node = device.devnode()?.to_owned();
+            let shows = connected.iter().any(|card| card == device.syspath());
             let boot = device
                 .parent_with_subsystem("pci")
                 .ok()
                 .flatten()
                 .and_then(|pci| pci.attribute_value("boot_vga").map(|value| value == "1"))
                 .unwrap_or(false);
-            Some((boot, node))
+            Some(((shows, boot), node))
         })
-        .collect();
-    cards.sort_by_key(|(boot, _)| !boot);
-    cards
-        .into_iter()
-        .next()
+        .min_by_key(|&(rank, _)| Reverse(rank))
         .map(|(_, node)| node)
         .ok_or_else(|| "there is no graphics card".into())
 }
