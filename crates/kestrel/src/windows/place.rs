@@ -25,12 +25,6 @@ pub(super) fn fit_position(
     )
 }
 
-fn overlaps(rect: Rect, others: &[Rect]) -> bool {
-    others
-        .iter()
-        .any(|other| !rect.intersect(*other).is_empty())
-}
-
 fn centered_corner(area: Rect, size: (i32, i32)) -> (i32, i32) {
     (
         area.x0 + area.width() / 2 - size.0 / 2,
@@ -38,23 +32,18 @@ fn centered_corner(area: Rect, size: (i32, i32)) -> (i32, i32) {
     )
 }
 
-fn next_cascade(area: Rect, others: &[Rect], size: (i32, i32), centered: bool) -> (i32, i32) {
-    let (center_x, center_y) = centered_corner(area, size);
+fn next_cascade(area: Rect, others: &[Rect], size: (i32, i32)) -> (i32, i32) {
+    let (origin_x, center_y) = centered_corner(area, size);
+    let corner = (
+        area.width() / 2 - size.0 / 2,
+        area.height() / 2 - size.1 / 2,
+    );
     let mut sorted = others.to_vec();
-    if centered {
-        let corner = (
-            area.width() / 2 - size.0 / 2,
-            area.height() / 2 - size.1 / 2,
-        );
-        sorted.sort_by_key(|frame| {
-            let (x, y) = (frame.x0 - area.x0, frame.y0 - area.y0);
-            (corner.0 - x).pow(2) + (corner.1 - y).pow(2)
-        });
-    } else {
-        sorted.sort_by_key(|frame| (frame.x0 - area.x0).pow(2) + (frame.y0 - area.y0).pow(2));
-    }
-    let origin_x = if centered { center_x } else { area.x0.max(0) };
-    let origin_y = if centered { center_y } else { area.y0 }.max(0);
+    sorted.sort_by_key(|frame| {
+        let (x, y) = (frame.x0 - area.x0, frame.y0 - area.y0);
+        (corner.0 - x).pow(2) + (corner.1 - y).pow(2)
+    });
+    let origin_y = center_y.max(0);
     let (mut x, mut y) = (origin_x, origin_y);
     let mut stage = 0;
     let mut index = 0;
@@ -78,27 +67,6 @@ fn next_cascade(area: Rect, others: &[Rect], size: (i32, i32), centered: bool) -
         }
     }
     (x, y)
-}
-
-fn first_fit(area: Rect, others: &[Rect], size: (i32, i32)) -> Option<(i32, i32)> {
-    let rect = |x: i32, y: i32| Rect::new(x, y, size.0, size.1);
-    let start = rect(
-        area.x0 + (area.width() % (size.0 + 1)) / 2,
-        area.y0 + (area.height() % (size.1 + 1)) / 3,
-    );
-    if fits(area, start) && !overlaps(start, others) {
-        return Some((start.x0, start.y0));
-    }
-    let mut below = others.to_vec();
-    below.sort_by_key(|frame| (frame.y0, frame.x0));
-    let mut beside = others.to_vec();
-    beside.sort_by_key(|frame| (frame.x0, frame.y0));
-    below
-        .iter()
-        .map(|frame| rect(frame.x0, frame.y1))
-        .chain(beside.iter().map(|frame| rect(frame.x1, frame.y0)))
-        .find(|candidate| fits(area, *candidate) && !overlaps(*candidate, others))
-        .map(|found| (found.x0, found.y0))
 }
 
 impl State {
@@ -175,11 +143,7 @@ impl State {
             .filter(|window| window.surface != *id && window.visible() && !window.dialog())
             .filter_map(|window| self.window_frame(&window.surface))
             .collect();
-        if self.center_new_windows {
-            return next_cascade(usable, &others, outer, true);
-        }
-        first_fit(usable, &others, outer)
-            .unwrap_or_else(|| next_cascade(usable, &others, outer, false))
+        next_cascade(usable, &others, outer)
     }
 
     pub(crate) fn wants_auto_maximize(&self, id: &ObjectId, outer: (i32, i32)) -> bool {
@@ -191,8 +155,7 @@ impl State {
             || window.max_size.1 <= 0
             || window.max_size.0 > window.min_size.0
             || window.max_size.1 > window.min_size.1;
-        self.auto_maximize
-            && !window.fullscreen
+        !window.fullscreen
             && resizable
             && window.parent.is_none()
             && f64::from(outer.0) * f64::from(outer.1)

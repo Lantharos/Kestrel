@@ -31,7 +31,6 @@ pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const KESTREL: &str = "com.lantharos.luft";
-const MUTTER: &str = "org.gnome.mutter";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
 const DEFAULT_LAYOUT: &str = "us";
@@ -204,22 +203,8 @@ impl Settings {
     }
 
     pub(crate) fn edge_tiling(&self) -> bool {
-        self.get(MUTTER, "edge-tiling").unwrap_or(true)
-            && self
-                .get::<String>(KESTREL, "window-tiling")
-                .is_none_or(|mode| mode == "off")
-    }
-
-    pub(crate) fn attach_modal_dialogs(&self) -> bool {
-        self.get(MUTTER, "attach-modal-dialogs").unwrap_or(true)
-    }
-
-    pub(crate) fn center_new_windows(&self) -> bool {
-        self.get(MUTTER, "center-new-windows").unwrap_or(true)
-    }
-
-    pub(crate) fn auto_maximize(&self) -> bool {
-        self.get(MUTTER, "auto-maximize").unwrap_or(true)
+        self.get::<String>(KESTREL, "window-tiling")
+            .is_none_or(|mode| mode == "off")
     }
 
     pub(crate) fn bell_flash(&self) -> Option<BellFlash> {

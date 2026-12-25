@@ -111,9 +111,6 @@ pub(crate) struct State {
     pub(crate) gapless_tiles: bool,
     pub(crate) rounded_windows: bool,
     pub(crate) floating_bar: bool,
-    pub(crate) attach_modal_dialogs: bool,
-    pub(crate) center_new_windows: bool,
-    pub(crate) auto_maximize: bool,
     pub(crate) tile_preview: TilePreview,
     pub(crate) flash: Flash,
     pub(crate) annotation: crate::scene::Annotation,
@@ -227,9 +224,6 @@ impl State {
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
-            attach_modal_dialogs: settings.attach_modal_dialogs(),
-            center_new_windows: settings.center_new_windows(),
-            auto_maximize: settings.auto_maximize(),
             tile_preview: TilePreview::default(),
             flash: Flash::default(),
             boards: crate::board::Boards::new(&settings),
@@ -287,9 +281,6 @@ impl State {
             }
         }
         self.set_animations(self.settings.animations());
-        self.attach_modal_dialogs = self.settings.attach_modal_dialogs();
-        self.center_new_windows = self.settings.center_new_windows();
-        self.auto_maximize = self.settings.auto_maximize();
         let scheme = self.settings.scheme();
         if scheme != self.scheme {
             self.scheme = scheme;

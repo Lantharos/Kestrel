@@ -23,8 +23,8 @@ impl State {
         else {
             return;
         };
-        let dimmed = self.attach_modal_dialogs
-            && self.windows.stack.iter().any(|window| {
+        let dimmed =
+            self.windows.stack.iter().any(|window| {
                 window.mapped && window.modal && window.parent.as_ref() == Some(&parent)
             });
         let now = Instant::now();
