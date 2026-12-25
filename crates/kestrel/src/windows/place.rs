@@ -171,7 +171,7 @@ impl State {
         let mut changed = false;
         for index in 0..self.windows.stack.len() {
             let window = &self.windows.stack[index];
-            if !window.mapped || window.resizing || !window.listed() {
+            if !window.mapped || window.resizing() || !window.listed() {
                 continue;
             }
             if let Some(floating) = window.floating {

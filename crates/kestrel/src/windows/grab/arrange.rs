@@ -120,13 +120,13 @@ impl State {
         let Some(window) = self.windows.window(id) else {
             return;
         };
-        let frame = if window.resizing {
+        let frame = if window.resizing() {
             window.bounds()
         } else {
             self.window_frame(id).unwrap_or_else(|| window.bounds())
         };
         let (output, _) = self.output_rects_for(frame);
-        let (columns, rows) = if window.resizing {
+        let (columns, rows) = if window.resizing() {
             window.grid.units(window.size)
         } else {
             (0, 0)

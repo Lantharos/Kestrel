@@ -56,11 +56,12 @@ impl State {
                 continue;
             };
             stack.push(id);
+            let (width, height) = window.asked_size();
             let rect = x11.properties.outer(wm.space(id, scale).x11_rect(Rect::new(
                 window.position.0,
                 window.position.1,
-                window.size.0,
-                window.size.1,
+                width,
+                height,
             )));
             if x11.geometry != rect {
                 wm.configure(id, rect);

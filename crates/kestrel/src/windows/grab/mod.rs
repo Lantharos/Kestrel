@@ -3,6 +3,7 @@ mod keyboard;
 pub(crate) use arrange::Grid;
 pub(crate) use keyboard::KeyboardGrab;
 mod edges;
+mod resize;
 mod snap;
 mod throw;
 
@@ -14,6 +15,7 @@ use crate::rect::Rect;
 use crate::state::State;
 
 pub(crate) use edges::Edge;
+pub(crate) use resize::Resize;
 pub(crate) use snap::Snapped;
 pub(super) use snap::scaled;
 use throw::Throw;
@@ -38,7 +40,7 @@ pub(crate) enum Grab {
         edges: u32,
         pointer: (f64, f64),
         slot: Option<i32>,
-        start: Rect,
+        size: (i32, i32),
     },
 }
 
@@ -52,18 +54,6 @@ impl Grab {
     pub(crate) fn window(&self) -> &ObjectId {
         match self {
             Grab::Move { window, .. } | Grab::Resize { window, .. } => window,
-        }
-    }
-
-    pub(crate) fn resize_anchor(&self, id: &ObjectId) -> Option<(Rect, u32)> {
-        match self {
-            Grab::Resize {
-                window,
-                edges,
-                start,
-                ..
-            } if window == id => Some((*start, *edges)),
-            _ => None,
         }
     }
 }
@@ -108,44 +98,6 @@ impl State {
         });
         self.set_drag_lift(id, true);
         self.tell_interaction(id, 16);
-    }
-
-    pub(crate) fn start_resize(&mut self, id: &ObjectId, edges: u32) {
-        self.resize_at(id, edges, self.seat.position, None);
-    }
-
-    pub(crate) fn resize_at(
-        &mut self,
-        id: &ObjectId,
-        edges: u32,
-        pointer: (f64, f64),
-        slot: Option<i32>,
-    ) {
-        if self.touch_grab().is_some() {
-            return;
-        }
-        let surface_size = self.surfaces.get(id).and_then(|surface| surface.size());
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
-        if window.maximized || window.fullscreen || edges == 0 {
-            return;
-        }
-        window.snapped = None;
-        let size = window
-            .geometry
-            .map(|geometry| (geometry.width(), geometry.height()))
-            .or(surface_size)
-            .unwrap_or((0, 0));
-        window.resizing = true;
-        self.windows.grab = Some(Grab::Resize {
-            window: id.clone(),
-            edges,
-            pointer,
-            slot,
-            start: Rect::new(window.position.0, window.position.1, size.0, size.1),
-        });
-        self.tell_interaction(id, edges);
     }
 
     pub(crate) fn touch_grab(&self) -> Option<i32> {
@@ -215,7 +167,7 @@ impl State {
                 window,
                 edges,
                 pointer,
-                start,
+                size,
                 ..
             } => {
                 let scale = self.board_box(window).map_or(1., |(_, s)| s);
@@ -224,8 +176,7 @@ impl State {
                     ((y - pointer.1) / scale).round() as i32,
                 );
                 let edges = *edges;
-                let mut width = start.width();
-                let mut height = start.height();
+                let (mut width, mut height) = *size;
                 if edges & EDGE_LEFT != 0 {
                     width -= dx;
                 }
@@ -239,17 +190,13 @@ impl State {
                     height += dy;
                 }
                 let id = window.clone();
-                let Some(window) = self.windows.window_mut(&id) else {
+                let Some(window) = self.windows.window(&id) else {
                     return true;
                 };
+                let grid = window.grid.increment;
                 let size = window.constrained(width, height);
-                if window.size != size {
-                    window.size = size;
-                    let grid = window.grid.increment;
-                    self.configure_window(&id);
-                    if grid.0 > 1 || grid.1 > 1 {
-                        self.tell_interaction(&id, edges);
-                    }
+                if self.resize_to(&id, size) && (grid.0 > 1 || grid.1 > 1) {
+                    self.tell_interaction(&id, edges);
                 }
             }
         }
@@ -282,12 +229,7 @@ impl State {
                 }
                 self.set_drag_lift(&window, false);
             }
-            Grab::Resize { window, .. } => {
-                if let Some(state) = self.windows.window_mut(&window) {
-                    state.resizing = false;
-                    self.configure_window(&window);
-                }
-            }
+            Grab::Resize { window, .. } => self.end_resize(&window),
             Grab::Move { window, .. } => {
                 self.set_drag_lift(&window, false);
             }

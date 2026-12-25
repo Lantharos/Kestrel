@@ -22,7 +22,7 @@ use wayland_server::backend::ObjectId;
 
 pub(crate) use alive::{Alive, Pings};
 pub(crate) use decoration::Bar;
-pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Snapped};
+pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
 pub(crate) use identity::{Class, DesktopEntries, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY,
@@ -60,7 +60,7 @@ pub(crate) struct Window {
     pub(crate) activated: bool,
     focused_at: u64,
     pub(crate) suspended: bool,
-    pub(crate) resizing: bool,
+    pub(crate) resize: Option<Resize>,
     pub(crate) size: (i32, i32),
     pub(crate) restore: Option<Rect>,
     pub(crate) snapped: Option<Snapped>,
@@ -124,7 +124,7 @@ impl Window {
             activated: false,
             focused_at: 0,
             suspended: false,
-            resizing: false,
+            resize: None,
             size: (0, 0),
             restore: None,
             snapped: None,

@@ -62,7 +62,7 @@ impl State {
             && window.committed_size != size
         {
             window.committed_size = size;
-            if !window.resizing {
+            if !window.resizing() {
                 self.recovery.windows_changed();
             }
         }
@@ -178,29 +178,6 @@ impl State {
         self.damaged = true;
     }
 
-    fn follow_resize(&mut self, id: &ObjectId, size: (i32, i32)) {
-        let Some(grab) = &self.windows.grab else {
-            return;
-        };
-        let Some((anchor, edges)) = grab.resize_anchor(id) else {
-            return;
-        };
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
-        let (x, y) = window.position;
-        let left = edges & EDGE_LEFT != 0;
-        let top = edges & EDGE_TOP != 0;
-        let position = (
-            if left { anchor.x1 - size.0 } else { x },
-            if top { anchor.y1 - size.1 } else { y },
-        );
-        if position != window.position {
-            window.position = position;
-            self.damaged = true;
-        }
-    }
-
     pub(crate) fn close_window(&mut self, id: &ObjectId) {
         self.check_alive(id);
         match self.windows.window(id).map(|window| &window.shell) {
@@ -234,7 +211,7 @@ impl State {
         for (enabled, state) in [
             (window.maximized, ToplevelState::Maximized),
             (window.fullscreen, ToplevelState::Fullscreen),
-            (window.resizing, ToplevelState::Resizing),
+            (window.resizing(), ToplevelState::Resizing),
             (
                 window.activated || self.remote.agent.target.as_ref() == Some(id),
                 ToplevelState::Activated,
@@ -270,6 +247,9 @@ impl State {
             xdg_surface.configure(serial);
         }
         window.configured = true;
+        if let Some(resize) = &mut window.resize {
+            resize.asked(serial, window.size);
+        }
         self.configure_bar(id);
         self.configure_sheet(id);
     }
