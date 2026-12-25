@@ -169,14 +169,11 @@ impl State {
         };
         self.poller.unwatch(&loading.signal)?;
         let [active, paused] = loading.labels.recv()?;
-        let mut upload = |label: Label| -> Result<_, Error> {
-            Ok((
-                self.renderer
-                    .create_picture((label.width, HEIGHT), &label.pixels)?,
-                label.width as i32 / 2,
-            ))
-        };
-        let uploaded = upload(active).and_then(|active| Ok([active, upload(paused)?]));
+        let uploaded = self.upload_label(&active).and_then(|active| {
+            self.upload_label(&paused)
+                .inspect_err(|_| self.renderer.textures.remove(active.0))
+                .map(|paused| [active, paused])
+        });
         match unless_lost(uploaded)? {
             Ok(images) => {
                 self.annotation.strip.images = Some(images);
@@ -185,6 +182,13 @@ impl State {
             Err(error) => eprintln!("kestrel: a window's labels can't be shown: {error}"),
         }
         Ok(())
+    }
+
+    fn upload_label(&mut self, label: &Label) -> Result<(TextureId, i32), Error> {
+        let texture = self
+            .renderer
+            .create_picture((label.width, HEIGHT), &label.pixels)?;
+        Ok((texture, label.width as i32 / 2))
     }
 
     pub(super) fn draw_strip(
