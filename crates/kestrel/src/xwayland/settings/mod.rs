@@ -130,7 +130,12 @@ impl State {
             &self.xwayland.gtk,
             &self.xwayland.session,
         );
-        if let Some(bytes) = wm.settings.update(values) {
+        let changed = wm.settings.update(values);
+        let session = &mut self.xwayland.session;
+        if changed.is_none() && session.resources.is_empty() && session.accessibility.is_empty() {
+            return;
+        }
+        if let Some(bytes) = changed {
             let _ = wm.connection.change_property8(
                 PropMode::REPLACE,
                 wm.settings_window,
@@ -153,7 +158,6 @@ impl State {
             .and_then(|cookie| cookie.reply().ok())
             .map(|reply| String::from_utf8_lossy(&reply.value).into_owned())
             .unwrap_or_default();
-        let session = &mut self.xwayland.session;
         let preferences = std::mem::take(&mut session.resources);
         let accessibility = std::mem::take(&mut session.accessibility);
         if !accessibility.is_empty() {
