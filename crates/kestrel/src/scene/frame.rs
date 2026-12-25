@@ -296,9 +296,9 @@ impl State {
             }
         }
         let (elements, wallpaper) = self.build_scene();
-        if self.wallpaper_changed(&elements[..wallpaper]) {
-            for output in &mut self.outputs {
-                output.wallpaper_changed = true;
+        for index in 0..self.outputs.len() {
+            if self.wallpaper_changed(&elements[..wallpaper], self.outputs[index].rect()) {
+                self.outputs[index].wallpaper_changed = true;
             }
         }
         self.changed_windows(&elements);
@@ -517,10 +517,12 @@ impl State {
             .collect()
     }
 
-    fn wallpaper_changed(&self, wallpaper: &[Element]) -> bool {
+    fn wallpaper_changed(&self, wallpaper: &[Element], bounds: Rect) -> bool {
+        let shown = |element: &&Element| !element.rect.intersect(bounds).is_empty();
         let mut before =
-            super::slide::wallpaper_layers(&self.scene.elements[..self.scene.wallpaper]);
-        for new in super::slide::wallpaper_layers(wallpaper) {
+            super::slide::wallpaper_layers(&self.scene.elements[..self.scene.wallpaper])
+                .filter(shown);
+        for new in super::slide::wallpaper_layers(wallpaper).filter(shown) {
             let Some(old) = before.next() else {
                 return true;
             };
