@@ -51,6 +51,7 @@ impl State {
         }
         let (key, view) = (output.key(), output.view);
         let size = pixels(oriented(from, output.info.mode));
+        self.pacing.drawing();
         self.renderer.begin()?;
         let mut items = self.items_for(output, true);
         let wallpaper = self.wallpaper_for(output);
