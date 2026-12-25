@@ -28,6 +28,7 @@ pub(crate) struct OutputInfo {
     pub(crate) model: String,
     pub(crate) serial: String,
     pub(crate) modes: Vec<DisplayMode>,
+    pub(crate) refused: Vec<DisplayMode>,
     pub(crate) preferred: DisplayMode,
     pub(crate) physical_mm: (i32, i32),
     pub(crate) mode: (u32, u32),
@@ -42,6 +43,12 @@ pub(crate) struct OutputInfo {
     pub(crate) colord: Option<ColordDevice>,
 }
 
+impl OutputInfo {
+    pub(crate) fn unusable(&self) -> bool {
+        self.modes.iter().all(|mode| self.refused.contains(mode))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeysFeature {
     Sticky,
@@ -53,7 +60,12 @@ pub(crate) enum Event {
     OutputAdded(OutputInfo),
     OutputChanged(OutputInfo),
     OutputRemoved(u32),
-    OutputDisabled(u32),
+    OutputDisabled(OutputInfo),
+    ModeSettled {
+        output: u32,
+        mode: DisplayMode,
+        accepted: bool,
+    },
     Frame {
         output: u32,
         time: Duration,

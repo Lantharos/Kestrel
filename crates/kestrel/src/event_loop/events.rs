@@ -39,7 +39,12 @@ fn handle_event(state: &mut State, event: Event) -> Result<(), Error> {
         Event::OutputAdded(info) => state.add_output(info)?,
         Event::OutputChanged(info) => state.change_output(info)?,
         Event::OutputRemoved(key) => state.remove_output(key)?,
-        Event::OutputDisabled(key) => state.disable_output(key)?,
+        Event::OutputDisabled(info) => state.disable_output(info)?,
+        Event::ModeSettled {
+            output,
+            mode,
+            accepted,
+        } => state.mode_settled(output, mode, accepted),
         Event::Frame {
             output,
             time,

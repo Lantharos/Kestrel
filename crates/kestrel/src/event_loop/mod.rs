@@ -94,6 +94,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.relight.timer.fd(), crate::poller::RELIGHT)?;
+    state
+        .poller
+        .watch(state.trials.timer.fd(), crate::poller::DISPLAY_TRIAL)?;
     state.poller.watch(state.idle.fd(), IDLE)?;
     state
         .poller
@@ -183,22 +186,23 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         if let Some(profile) = &mut state.health.profile {
             profile.defer_input(&state.outputs);
         }
+        backend.flush_updates();
         let pending = backend.take_pending();
         let settled = pending.is_empty() && !started_over;
         handle_events(&mut state, pending);
-        backend.flush_updates()?;
         state.health.flushed();
         state.announce_lock();
         state.schedule_note();
         for &key in &keys {
             if backend.ready(key) && state.wants_frame(key) {
-                backend.request_frame(key)?;
+                backend.request_frame(key);
             }
         }
         state.sync_xwayland();
         display.flush_clients()?;
         backend.flush()?;
 
+        let settled = settled && state.display_requests.is_empty();
         state.poller.wait_into(&mut tokens, settled)?;
         for &token in &tokens {
             match token {
@@ -230,6 +234,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
                 crate::poller::RELIGHT => state.restore_monitors(),
+                crate::poller::DISPLAY_TRIAL => state.abandon_trial(),
                 FOCUS => state.focus_moved(),
                 KEYS => {
                     let events = backend.keyboard_access_due();

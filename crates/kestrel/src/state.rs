@@ -34,7 +34,7 @@ use crate::wayland::alerts::Alerts;
 use crate::wayland::capture::ScreenSharing;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
-use crate::wayland::{DisplayManager, DisplayPower};
+use crate::wayland::{DisplayManager, DisplayPower, Trials};
 use crate::windows::{Pings, Windows};
 use crate::workspaces::Workspaces;
 use crate::xwayland::Xwayland;
@@ -92,6 +92,7 @@ pub(crate) struct State {
     pub(crate) forgotten_buffers: Vec<u64>,
     pub(crate) display_managers: Vec<DisplayManager>,
     pub(crate) display_serial: u32,
+    pub(crate) trials: Trials,
     pub(crate) scene: Scene,
     pub(crate) cursor_requests: Vec<CursorRequest>,
     pub(crate) cursor_moved: bool,
@@ -202,6 +203,7 @@ impl State {
             forgotten_buffers: Vec::new(),
             display_managers: Vec::new(),
             display_serial: 0,
+            trials: Trials::new()?,
             scene: Scene::default(),
             cursor_requests: Vec::new(),
             cursor_moved: true,
@@ -319,6 +321,7 @@ impl State {
                 output.damage_all();
             }
             self.damaged = true;
+            self.retry_displays();
         }
     }
 

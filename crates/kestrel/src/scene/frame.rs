@@ -213,7 +213,7 @@ impl State {
         self.track_frame(fence)?;
         for target in self.renderer.take_new_targets() {
             if let Some(key) = self.output_of_view(target.view) {
-                backend.add_target(key, target)?;
+                backend.add_target(key, target);
             }
         }
         for id in self.renderer.take_retired() {
@@ -221,7 +221,7 @@ impl State {
         }
         for presentation in presentations {
             if let Some(key) = self.output_of_view(presentation.view) {
-                backend.present(key, presentation)?;
+                backend.present(key, presentation);
             }
         }
         Ok(())

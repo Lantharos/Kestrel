@@ -1,12 +1,13 @@
 use std::ops::{Bound, RangeBounds};
 
-use drm::control::{Device as _, Mode, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
+use drm::control::{Device as _, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
 
 use crate::Error;
+use crate::backend::native::drm::connectors::edid;
 use crate::backend::native::drm::device::Card;
-use crate::backend::native::drm::edid;
 use crate::backend::native::drm::formats::plane_formats;
 use crate::backend::native::drm::head::{Assignment, Head};
+use crate::backend::native::drm::mode::display_mode;
 use crate::backend::native::drm::overlay::OverlayPlane;
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::output::default_scale;
@@ -40,15 +41,13 @@ impl<'a> Probe<'a> {
         })
     }
 
-    pub(crate) fn connected(&self) -> Result<Vec<connector::Info>, Error> {
-        let mut connected = Vec::new();
-        for &handle in self.resources.connectors() {
-            let info = self.card.get_connector(handle, true)?;
-            if info.state() == connector::State::Connected && !info.modes().is_empty() {
-                connected.push(info);
-            }
-        }
-        Ok(connected)
+    pub(crate) fn connected(&self) -> Vec<connector::Info> {
+        self.resources
+            .connectors()
+            .iter()
+            .filter_map(|&handle| self.card.get_connector(handle, true).ok())
+            .filter(|info| info.state() == connector::State::Connected && !info.modes().is_empty())
+            .collect()
     }
 
     pub(crate) fn plane_handles(&self) -> impl Iterator<Item = plane::Handle> + '_ {
@@ -140,6 +139,7 @@ impl<'a> Probe<'a> {
                 .map_or_else(|| "Display".into(), |identity| identity.model.clone()),
             serial: identity.map(|identity| identity.serial).unwrap_or_default(),
             modes,
+            refused: Vec::new(),
             preferred,
             physical_mm,
             mode: size,
@@ -217,16 +217,5 @@ fn largest(range: impl RangeBounds<u32>) -> u32 {
         Bound::Included(&end) => end,
         Bound::Excluded(&end) => end.saturating_sub(1),
         Bound::Unbounded => u32::MAX,
-    }
-}
-
-pub(crate) fn display_mode(mode: &Mode) -> DisplayMode {
-    let (width, height) = mode.size();
-    let (_, _, htotal) = mode.hsync();
-    let (_, _, vtotal) = mode.vsync();
-    DisplayMode {
-        size: (u32::from(width), u32::from(height)),
-        refresh: (u64::from(mode.clock()) * 1_000_000
-            / (u64::from(htotal) * u64::from(vtotal)).max(1)) as u32,
     }
 }

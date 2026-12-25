@@ -82,6 +82,7 @@ impl Headless {
             model: "Kestrel".into(),
             serial: String::new(),
             modes: vec![self.mode()],
+            refused: Vec::new(),
             preferred: self.mode(),
             physical_mm,
             mode: self.size,

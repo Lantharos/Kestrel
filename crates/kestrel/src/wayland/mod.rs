@@ -24,7 +24,7 @@ use wayland_server::{Client, DisplayHandle};
 
 pub(crate) use core::DmabufFeedback;
 pub(crate) use display::DisplayPower;
-pub(crate) use displays::DisplayManager;
+pub(crate) use displays::{DisplayManager, Trials};
 pub(crate) use socket::Listener;
 
 pub(crate) struct ClientState {

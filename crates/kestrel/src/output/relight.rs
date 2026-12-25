@@ -36,7 +36,7 @@ fn wake_mode(info: &OutputInfo, mode: DisplayMode) -> Option<DisplayMode> {
     info.modes
         .iter()
         .copied()
-        .filter(|m| m.size == mode.size && m.refresh < mode.refresh)
+        .filter(|m| m.size == mode.size && m.refresh < mode.refresh && !info.refused.contains(m))
         .min_by_key(|m| m.refresh.abs_diff(WAKE_REFRESH))
 }
 

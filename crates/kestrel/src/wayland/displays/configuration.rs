@@ -46,23 +46,22 @@ impl Configuration {
     }
 }
 
-enum Outcome {
-    Succeeded,
+enum Refusal {
     Failed,
     Cancelled,
 }
 
 impl State {
-    fn configure_displays(&mut self, configuration: &Configuration, apply: bool) -> Outcome {
+    fn placements(&self, configuration: &Configuration) -> Result<Vec<(u32, Placement)>, Refusal> {
         if configuration.serial != self.display_serial {
-            return Outcome::Cancelled;
+            return Err(Refusal::Cancelled);
         }
         let pending = configuration
             .pending
             .lock()
             .expect("the configuration lock is never poisoned");
         if pending.heads.is_empty() {
-            return Outcome::Failed;
+            return Err(Refusal::Failed);
         }
         let mut placements = Vec::with_capacity(pending.heads.len() + pending.disabled.len());
         for (key, request) in &pending.heads {
@@ -70,21 +69,22 @@ impl State {
                 .lock()
                 .expect("the configuration lock is never poisoned");
             let Some((info, current)) = self.placement_of(*key) else {
-                return Outcome::Cancelled;
+                return Err(Refusal::Cancelled);
             };
             let mode = request.mode.unwrap_or(current.mode);
+            let custom_mode = request.custom || (current.custom_mode && mode == current.mode);
             let scale = request
                 .scale
                 .unwrap_or(f64::from(current.scale_120) / 120.0);
             let adaptive_sync = request.adaptive_sync.unwrap_or(current.adaptive_sync);
             if request.invalid
-                || !(request.custom || info.modes.contains(&mode))
+                || !(custom_mode || info.modes.contains(&mode))
                 || mode.size.0 > info.largest.0
                 || mode.size.1 > info.largest.1
                 || !(scale > 0.0 && scale <= MAX_SCALE)
                 || (request.adaptive_sync == Some(true) && !info.vrr_capable)
             {
-                return Outcome::Failed;
+                return Err(Refusal::Failed);
             }
             placements.push((
                 *key,
@@ -92,6 +92,7 @@ impl State {
                     origin: request.position.unwrap_or(current.origin),
                     scale_120: (scale * 120.0).round() as u32,
                     mode,
+                    custom_mode,
                     transform: request.transform.unwrap_or(current.transform),
                     enabled: true,
                     adaptive_sync,
@@ -100,7 +101,7 @@ impl State {
         }
         for &key in &pending.disabled {
             let Some((_, current)) = self.placement_of(key) else {
-                return Outcome::Cancelled;
+                return Err(Refusal::Cancelled);
             };
             placements.push((
                 key,
@@ -110,11 +111,7 @@ impl State {
                 },
             ));
         }
-        drop(pending);
-        if apply {
-            self.remember_layout(placements);
-        }
-        Outcome::Succeeded
+        Ok(placements)
     }
 
     fn placement_of(&self, key: u32) -> Option<(&OutputInfo, Placement)> {
@@ -129,6 +126,7 @@ impl State {
                 origin: (self.layout_bounds().x1, 0),
                 scale_120: info.scale_120,
                 mode: info.preferred,
+                custom_mode: false,
                 transform: Transform::Normal,
                 enabled: false,
                 adaptive_sync: true,
@@ -174,10 +172,11 @@ impl Dispatch<ZwlrOutputConfigurationV1, Configuration> for State {
                 }
                 drop(pending);
                 let apply = matches!(request, zwlr_output_configuration_v1::Request::Apply);
-                match state.configure_displays(configuration, apply) {
-                    Outcome::Succeeded => resource.succeeded(),
-                    Outcome::Failed => resource.failed(),
-                    Outcome::Cancelled => resource.cancelled(),
+                match state.placements(configuration) {
+                    Ok(placements) if apply => state.try_layout(resource, placements),
+                    Ok(_) => resource.succeeded(),
+                    Err(Refusal::Failed) => resource.failed(),
+                    Err(Refusal::Cancelled) => resource.cancelled(),
                 }
             }
             _ => {}

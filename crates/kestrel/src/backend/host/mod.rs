@@ -179,6 +179,7 @@ impl Host {
             model: "Kestrel".into(),
             serial: String::new(),
             modes: vec![self.display_mode(output)],
+            refused: Vec::new(),
             preferred: self.display_mode(output),
             physical_mm: self.state.workspace.map_or((0, 0), |(_, mm)| mm),
             mode: self.physical_size(output),

@@ -1,4 +1,7 @@
 mod configuration;
+mod trial;
+
+pub(crate) use trial::Trials;
 
 use wayland_protocols_wlr::output_management::v1::server::{
     zwlr_output_head_v1::{self, AdaptiveSyncState, ZwlrOutputHeadV1},

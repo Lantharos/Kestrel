@@ -17,8 +17,8 @@ use crate::backend::keyboard::KeyAction;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::color::Correction;
 use crate::poller::{BACKEND, Poller};
-use crate::render::Presentation;
 use crate::render::texture::DmabufParams;
+use crate::render::{NewTarget, Presentation};
 use crate::state::{CursorRequest, State};
 use cursor::Pointer;
 use drm::Drm;
@@ -33,6 +33,7 @@ const INPUT: u64 = BACKEND.start + 2;
 const HOTPLUG: u64 = BACKEND.start + 3;
 const MASTER: u64 = BACKEND.start + 4;
 const PALM: u64 = BACKEND.start + 5;
+const RETRY: u64 = BACKEND.start + 6;
 
 pub(crate) struct Native {
     session: Rc<RefCell<Session>>,
@@ -87,6 +88,7 @@ impl Native {
     pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {
         poller.watch(self.session.borrow_mut().fd()?, SESSION)?;
         poller.watch(self.drm.fd(), DISPLAY)?;
+        poller.watch(self.drm.retry_fd(), RETRY)?;
         poller.watch(self.input.fd(), INPUT)?;
         poller.watch(self.master.fd(), MASTER)?;
         poller.watch(self.input.palm_fd(), PALM)?;
@@ -100,6 +102,7 @@ impl Native {
             DISPLAY => self.drm.dispatch(&mut events)?,
             INPUT => self.dispatch_input(&mut events)?,
             PALM => self.input.palm_expired(&mut events),
+            RETRY => self.drm.retry(&mut events),
             HOTPLUG => {
                 let ours = self
                     .hotplug
@@ -151,7 +154,7 @@ impl Native {
                 SeatEvent::Disable => {
                     self.master.stop()?;
                     self.input.suspend();
-                    self.drm.pause();
+                    self.drm.pause(events);
                     self.pointer.forget();
                     self.session.borrow_mut().acknowledge_disable()?;
                     events.push(Event::SessionActive(false));
@@ -176,10 +179,10 @@ impl Native {
         Ok(())
     }
 
-    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Result<Vec<Event>, Error> {
+    pub(crate) fn set_mode(&mut self, output: u32, mode: DisplayMode) -> Vec<Event> {
         let mut events = Vec::new();
-        self.drm.set_mode(output, mode, &mut events)?;
-        Ok(events)
+        self.drm.set_mode(output, mode, &mut events);
+        events
     }
 
     pub(crate) fn set_enabled(&mut self, output: u32, enabled: bool) -> Result<Vec<Event>, Error> {
@@ -207,11 +210,8 @@ impl Native {
         self.drm.place(output, placements)
     }
 
-    pub(crate) fn flip_planes(&mut self, output: u32) -> Result<bool, Error> {
-        if !self.session.borrow().active() {
-            return Ok(false);
-        }
-        self.drm.flip_planes(output)
+    pub(crate) fn flip_planes(&mut self, output: u32) -> bool {
+        self.session.borrow().active() && self.drm.flip_planes(output)
     }
 
     pub(crate) fn forget_client(&mut self, buffer: u64) {
@@ -226,40 +226,28 @@ impl Native {
         self.session.borrow().active() && self.drm.ready(output)
     }
 
-    pub(crate) fn add_target(
-        &mut self,
-        output: u32,
-        target: crate::render::NewTarget,
-    ) -> Result<(), Error> {
-        self.drm.add_target(output, target)
+    pub(crate) fn add_target(&mut self, output: u32, target: NewTarget) {
+        self.drm.add_target(output, target);
     }
 
     pub(crate) fn remove_target(&mut self, id: u32) {
         self.drm.remove_target(id);
     }
 
-    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) -> Result<(), Error> {
-        self.drm.present(
-            output,
-            presentation.target,
-            presentation.release,
-            presentation.fence,
-            &presentation.damage,
-        )
+    pub(crate) fn present(&mut self, output: u32, presentation: Presentation) {
+        self.drm.present(output, presentation);
     }
 
-    pub(crate) fn request_frame(&mut self, output: u32) -> Result<(), Error> {
+    pub(crate) fn request_frame(&mut self, output: u32) {
         if self.session.borrow().active() {
-            self.drm.request_vblank(output)?;
+            self.drm.request_vblank(output);
         }
-        Ok(())
     }
 
-    pub(crate) fn flush_updates(&mut self) -> Result<(), Error> {
+    pub(crate) fn flush_updates(&mut self) {
         if self.session.borrow().active() {
-            self.drm.flush_updates()?;
+            self.drm.flush_updates();
         }
-        Ok(())
     }
 
     pub(crate) fn update_cursor(
@@ -283,11 +271,10 @@ impl Native {
         self.drm.set_color(output, correction)
     }
 
-    pub(crate) fn set_asleep(&mut self, asleep: bool) -> Result<(), Error> {
-        if !self.session.borrow().active() {
-            return Ok(());
+    pub(crate) fn set_asleep(&mut self, asleep: bool) {
+        if self.session.borrow().active() {
+            self.drm.set_asleep(asleep);
         }
-        self.drm.set_asleep(asleep)
     }
 
     pub(crate) fn set_vrr(&mut self, output: u32, wanted: bool) {

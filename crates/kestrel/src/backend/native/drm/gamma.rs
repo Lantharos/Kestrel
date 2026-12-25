@@ -56,8 +56,11 @@ impl Gamma {
     }
 
     pub(super) fn destroy(&mut self, card: &Card) {
-        for blob in self.pending.take().into_iter().chain([self.shown]) {
-            if blob != 0 {
+        for blob in [
+            self.pending.take().filter(|&blob| blob != self.shown),
+            Some(self.shown),
+        ] {
+            if let Some(blob) = blob.filter(|&blob| blob != 0) {
                 let _ = card.destroy_property_blob(blob);
             }
         }
@@ -93,6 +96,7 @@ impl Head {
         }
         if let Some(replaced) = self.gamma.pending.replace(blob)
             && replaced != 0
+            && replaced != self.gamma.shown
         {
             let _ = card.destroy_property_blob(replaced);
         }
@@ -100,7 +104,7 @@ impl Head {
     }
 
     pub(super) fn add_color(
-        &mut self,
+        &self,
         request: &mut AtomicModeReq,
         modeset: bool,
     ) -> Result<(), Error> {
@@ -123,6 +127,22 @@ impl Head {
                 let _ = card.destroy_property_blob(replaced);
             }
         }
+    }
+
+    pub(super) fn keep_color_pending(&mut self) {
+        if self.gamma.property().is_some() {
+            self.gamma.pending.get_or_insert(self.gamma.shown);
+        }
+    }
+
+    pub(super) fn color_refused(&mut self, card: &Card) {
+        if let Some(blob) = self.gamma.pending.take()
+            && blob != 0
+            && blob != self.gamma.shown
+        {
+            let _ = card.destroy_property_blob(blob);
+        }
+        self.gamma.stage = Stage::Shader;
     }
 
     pub(super) fn color_pending(&self) -> bool {

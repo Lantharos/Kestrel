@@ -94,33 +94,21 @@ impl Head {
             }
         }
         let mut request = self.client_request(framebuffer)?;
-        let cursor_dirty = self.cursor_dirty;
-        self.add_cursor(&mut request)?;
-        let base_flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
-        let commit = if self.modeset {
-            card.atomic_commit(base_flags, request.clone())
-                .or_else(|error| {
-                    if error.kind() != std::io::ErrorKind::InvalidInput {
-                        return Err(error);
-                    }
-                    card.atomic_commit(base_flags | AtomicCommitFlags::ALLOW_MODESET, request)
-                })
-        } else {
-            card.atomic_commit(base_flags, request)
-        };
-        if let Err(error) = commit {
-            self.cursor_dirty |= cursor_dirty;
-            eprintln!(
-                "kestrel: {} refused a client buffer: {error}",
-                self.info.name
-            );
-            self.refused.insert(key);
+        self.add_cursor(&mut request);
+        self.add_color(&mut request, self.modeset)?;
+        if let Err(error) = self.commit(card, request) {
+            let error = error.into();
+            if !self.passes(&error) {
+                eprintln!(
+                    "kestrel: {} refused a client buffer: {error}",
+                    self.info.name
+                );
+                self.refused.insert(key);
+            }
             return Ok(false);
         }
-        self.vrr = self.wants_vrr && self.vrr_capable();
-        self.modeset = false;
-        self.fallback = None;
-        self.in_flight = Some(Flip {
+        self.updates_committed(card);
+        self.content_committed(Flip {
             content: Some(Content::Client(key)),
             damage_blob: None,
             overlays: Some(self.planned_overlays()),

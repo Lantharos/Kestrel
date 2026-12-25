@@ -19,7 +19,7 @@ use wayland_server::protocol::wl_output::{Transform, WlOutput};
 
 pub(crate) use crossing::travel;
 pub(crate) use global::VERSION;
-pub(crate) use layout::{Layouts, Placement, identity, monitor_set};
+pub(crate) use layout::{Layouts, Placement, Saved, identity, monitor_set};
 pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
 pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
@@ -47,6 +47,7 @@ pub(crate) struct Output {
     pub(crate) transform: Transform,
     pub(crate) placed: Transform,
     pub(crate) adaptive_sync: bool,
+    pub(crate) custom_mode: bool,
     pub(crate) lifted: Vec<Lifted>,
     pub(crate) recolored: bool,
     pub(crate) wallpaper_changed: bool,
@@ -78,6 +79,7 @@ impl Output {
             transform: Transform::Normal,
             placed: Transform::Normal,
             adaptive_sync: true,
+            custom_mode: false,
             lifted: Vec::new(),
             recolored: false,
             wallpaper_changed: true,
@@ -227,10 +229,12 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn disable_output(&mut self, key: u32) -> Result<(), Error> {
-        if let Some(output) = self.output(key) {
-            self.disabled_outputs.push(output.info.clone());
+    pub(crate) fn disable_output(&mut self, info: OutputInfo) -> Result<(), Error> {
+        let key = info.key;
+        if !info.unusable() {
+            self.forget_refusals();
         }
+        self.disabled_outputs.push(info);
         self.drop_output(key)
     }
 
@@ -239,8 +243,24 @@ impl State {
         self.disabled_outputs.retain(|disabled| disabled.key != key);
         if self.disabled_outputs.len() != before {
             self.displays_changed();
+        } else {
+            self.forget_refusals();
         }
         self.drop_output(key)
+    }
+
+    pub(crate) fn retry_displays(&mut self) {
+        if self.outputs.is_empty() {
+            self.forget_refusals();
+            self.layout_changed();
+        }
+    }
+
+    fn forget_refusals(&mut self) {
+        let shown = self.outputs.iter_mut().map(|output| &mut output.info);
+        for info in shown.chain(&mut self.disabled_outputs) {
+            info.refused.clear();
+        }
     }
 
     fn drop_output(&mut self, key: u32) -> Result<(), Error> {
