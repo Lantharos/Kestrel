@@ -200,24 +200,29 @@ pub(crate) fn open(
     }
 }
 
-pub(crate) fn close(frame: Rect, moves: bool, now: Instant) -> Animation {
-    let shrink = if moves {
-        Channel::spring(
-            Sampled::at(1.0),
+pub(crate) fn close(frame: Rect, from: Pose, moves: bool, now: Instant) -> Animation {
+    let springs = Springs {
+        frame,
+        token: spring::SNAPPY,
+        now,
+    };
+    let to = if moves {
+        let inset = (1.0 - CLOSE_SCALE) / 2.0;
+        Pose::at(
             CLOSE_SCALE,
-            spring::SNAPPY,
-            scale_epsilon(frame),
-            now,
+            (frame.width() as f32 * inset, frame.height() as f32 * inset),
+            0.0,
         )
     } else {
-        Channel::Still(1.0)
+        from
     };
+    let (scale, translation) = springs.between(from, to);
     Animation {
         transform: Transform {
-            pivot: (0.5, 0.5),
-            scale: [shrink; 2],
-            translation: [Channel::Still(0.0); 2],
-            opacity: fade(1.0, 0.0, 0.0, curve::LINEAR, now),
+            pivot: (0.0, 0.0),
+            scale,
+            translation,
+            opacity: fade(from.opacity.value, 0.0, 0.0, curve::LINEAR, now),
         },
         ends: Ends::Opacity,
         hides: true,

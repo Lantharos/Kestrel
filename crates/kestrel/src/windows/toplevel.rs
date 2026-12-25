@@ -177,15 +177,18 @@ impl State {
         window.mapped = false;
         window.suspended = false;
         window.minimized = false;
+        let running = self.motions.windows.get(id).copied();
+        let appeared = !self.awaits_opening(id);
         self.forget_motions(id);
         if shown
+            && appeared
             && let Some(depth) = self
                 .windows
                 .stack
                 .iter()
                 .position(|window| window.surface == *id)
         {
-            self.leave_ghost(id, depth);
+            self.leave_ghost(id, depth, running);
         }
         self.leave_fullscreen_workspace(id);
         self.close_sheet(id);

@@ -5,6 +5,7 @@ use wayland_server::backend::ObjectId;
 
 use crate::Error;
 use crate::gpu::unless_lost;
+use crate::motion::transform::Pose;
 use crate::motion::window::{self, Animation};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Renderer, TextureId};
@@ -156,7 +157,15 @@ impl State {
         })
     }
 
-    pub(crate) fn leave_ghost(&mut self, root: &ObjectId, depth: usize) {
+    pub(crate) fn leave_ghost(
+        &mut self,
+        root: &ObjectId,
+        depth: usize,
+        running: Option<Animation>,
+    ) {
+        if self.animations == Animations::Off {
+            return;
+        }
         let Some(picture) = self.picture_of(root) else {
             return;
         };
@@ -168,15 +177,23 @@ impl State {
         let now = Instant::now();
         let animation = match &transition {
             Some(effect) => Animation::shader(now, effect.duration),
-            None => window::close(picture.frame(), self.animations == Animations::Full, now),
+            None => {
+                let frame = picture.frame();
+                let from = running.map_or_else(Pose::identity, |running| running.pose(frame, now));
+                window::close(frame, from, self.animations == Animations::Full, now)
+            }
         };
-        self.motions.ghosts.push(Ghost {
-            root: root.clone(),
-            depth,
-            animation,
-            transition,
-            picture,
-        });
+        let ghosts = &mut self.motions.ghosts;
+        ghosts.insert(
+            ghosts.partition_point(|ghost| ghost.depth <= depth),
+            Ghost {
+                root: root.clone(),
+                depth,
+                animation,
+                transition,
+                picture,
+            },
+        );
         self.damaged = true;
     }
 

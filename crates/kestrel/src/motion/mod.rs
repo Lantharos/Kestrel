@@ -137,6 +137,10 @@ impl State {
         }
     }
 
+    pub(crate) fn awaits_opening(&self, id: &ObjectId) -> bool {
+        self.motions.opening.contains_key(id)
+    }
+
     pub(crate) fn forget_motions(&mut self, id: &ObjectId) {
         self.motions.windows.remove(id);
         self.motions.opening.remove(id);
