@@ -55,6 +55,7 @@ impl Process {
                 Ok(())
             });
         }
+        crate::limits::restore(&mut command);
         let child = command.spawn()?;
         ClientState::connect(display, wayland.into(), inputs, true, Trust::outside())?;
         let exited = rustix::process::pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;

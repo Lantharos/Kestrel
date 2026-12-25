@@ -9,6 +9,7 @@ mod event_loop;
 mod follow;
 mod gpu;
 mod health;
+mod limits;
 mod lock;
 mod motion;
 mod options;

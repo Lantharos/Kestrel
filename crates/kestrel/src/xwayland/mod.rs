@@ -188,12 +188,12 @@ impl State {
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
         if let Some(sockets) = &self.xwayland.sockets {
-            match std::process::Command::new("/usr/libexec/ibus-x11")
-                .env("DISPLAY", format!(":{}", sockets.display))
+            let mut ibus = std::process::Command::new("/usr/libexec/ibus-x11");
+            ibus.env("DISPLAY", format!(":{}", sockets.display))
                 .env("GDK_BACKEND", "x11")
-                .env("WAYLAND_DISPLAY", &self.xwayland.wayland)
-                .spawn()
-            {
+                .env("WAYLAND_DISPLAY", &self.xwayland.wayland);
+            crate::limits::restore(&mut ibus);
+            match ibus.spawn() {
                 Ok(child) => process.ibus = Some(child),
                 Err(error) => eprintln!("kestrel: X11 input methods unavailable: {error}"),
             }

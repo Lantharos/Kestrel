@@ -28,6 +28,7 @@ pub(crate) use faults::Faults;
 use session::Session;
 
 pub(crate) fn run(options: Options) -> Result<(), Error> {
+    crate::limits::raise();
     crate::confinement::read_policy()?;
     let Options {
         choice,

@@ -29,6 +29,7 @@ impl Session {
         let desktop = state.settings.desktop();
         let mut child = Command::new(program);
         crate::confinement::configure(&mut child);
+        crate::limits::restore(&mut child);
         child
             .args(arguments)
             .env("WAYLAND_DISPLAY", socket)
