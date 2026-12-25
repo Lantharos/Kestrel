@@ -28,6 +28,7 @@ use crate::scene::{Flash, Scene, SoftwareCursor, TilePreview};
 use crate::seat::{Idle, InputSources, Seat, Tablets};
 use crate::shortcuts::Shortcuts;
 use crate::surface::{Attached, DmabufBuffer, Surface};
+use crate::timer::Timer;
 use crate::trust::{Permitted, SecurityContexts};
 use crate::wayland::DmabufFeedback;
 use crate::wayland::alerts::Alerts;
@@ -65,6 +66,7 @@ pub(crate) struct State {
     pub(crate) frame_tokens: HashSet<u64>,
     pub(crate) releases: Vec<(u64, WlBuffer)>,
     pub(crate) blockers: HashMap<u64, ObjectId>,
+    pub(crate) hidden_pace: Timer,
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
@@ -174,6 +176,7 @@ impl State {
             frame_tokens: HashSet::new(),
             releases: Vec::new(),
             blockers: HashMap::new(),
+            hidden_pace: Timer::new()?,
             syncobj_surfaces: HashMap::new(),
             damaged: true,
             windows: Windows::default(),

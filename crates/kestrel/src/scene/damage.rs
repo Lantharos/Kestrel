@@ -7,6 +7,7 @@ use crate::render::TextureId;
 use crate::scene::Element;
 use crate::scene::seen::blend_reach;
 use crate::state::State;
+use crate::surface::Standing;
 
 type Key<'a> = (
     &'a ObjectId,
@@ -92,14 +93,7 @@ impl State {
             for element in elements {
                 self.element_damage(element, &mut damage);
             }
-            for surface in self.surfaces.values_mut() {
-                if !surface.damage.is_empty()
-                    && let Some(content) = surface.content
-                {
-                    self.renderer.textures.changed(content.texture);
-                }
-                surface.damage.clear();
-            }
+            self.settle_surfaces();
             return (damage, false);
         }
         let previous: HashMap<Key, &Element> = self
@@ -154,6 +148,11 @@ impl State {
                 damage.push(now.bounds());
             }
         }
+        self.settle_surfaces();
+        (damage, true)
+    }
+
+    fn settle_surfaces(&mut self) {
         for surface in self.surfaces.values_mut() {
             if !surface.damage.is_empty()
                 && let Some(content) = surface.content
@@ -161,7 +160,9 @@ impl State {
                 self.renderer.textures.changed(content.texture);
             }
             surface.damage.clear();
+            if surface.standing == Standing::New {
+                surface.standing = Standing::Hidden;
+            }
         }
-        (damage, true)
     }
 }

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use rustix::time::{ClockId, clock_gettime};
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::{
     Kind, WpPresentationFeedback,
 };
@@ -7,7 +8,9 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
-use crate::surface::Commit;
+use crate::surface::{Commit, Surface};
+
+const HIDDEN_PACE: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct PendingTiming {
@@ -61,6 +64,14 @@ pub(crate) struct Shown {
     pub(crate) sequence: u64,
     pub(crate) hardware: bool,
     pub(crate) zero_copy: bool,
+}
+
+impl Surface {
+    fn paced(&self) -> bool {
+        self.queue
+            .front()
+            .is_some_and(|commit| commit.paced(self.timing.barrier))
+    }
 }
 
 impl State {
@@ -159,6 +170,37 @@ impl State {
         for id in waiting {
             if let Some(surface) = self.surfaces.get_mut(&id) {
                 surface.timing.barrier = false;
+            }
+            self.drain(&id);
+        }
+    }
+
+    pub(crate) fn pace_hidden(&mut self, id: &ObjectId) {
+        if self.surfaces.get(id).is_some_and(Surface::paced) && self.is_hidden(id) {
+            self.hidden_pace.arm_once(HIDDEN_PACE);
+        }
+    }
+
+    pub(crate) fn release_hidden(&mut self) {
+        self.hidden_pace.fired();
+        let time = clock_gettime(ClockId::Monotonic);
+        let now = Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
+        let waiting: Vec<ObjectId> = self
+            .surfaces
+            .iter()
+            .filter(|(id, surface)| surface.paced() && self.is_hidden(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in waiting {
+            if let Some(surface) = self.surfaces.get_mut(&id) {
+                surface.timing.barrier = false;
+                if let Some(commit) = surface
+                    .queue
+                    .front_mut()
+                    .filter(|commit| commit.target().is_some_and(|target| target <= now))
+                {
+                    commit.reach_target();
+                }
             }
             self.drain(&id);
         }

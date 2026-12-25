@@ -85,6 +85,14 @@ pub(crate) enum Shows {
     Media,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Standing {
+    #[default]
+    Hidden,
+    New,
+    Placed,
+}
+
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
     pub(crate) pending: Pending,
@@ -119,6 +127,7 @@ pub(crate) struct Surface {
     pub(crate) stack: Vec<ObjectId>,
     pub(crate) next_stack: Vec<ObjectId>,
     pub(crate) restacked: bool,
+    pub(crate) standing: Standing,
     pub(crate) outputs: Vec<u32>,
     pub(crate) scale_120: u32,
     pub(crate) board_scale: f32,
@@ -165,6 +174,7 @@ impl Surface {
             stack: vec![id.clone()],
             next_stack: vec![id],
             restacked: false,
+            standing: Standing::default(),
             outputs: Vec::new(),
             scale_120: 0,
             board_scale: 1.,

@@ -5,7 +5,7 @@ use crate::gpu::dmabuf_sync;
 use crate::state::State;
 use crate::surface::damage::Mapping;
 use crate::surface::queue::Child;
-use crate::surface::{BufferData, Commit, Pending};
+use crate::surface::{BufferData, Commit, Pending, Standing};
 
 const MOST_QUEUED: usize = 64;
 
@@ -93,6 +93,7 @@ impl State {
             let commit = surface.queue.pop_front().expect("the front was checked");
             self.apply(id, commit);
         }
+        self.pace_hidden(id);
     }
 
     pub(super) fn is_synchronized(&self, id: &ObjectId) -> bool {
@@ -206,6 +207,13 @@ impl State {
             })
         {
             surface.damage = vec![mapping.whole()];
+        }
+        if let Some(surface) = self.surfaces.get_mut(id)
+            && surface.standing == Standing::Hidden
+            && before.is_none()
+            && surface.content.is_some()
+        {
+            surface.standing = Standing::New;
         }
         self.apply_children(id, stack, children);
         self.role_committed(id, detached);

@@ -80,6 +80,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(annotation_timer.fd(), crate::poller::TANDEM_TIMER)?;
+    state
+        .poller
+        .watch(state.hidden_pace.fd(), crate::poller::HIDDEN)?;
     if let Some(visitor) = &state.visitor {
         state
             .poller
@@ -255,6 +258,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 crate::poller::TANDEM_TIMER => annotation_timer.fired(),
                 crate::poller::TANDEM_INK => state.ink_ready()?,
                 crate::poller::TANDEM_LABELS => state.strip_ready()?,
+                crate::poller::HIDDEN => state.release_hidden(),
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
                 crate::poller::RELIGHT => state.restore_monitors(),

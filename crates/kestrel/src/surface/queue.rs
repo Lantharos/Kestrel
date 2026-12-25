@@ -34,6 +34,10 @@ impl Commit {
             && !self.blocked()
     }
 
+    pub(super) fn paced(&self, barrier: bool) -> bool {
+        self.state.timing.target.is_some() || self.state.timing.wait && barrier
+    }
+
     pub(crate) fn target(&self) -> Option<Duration> {
         self.state.timing.target
     }
