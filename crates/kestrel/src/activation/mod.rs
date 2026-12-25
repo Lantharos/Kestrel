@@ -1,7 +1,7 @@
 mod launches;
 mod process;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use wayland_server::backend::{ClientId, ObjectId};
@@ -14,17 +14,19 @@ pub(crate) use launches::Launches;
 
 const RECENT_INPUTS: usize = 32;
 const TOKEN_LIFETIME: Duration = Duration::from_secs(60);
-const MAX_TOKENS: usize = 256;
+const TOKENS_PER_CLIENT: usize = 64;
 
 struct Token {
-    inputs: Option<u64>,
+    name: String,
+    owner: Option<ClientId>,
+    inputs: u64,
     made: Instant,
 }
 
 pub(crate) struct Activation {
     pub(crate) inputs: u64,
     recent: VecDeque<(u32, ClientId, u64)>,
-    tokens: HashMap<String, Token>,
+    tokens: Vec<Token>,
     next: u64,
     previous: Option<(i32, Instant)>,
     pub(crate) launches: Launches,
@@ -35,7 +37,7 @@ impl Activation {
         Ok(Self {
             inputs: 0,
             recent: VecDeque::new(),
-            tokens: HashMap::new(),
+            tokens: Vec::new(),
             next: 0,
             previous: None,
             launches: Launches::new()?,
@@ -54,6 +56,7 @@ impl Activation {
     }
 
     pub(crate) fn make_token(&mut self, serial: Option<(u32, ClientId)>) -> String {
+        let owner = serial.as_ref().map(|(_, client)| client.clone());
         let inputs = serial.and_then(|(serial, client)| {
             self.recent
                 .iter()
@@ -61,28 +64,40 @@ impl Activation {
                 .map(|(_, _, inputs)| *inputs)
                 .filter(|inputs| *inputs == self.inputs)
         });
-        self.store_token(inputs)
+        self.store_token(owner, inputs)
     }
 
     fn make_current_token(&mut self) -> String {
-        self.store_token(Some(self.inputs))
+        self.store_token(None, Some(self.inputs))
     }
 
-    fn store_token(&mut self, inputs: Option<u64>) -> String {
-        let now = Instant::now();
-        self.tokens
-            .retain(|_, token| now.duration_since(token.made) < TOKEN_LIFETIME);
+    fn store_token(&mut self, owner: Option<ClientId>, inputs: Option<u64>) -> String {
         self.next += 1;
         let name = random_token(self.next);
-        if self.tokens.len() < MAX_TOKENS {
-            self.tokens
-                .insert(name.clone(), Token { inputs, made: now });
+        let Some(inputs) = inputs else {
+            return name;
+        };
+        let made = Instant::now();
+        self.tokens
+            .retain(|token| made.duration_since(token.made) < TOKEN_LIFETIME);
+        let mut owned = (0..self.tokens.len()).filter(|&index| self.tokens[index].owner == owner);
+        if let Some(oldest) = owned.next()
+            && owned.count() + 1 >= TOKENS_PER_CLIENT
+        {
+            self.tokens.remove(oldest);
         }
+        self.tokens.push(Token {
+            name: name.clone(),
+            owner,
+            inputs,
+            made,
+        });
         name
     }
 
     fn take(&mut self, token: &str) -> Option<u64> {
-        self.tokens.remove(token)?.inputs
+        let index = self.tokens.iter().position(|held| held.name == token)?;
+        Some(self.tokens.remove(index).inputs)
     }
 }
 
