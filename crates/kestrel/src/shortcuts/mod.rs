@@ -141,7 +141,9 @@ impl State {
             .map(|(_, action)| *action);
         let shell_handles = matches!(
             action,
-            Some(Action::Maximize | Action::Unmaximize | Action::Workspace(_))
+            Some(
+                Action::Maximize | Action::Unmaximize | Action::ToDisplay(_) | Action::Workspace(_)
+            )
         ) && self
             .shortcuts
             .bound
