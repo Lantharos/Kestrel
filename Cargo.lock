@@ -793,7 +793,6 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "udev",
- "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
