@@ -182,9 +182,9 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for State {
                 }
                 let geometry = Some(Rect::new(x, y, width, height));
                 if let Some(window) = state.windows.window_mut(surface) {
-                    window.pending_geometry = geometry;
+                    window.requested_geometry = geometry;
                 } else if let Some(popup) = state.windows.popup_mut(surface) {
-                    popup.pending_geometry = geometry;
+                    popup.requested_geometry = geometry;
                 } else {
                     resource.post_error(
                         xdg_surface::Error::NotConstructed,

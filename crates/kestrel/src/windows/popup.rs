@@ -206,11 +206,12 @@ impl State {
             .parent
             .as_ref()
             .is_some_and(|parent| self.windows.geometry_origin(parent).is_some());
+        let geometry = self.effective_geometry(id);
         let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
-        if let Some(geometry) = popup.pending_geometry.take() {
-            popup.geometry = Some(geometry);
+        if geometry.is_some() {
+            popup.geometry = geometry;
         }
         let moved = popup.apply_acked_placement();
         if has_content && !popup.mapped && parent_mapped {

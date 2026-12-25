@@ -9,12 +9,38 @@ use crate::state::State;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {
+    pub(super) fn effective_geometry(&self, id: &ObjectId) -> Option<Rect> {
+        let window = self.windows.window(id);
+        let requested = match window {
+            Some(window) => window.requested_geometry,
+            None => self.windows.popup(id)?.requested_geometry,
+        }?;
+        let bounds = self.tree_bounds(id, (0, 0))?;
+        let shown = requested.intersect(bounds);
+        Some(if shown.is_empty() { bounds } else { shown })
+    }
+
+    fn tree_bounds(&self, id: &ObjectId, (x, y): (i32, i32)) -> Option<Rect> {
+        let surface = self.surfaces.get(id)?;
+        let (width, height) = surface.size()?;
+        let children = surface
+            .stack
+            .iter()
+            .filter(|&child| child != id)
+            .filter_map(|child| {
+                let (dx, dy) = self.surfaces.get(child)?.subsurface.as_ref()?.position;
+                self.tree_bounds(child, (x.saturating_add(dx), y.saturating_add(dy)))
+            });
+        Some(children.fold(Rect::new(x, y, width, height), Rect::union))
+    }
+
     pub(crate) fn toplevel_committed(&mut self, id: &ObjectId) {
         let Some(surface) = self.surfaces.get(id) else {
             return;
         };
         let has_content = surface.content.is_some();
         let surface_size = surface.size();
+        let geometry = self.effective_geometry(id);
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
@@ -36,8 +62,8 @@ impl State {
             self.configure_window(id);
             return;
         }
-        if let Some(geometry) = window.pending_geometry.take() {
-            window.geometry = Some(geometry);
+        if geometry.is_some() {
+            window.geometry = geometry;
         }
         if window.activated
             && !window.game
