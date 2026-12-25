@@ -152,6 +152,10 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
             zwp_text_input_v3::Request::Commit => {
                 input.commits = input.commits.wrapping_add(1);
                 let enabling = std::mem::take(&mut input.enabling);
+                if input.focus.is_none() {
+                    input.pending = Field::default();
+                    return;
+                }
                 let was_enabled = input.current.enabled && !enabling;
                 if enabling || !input.pending.enabled {
                     input.composing = false;
@@ -161,16 +165,14 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 input.pending.cause = None;
                 let enabled = input.current.enabled;
                 state.damaged |= !state.text.popups.is_empty();
-                if input.focus.is_some() {
-                    let agent = input.agent;
-                    state.field_committed(resource.id(), was_enabled, enabled, agent);
-                    if agent {
-                        return;
-                    }
-                    state.lift_for_text();
-                    if caret_moved && enabled {
-                        state.follow_caret(resource);
-                    }
+                let agent = input.agent;
+                state.field_committed(resource.id(), was_enabled, enabled, agent);
+                if agent {
+                    return;
+                }
+                state.lift_for_text();
+                if caret_moved && enabled {
+                    state.follow_caret(resource);
                 }
             }
             zwp_text_input_v3::Request::SetAvailableActions { available_actions } => {
