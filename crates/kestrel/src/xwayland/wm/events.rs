@@ -129,22 +129,18 @@ impl State {
         let inner = wm
             .space(event.window, self.xwayland.scale)
             .logical_rect(x11.properties.inner(rect));
-        let window = surface
-            .as_ref()
-            .and_then(|surface| self.windows.window_mut(surface))
-            .filter(|window| window.mapped);
-        let Some(window) = window else {
+        let surface = surface.filter(|surface| {
+            self.windows
+                .window(surface)
+                .is_some_and(|window| window.mapped)
+        });
+        let Some(surface) = surface else {
             wm.configure(event.window, rect);
             return;
         };
-        if !window.maximized && !window.fullscreen {
-            window.size = (inner.width(), inner.height());
-            if mask.intersects(ConfigWindow::X | ConfigWindow::Y) {
-                window.position = (inner.x0, inner.y0);
-            }
-            self.damaged = true;
-        }
+        let moved = (rect.x0, rect.y0) != (current.x0, current.y0);
         wm.confirm_geometry(event.window);
+        self.arrange_as_asked(&surface, inner, moved);
     }
 
     fn x11_configured(&mut self, event: ConfigureNotifyEvent) {

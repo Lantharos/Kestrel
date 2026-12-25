@@ -233,6 +233,42 @@ impl State {
         Some(Rect::new(x, y, width, height))
     }
 
+    pub(crate) fn arrange_as_asked(&mut self, id: &ObjectId, asked: Rect, moved: bool) {
+        let held = self
+            .windows
+            .grab
+            .as_ref()
+            .is_some_and(|grab| grab.window() == id);
+        let Some(window) = self.windows.window(id).filter(|window| {
+            !held
+                && !window.maximized
+                && !window.fullscreen
+                && window.snapped.is_none()
+                && window.tile_output.is_none()
+        }) else {
+            return;
+        };
+        let size = (asked.width(), asked.height());
+        let mut position = window.position;
+        if moved {
+            let reachable = self
+                .outputs
+                .iter()
+                .any(|output| !asked.intersect(output.rect()).is_empty());
+            let near = if reachable {
+                asked
+            } else {
+                self.target_frame(id).unwrap_or(asked)
+            };
+            let usable = self.output_rects_for(near).1;
+            position = fit_position(usable, (asked.x0, asked.y0), size, window.bar_height());
+        }
+        let window = self.windows.window_mut(id).expect("checked above");
+        window.position = position;
+        window.size = size;
+        self.damaged = true;
+    }
+
     fn owner_frame(&self, window: &Window) -> Option<Rect> {
         self.window_frame(window.parent.as_ref()?)
     }
