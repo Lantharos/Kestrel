@@ -175,6 +175,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 handle_events(&mut state, events)?;
             }
         }
+        state.dispatch_x11();
         let events = backend.follow_keyboard_access(state.access.settings.keyboard);
         handle_events(&mut state, events)?;
         state.step_access();

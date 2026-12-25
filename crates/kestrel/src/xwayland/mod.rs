@@ -219,7 +219,7 @@ impl State {
         Ok(())
     }
 
-    fn dispatch_x11(&mut self) {
+    pub(crate) fn dispatch_x11(&mut self) {
         while let Some(wm) = self.xwayland.wm.as_mut() {
             match wm.connection.poll_for_event() {
                 Ok(Some(event)) => self.x11_event(event),
