@@ -319,9 +319,11 @@ impl State {
             }
             self.damaged = true;
             self.cursor_moved = true;
+            if self.display_power.on {
+                self.retry_displays();
+            }
             self.set_display_power(true);
             self.idle.input();
-            self.retry_displays();
         }
     }
 
