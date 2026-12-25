@@ -5,6 +5,7 @@ use rustix::time::{
     ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, clock_gettime,
     timerfd_create, timerfd_settime,
 };
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::cursor::CursorPainter;
@@ -85,6 +86,7 @@ impl Headless {
             refused: Vec::new(),
             preferred: self.mode(),
             physical_mm,
+            mounted: Transform::Normal,
             mode: self.size,
             refresh: REFRESH_MILLIHERTZ,
             scale_120: crate::output::default_scale(self.size, physical_mm),

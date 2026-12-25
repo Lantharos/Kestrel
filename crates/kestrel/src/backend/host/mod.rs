@@ -18,6 +18,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1;
 use wayland_protocols::wp::linux_drm_syncobj::v1::client::wp_linux_drm_syncobj_manager_v1;
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::cursor::CursorPainter;
@@ -182,6 +183,7 @@ impl Host {
             refused: Vec::new(),
             preferred: self.display_mode(output),
             physical_mm: self.state.workspace.map_or((0, 0), |(_, mm)| mm),
+            mounted: Transform::Normal,
             mode: self.physical_size(output),
             refresh: REFRESH_MILLIHERTZ,
             scale_120: self

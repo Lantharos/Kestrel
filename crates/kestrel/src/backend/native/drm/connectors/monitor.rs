@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 
 use drm::control::{Device as _, Mode, ModeFlags, ModeTypeFlags, connector};
+use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::backend::DisplayMode;
@@ -9,6 +10,9 @@ use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::mode::display_mode;
 
 const LINK_BAD: u64 = 1;
+const BOTTOM_UP: u64 = 1;
+const LEFT_UP: u64 = 2;
+const RIGHT_UP: u64 = 3;
 
 pub(crate) struct Monitor {
     pub(crate) info: connector::Info,
@@ -74,6 +78,15 @@ impl Monitor {
 
     pub(crate) fn vrr_capable(&self) -> bool {
         self.props.value("vrr_capable") == Some(1)
+    }
+
+    pub(crate) fn mounted(&self) -> Transform {
+        match self.props.value("panel orientation") {
+            Some(BOTTOM_UP) => Transform::_180,
+            Some(LEFT_UP) => Transform::_90,
+            Some(RIGHT_UP) => Transform::_270,
+            _ => Transform::Normal,
+        }
     }
 
     pub(crate) fn best_mode(&self) -> Mode {

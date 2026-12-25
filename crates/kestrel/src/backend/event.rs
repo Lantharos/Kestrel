@@ -1,6 +1,8 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
+use wayland_server::protocol::wl_output::Transform;
+
 use crate::backend::{GestureEvent, TabletEvent, TouchEvent};
 use crate::color::ColordDevice;
 use crate::seat::Motion;
@@ -31,6 +33,7 @@ pub(crate) struct OutputInfo {
     pub(crate) refused: Vec<DisplayMode>,
     pub(crate) preferred: DisplayMode,
     pub(crate) physical_mm: (i32, i32),
+    pub(crate) mounted: Transform,
     pub(crate) mode: (u32, u32),
     pub(crate) refresh: u32,
     pub(crate) scale_120: u32,

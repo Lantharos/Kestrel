@@ -118,7 +118,7 @@ impl State {
             && self.orientation.sensed.accelerometer
             && self.outputs.iter().any(|output| {
                 let (width, height) = output.info.preferred.size;
-                output.built_in() && width < height
+                output.built_in() && output.info.mounted == Transform::Normal && width < height
             })
     }
 

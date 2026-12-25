@@ -1,5 +1,3 @@
-use wayland_server::protocol::wl_output::Transform;
-
 use crate::backend::{DisplayMode, DisplayRequest};
 use crate::output::{Placement, identity, monitor_set};
 use crate::state::State;
@@ -104,7 +102,7 @@ impl State {
                 None => (
                     output.default_scale_120,
                     output.info.preferred,
-                    Transform::Normal,
+                    output.info.mounted,
                 ),
             };
             output.adaptive_sync = placement.is_none_or(|placement| placement.adaptive_sync);

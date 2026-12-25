@@ -109,6 +109,7 @@ impl<'a> Probe<'a> {
             refused: Vec::new(),
             preferred,
             physical_mm,
+            mounted: monitor.mounted(),
             mode: size,
             refresh,
             scale_120: default_scale(size, physical_mm),
