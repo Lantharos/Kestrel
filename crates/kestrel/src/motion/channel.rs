@@ -78,6 +78,17 @@ impl Channel {
         }
     }
 
+    pub(crate) fn shift(&mut self, by: f32) {
+        match self {
+            Self::Still(value) => *value += by,
+            Self::Spring { target, .. } => *target += by,
+            Self::Tween { from, to, .. } => {
+                *from += by;
+                *to += by;
+            }
+        }
+    }
+
     pub(crate) fn sample(&self, now: Instant) -> Sampled {
         match *self {
             Self::Still(value) => Sampled::at(value),

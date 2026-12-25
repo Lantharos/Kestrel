@@ -34,6 +34,7 @@ enum Phase {
 pub(crate) struct Morph {
     pub(crate) picture: Picture,
     rect: [Channel; 4],
+    heading: (i32, i32),
     phase: Phase,
 }
 
@@ -71,6 +72,21 @@ impl Morph {
             Phase::Live { transform, .. } => transform
                 .as_ref()
                 .map_or_else(Motion::default, |t| t.motion(frame, now)),
+        }
+    }
+
+    fn follow(&mut self, target: Rect) {
+        let heading = (target.x0, target.y0);
+        let by = [heading.0 - self.heading.0, heading.1 - self.heading.1].map(|by| by as f32);
+        if by == [0.0; 2] {
+            return;
+        }
+        self.heading = heading;
+        for (side, by) in self.rect.iter_mut().zip(by) {
+            side.shift(by);
+        }
+        if let Phase::Resize(reveal) = &mut self.phase {
+            reveal.shift(by);
         }
     }
 
@@ -247,6 +263,7 @@ impl State {
             }
             let frame = self.window_frame(id);
             let live = frame.map(|frame| self.window_motion(id, frame));
+            let heading = running.heading;
             running.forget(&mut self.renderer);
             let mut picture = self.picture_of(id)?;
             if let (Some(frame), Some(live)) = (frame, live) {
@@ -256,6 +273,7 @@ impl State {
                 id.clone(),
                 Morph {
                     rect: shown.map(|side| Channel::Still(side.value)),
+                    heading,
                     picture,
                     phase: waiting,
                 },
@@ -285,6 +303,7 @@ impl State {
             id.clone(),
             Morph {
                 rect: start.map(|side| Channel::Still(side.value)),
+                heading: (picture.frame().x0, picture.frame().y0),
                 picture,
                 phase: waiting,
             },
@@ -298,7 +317,10 @@ impl State {
             return;
         };
         if let Some(morph) = self.motions.morphs.get_mut(id) {
-            if self.animations == Animations::Reduced {
+            morph.heading = (target.x0, target.y0);
+            if let Phase::Resize(reveal) = &mut morph.phase {
+                reveal.aim(target);
+            } else if self.animations == Animations::Reduced {
                 morph.rect = start.map(|side| Channel::Still(side.value));
             } else {
                 morph.rect = aim(start, target, Instant::now());
@@ -314,6 +336,9 @@ impl State {
             let Some(morph) = self.motions.morphs.get_mut(&id) else {
                 continue;
             };
+            if let Some(target) = target {
+                morph.follow(target);
+            }
             if let Phase::Resize(reveal) = &mut morph.phase {
                 reveal.advance(frame, target, now);
             } else if let (Phase::Waiting { deadline, drawn }, Some(frame)) =
