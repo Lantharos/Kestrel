@@ -402,6 +402,7 @@ impl State {
                 || self.windows.popup(&self.root_surface(&focus)).is_none()
         }) && self.dismiss_grabbed_popups();
         if self.windows.window(&root).is_some() {
+            let blocked = self.windows.blocking_dialog(&root).is_some();
             if self.windows.focused.as_ref() != Some(&root)
                 || self.windows.stack.last().map(|window| &window.surface) != Some(&root)
             {
@@ -411,7 +412,9 @@ impl State {
                 self.refocus();
             }
             self.check_alive(&root);
-        } else if let Some(layer) = self.windows.layer_mut(&root)
+            return dismissed || blocked;
+        }
+        if let Some(layer) = self.windows.layer_mut(&root)
             && matches!(
                 layer.current.keyboard,
                 KEYBOARD_ON_DEMAND | KEYBOARD_EXCLUSIVE

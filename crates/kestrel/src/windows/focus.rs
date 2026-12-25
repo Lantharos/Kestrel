@@ -26,15 +26,6 @@ impl Windows {
             })
             .map(|layer| &layer.surface)
     }
-
-    pub(crate) fn restack(&mut self) {
-        self.stack.sort_by_key(|window| {
-            (
-                window.always_on_top,
-                window.floating.is_none() || window.maximized || window.fullscreen,
-            )
-        });
-    }
 }
 
 impl State {
@@ -53,19 +44,10 @@ impl State {
     }
 
     pub(crate) fn focus(&mut self, window: Option<ObjectId>) {
-        if let Some(id) = &window
-            && let Some(index) = self
-                .windows
-                .stack
-                .iter()
-                .position(|window| window.surface == *id)
-        {
-            let raised = self.windows.stack.remove(index);
-            self.windows.stack.push(raised);
-            self.windows.restack();
-            self.damaged = true;
-        }
+        let window = window.map(|id| self.windows.blocking_dialog(&id).cloned().unwrap_or(id));
         if let Some(id) = &window {
+            self.windows.raise(id);
+            self.damaged = true;
             self.set_urgent(id, false);
         }
         self.windows.focused_layer = None;

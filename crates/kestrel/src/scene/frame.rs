@@ -90,6 +90,7 @@ impl State {
     pub(crate) fn render(&mut self, backend: &mut Backend) -> Result<(), Error> {
         self.health.frame_started();
         if self.damaged {
+            self.dialogs_follow();
             let layout_changed = self.update_scene()?;
             self.track_pointers();
             self.update_remote_devices();

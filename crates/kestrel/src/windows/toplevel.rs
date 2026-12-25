@@ -110,6 +110,7 @@ impl State {
         };
         let mut window = self.windows.stack.remove(index);
         window.mapped = true;
+        window.parent_frame = None;
         window.position = if window.fullscreen {
             (output.x0, output.y0)
         } else if window.maximized {
@@ -206,27 +207,6 @@ impl State {
         if position != window.position {
             window.position = position;
             self.damaged = true;
-        }
-    }
-
-    pub(crate) fn set_parent(&mut self, id: &ObjectId, parent: Option<ObjectId>) {
-        let parent = parent.filter(|candidate| {
-            let mut current = Some(candidate.clone());
-            let mut depth = 0;
-            while let Some(ancestor) = current {
-                if ancestor == *id || depth >= 32 {
-                    return false;
-                }
-                depth += 1;
-                current = self
-                    .windows
-                    .window(&ancestor)
-                    .and_then(|window| window.parent.clone());
-            }
-            self.windows.window(candidate).is_some()
-        });
-        if let Some(window) = self.windows.window_mut(id) {
-            window.parent = parent;
         }
     }
 

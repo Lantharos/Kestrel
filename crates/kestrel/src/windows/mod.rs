@@ -1,6 +1,7 @@
 mod alive;
 mod decoration;
 mod effects;
+mod family;
 mod focus;
 mod fullscreen;
 mod grab;
@@ -95,6 +96,7 @@ pub(crate) struct Window {
     pub(crate) told: Option<(i32, u32)>,
     pub(crate) x11_dialog: bool,
     pub(crate) modal: bool,
+    pub(crate) parent_frame: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -160,6 +162,7 @@ impl Window {
             told: None,
             x11_dialog: false,
             modal: false,
+            parent_frame: None,
         }
     }
 

@@ -62,15 +62,3 @@ impl Dispatch<XdgDialogV1, Option<ObjectId>> for State {
         }
     }
 }
-
-impl State {
-    pub(crate) fn set_modal(&mut self, id: &ObjectId, modal: bool) {
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
-        if window.modal != modal {
-            window.modal = modal;
-            self.dim_parent_of(id);
-        }
-    }
-}
