@@ -96,7 +96,10 @@ impl State {
         }
         self.relight.arm();
         if known.len() != count {
-            crate::settings::write_setting("/com/lantharos/luft/monitors-needing-wake", known);
+            crate::settings::write_setting(
+                "/com/lantharos/luft/monitors-needing-wake",
+                Some(known.into()),
+            );
         }
     }
 

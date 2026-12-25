@@ -70,7 +70,7 @@ impl State {
             KeysFeature::Sticky => (STICKY_KEYS, Feature::StickyKeys),
             KeysFeature::Slow => (SLOW_KEYS, Feature::SlowKeys),
         };
-        write_setting(path, enabled);
+        write_setting(path, Some(enabled.into()));
         for listener in &self.access.listeners {
             listener.keys_toggled(wire, u32::from(enabled));
         }

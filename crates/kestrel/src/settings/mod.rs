@@ -17,16 +17,16 @@ mod palette;
 mod pen;
 mod schemas;
 mod see_through;
-mod write;
 mod writer;
 
 pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
 pub(crate) use glass::{GlassChoice, GlassFeeds};
 pub(crate) use palette::Palette;
-pub(crate) use pen::{PenAction, PenButton, PenSettings, TabletSettings, tablet_id};
+pub(crate) use pen::{
+    PenAction, PenButton, PenSettings, TabletSettings, tablet_id, write_tablet_output,
+};
 pub(crate) use see_through::SeeThrough;
-pub(crate) use write::write_tablet_output;
 pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
