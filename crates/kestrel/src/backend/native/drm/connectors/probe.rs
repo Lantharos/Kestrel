@@ -1,9 +1,10 @@
 use std::ops::{Bound, RangeBounds};
 
-use drm::control::{Device as _, ModeTypeFlags, ResourceHandles, connector, crtc, plane};
+use drm::control::{Device as _, ResourceHandles, crtc, plane};
 
 use crate::Error;
 use crate::backend::native::drm::connectors::edid;
+use crate::backend::native::drm::connectors::monitor::{Monitor, display_modes};
 use crate::backend::native::drm::device::Card;
 use crate::backend::native::drm::formats::plane_formats;
 use crate::backend::native::drm::head::{Assignment, Head};
@@ -41,27 +42,18 @@ impl<'a> Probe<'a> {
         })
     }
 
-    pub(crate) fn connected(&self) -> Vec<connector::Info> {
-        self.resources
-            .connectors()
-            .iter()
-            .filter_map(|&handle| self.card.get_connector(handle, true).ok())
-            .filter(|info| info.state() == connector::State::Connected && !info.modes().is_empty())
-            .collect()
-    }
-
     pub(crate) fn plane_handles(&self) -> impl Iterator<Item = plane::Handle> + '_ {
         self.planes.iter().map(|(handle, _, _)| *handle)
     }
 
     pub(crate) fn assign(
         &self,
-        connector: &connector::Info,
+        monitor: Monitor,
         heads: &[Head],
     ) -> Result<Option<Assignment>, Error> {
         let used_crtcs: Vec<crtc::Handle> = heads.iter().map(|head| head.crtc).collect();
         let mut crtcs = Vec::new();
-        for &encoder in connector.encoders() {
+        for &encoder in monitor.info.encoders() {
             let encoder = self.card.get_encoder(encoder)?;
             crtcs.extend(self.resources.filter_crtcs(encoder.possible_crtcs()));
         }
@@ -89,25 +81,9 @@ impl<'a> Probe<'a> {
         let Some(primary) = plane_of(PRIMARY) else {
             return Ok(None);
         };
-        let mode = *connector
-            .modes()
-            .iter()
-            .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .unwrap_or(&connector.modes()[0]);
-        let mut modes: Vec<DisplayMode> = Vec::new();
-        for known in connector.modes() {
-            let display_mode = display_mode(known);
-            if !modes.contains(&display_mode) {
-                modes.push(display_mode);
-            }
-        }
-        let props = self.card.props(connector.handle())?;
-        let identity = props
-            .value("EDID")
-            .filter(|&blob| blob != 0)
-            .and_then(|blob| self.card.get_property_blob(blob).ok())
-            .and_then(|bytes| edid::identify(&bytes));
-        let physical_mm = connector
+        let mode = monitor.best_mode();
+        let physical_mm = monitor
+            .info
             .size()
             .map_or((0, 0), |(width, height)| (width as i32, height as i32));
         let primary_info = &self
@@ -117,28 +93,19 @@ impl<'a> Probe<'a> {
             .expect("the primary plane came from this list")
             .1;
         let scanout_formats = plane_formats(self.card, &self.card.props(primary)?, primary_info);
-        let vrr_capable =
-            props.value("vrr_capable") == Some(1) && self.card.props(crtc)?.has("VRR_ENABLED");
+        let vrr_capable = monitor.vrr_capable() && self.card.props(crtc)?.has("VRR_ENABLED");
         let overlays = self.overlays(crtc, primary, heads)?;
         let preferred = display_mode(&mode);
         let DisplayMode { size, refresh } = preferred;
-        let name = format!(
-            "{}-{}",
-            connector.interface().as_str(),
-            connector.interface_id()
-        );
-        let colord = Some(edid::colord_device(identity.as_ref(), &name));
+        let name = monitor.name();
+        let colord = Some(edid::colord_device(monitor.identity.as_ref(), &name));
         let info = OutputInfo {
-            key: u32::from(connector.handle()),
+            key: u32::from(monitor.info.handle()),
             name,
-            make: identity
-                .as_ref()
-                .map_or_else(|| "Unknown".into(), |identity| identity.make.clone()),
-            model: identity
-                .as_ref()
-                .map_or_else(|| "Display".into(), |identity| identity.model.clone()),
-            serial: identity.map(|identity| identity.serial).unwrap_or_default(),
-            modes,
+            make: monitor.make().to_owned(),
+            model: monitor.model().to_owned(),
+            serial: monitor.serial().to_owned(),
+            modes: display_modes(monitor.info.modes()),
             refused: Vec::new(),
             preferred,
             physical_mm,
@@ -161,14 +128,15 @@ impl<'a> Probe<'a> {
             colord,
         };
         Ok(Some(Assignment {
-            connector: connector.handle(),
+            connector: monitor.info.handle(),
+            connector_props: monitor.props,
             crtc,
             pipe,
             primary,
             cursor: plane_of(CURSOR),
             overlays,
             mode,
-            modes: connector.modes().to_vec(),
+            modes: monitor.info.modes().to_vec(),
             info,
         }))
     }

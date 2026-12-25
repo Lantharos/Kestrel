@@ -26,6 +26,7 @@ use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::surface::Shown;
 use crate::timer::Timer;
+pub(crate) use connectors::Detect;
 use device::Card;
 use head::{Flipped, Head};
 use overlay::Flipping;

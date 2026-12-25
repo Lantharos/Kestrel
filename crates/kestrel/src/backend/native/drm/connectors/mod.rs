@@ -1,4 +1,5 @@
 mod edid;
+mod monitor;
 mod probe;
 
 use drm::control::atomic::AtomicModeReq;
@@ -6,62 +7,85 @@ use drm::control::{AtomicCommitFlags, Device as _, connector};
 
 use crate::Error;
 use crate::backend::Event;
-use crate::backend::native::drm::Drm;
 use crate::backend::native::drm::head::Head;
+use crate::backend::native::drm::{Drm, stop_waiting};
+pub(super) use monitor::{Monitor, display_modes};
 use probe::Probe;
 
+pub(crate) enum Detect {
+    Every,
+    Only(Vec<u32>),
+}
+
+impl Detect {
+    fn covers(&self, connector: connector::Handle) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Only(named) => named.contains(&connector.into()),
+        }
+    }
+}
+
 impl Drm {
-    pub(crate) fn probe(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
-        let probe = Probe::new(&self.card)?;
-        let connected = probe.connected();
-        let mut kept = Vec::new();
-        for head in std::mem::take(&mut self.heads) {
-            let still = connected
+    pub(crate) fn take_over(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        self.follow_monitors(&Detect::Every, events)?;
+        self.disable_unused();
+        Ok(())
+    }
+
+    pub(crate) fn probe(&mut self, detect: &Detect, events: &mut Vec<Event>) -> Result<(), Error> {
+        if self.follow_monitors(detect, events)? {
+            self.disable_unused();
+        }
+        Ok(())
+    }
+
+    fn follow_monitors(&mut self, detect: &Detect, events: &mut Vec<Event>) -> Result<bool, Error> {
+        let resources = self.card.resource_handles()?;
+        let mut monitors: Vec<Monitor> = resources
+            .connectors()
+            .iter()
+            .filter_map(|&connector| {
+                Monitor::on(&self.card, connector, detect.covers(connector))
+                    .ok()
+                    .flatten()
+            })
+            .collect();
+        self.disabled.retain(|&handle| {
+            let plugged = monitors
                 .iter()
-                .find(|info| info.handle() == head.connector);
-            let same = still
-                .and_then(|info| probe.assign(info, &[]).ok().flatten())
-                .is_some_and(|assignment| {
-                    assignment.info.preferred == head.info.preferred
-                        && assignment.info.model == head.info.model
-                        && assignment.info.serial == head.info.serial
-                });
-            if same {
-                kept.push(head);
-            } else {
+                .any(|monitor| monitor.info.handle() == handle);
+            if !plugged {
+                events.push(Event::OutputRemoved(u32::from(handle)));
+            }
+            plugged
+        });
+        monitors.retain(|monitor| !self.disabled.contains(&monitor.info.handle()));
+        let mut replugged = false;
+        for mut head in std::mem::take(&mut self.heads) {
+            let same = monitors
+                .iter()
+                .position(|monitor| head.shows_on(monitor))
+                .map(|at| monitors.remove(at));
+            let Some(monitor) = same else {
                 events.push(Event::OutputRemoved(head.key()));
                 self.log.note(&head.info.name, || "unplugged".to_owned());
                 head.destroy(&self.card);
-            }
-        }
-        self.heads = kept;
-        let unplugged: Vec<connector::Handle> = self
-            .disabled
-            .iter()
-            .copied()
-            .filter(|&handle| !connected.iter().any(|info| info.handle() == handle))
-            .collect();
-        for handle in unplugged {
-            self.disabled.retain(|&disabled| disabled != handle);
-            events.push(Event::OutputRemoved(u32::from(handle)));
-        }
-        for info in &connected {
-            if self.disabled.contains(&info.handle())
-                || self
-                    .heads
-                    .iter()
-                    .any(|head| head.connector == info.handle())
-            {
+                replugged = true;
                 continue;
+            };
+            if head.follow_monitor(&self.card, monitor) {
+                events.push(Event::OutputChanged(head.info.clone()));
+                stop_waiting(&mut head, events);
             }
-            let head = match self.light(&probe, info) {
+            self.heads.push(head);
+        }
+        for monitor in monitors {
+            let name = monitor.name();
+            let head = match self.light(monitor) {
                 Ok(head) => head,
                 Err(error) => {
-                    eprintln!(
-                        "kestrel: {}-{} can't be used: {error}",
-                        info.interface().as_str(),
-                        info.interface_id()
-                    );
+                    eprintln!("kestrel: {name} can't be used: {error}");
                     continue;
                 }
             };
@@ -77,20 +101,20 @@ impl Drm {
             );
             events.push(Event::OutputAdded(head.info.clone()));
             self.heads.push(head);
+            replugged = true;
         }
-        self.disable_unused(Ok(probe));
-        Ok(())
+        Ok(replugged)
     }
 
-    fn light(&self, probe: &Probe<'_>, info: &connector::Info) -> Result<Head, Error> {
-        let assignment = probe
-            .assign(info, &self.heads)?
+    fn light(&self, monitor: Monitor) -> Result<Head, Error> {
+        let assignment = Probe::new(&self.card)?
+            .assign(monitor, &self.heads)?
             .ok_or("the graphics card can't drive another display")?;
         Head::new(&self.card, assignment, self.cursor_size)
     }
 
-    fn disable_unused(&self, probe: Result<Probe<'_>, Error>) {
-        if let Err(error) = probe.and_then(|probe| self.darken_unused(&probe)) {
+    fn disable_unused(&self) {
+        if let Err(error) = Probe::new(&self.card).and_then(|probe| self.darken_unused(&probe)) {
             eprintln!("kestrel: could not turn off unused displays: {error}");
         }
     }
@@ -136,7 +160,7 @@ impl Drm {
         if enabled {
             if self.disabled.iter().any(|&handle| u32::from(handle) == key) {
                 self.disabled.retain(|&handle| u32::from(handle) != key);
-                self.probe(events)?;
+                self.probe(&Detect::Only(vec![key]), events)?;
             }
             return Ok(());
         }
@@ -153,7 +177,7 @@ impl Drm {
         self.disabled.push(head.connector);
         let info = head.info.clone();
         head.destroy(&self.card);
-        self.disable_unused(Probe::new(&self.card));
+        self.disable_unused();
         Event::OutputDisabled(info)
     }
 }

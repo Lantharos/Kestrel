@@ -22,7 +22,7 @@ use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::state::{CursorRequest, State};
 use cursor::Pointer;
-use drm::Drm;
+use drm::{Detect, Drm};
 use input::Input;
 use input::Pointing;
 use master::MasterWait;
@@ -105,12 +105,11 @@ impl Native {
             PALM => self.input.palm_expired(&mut events),
             RETRY => self.drm.retry(&mut events),
             HOTPLUG => {
-                let ours = self
-                    .hotplug
-                    .iter()
-                    .any(|event| event.devnode().is_some_and(|node| node == self.drm.path));
-                if ours && self.session.borrow().active() && !self.master.waiting() {
-                    self.drm.probe(&mut events)?;
+                if let Some(detect) = self.replugged()
+                    && self.session.borrow().active()
+                    && !self.master.waiting()
+                {
+                    self.drm.probe(&detect, &mut events)?;
                     self.pointer.forget();
                 }
             }
@@ -123,6 +122,20 @@ impl Native {
             _ => {}
         }
         Ok(events)
+    }
+
+    fn replugged(&self) -> Option<Detect> {
+        let connectors: Vec<Option<u32>> = self
+            .hotplug
+            .iter()
+            .filter(|event| event.devnode().is_some_and(|node| node == self.drm.path))
+            .map(|event| event.property_value("CONNECTOR")?.to_str()?.parse().ok())
+            .collect();
+        if connectors.is_empty() {
+            return None;
+        }
+        let named: Option<Vec<u32>> = connectors.into_iter().collect();
+        Some(named.map_or(Detect::Every, Detect::Only))
     }
 
     fn dispatch_input(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
@@ -175,7 +188,7 @@ impl Native {
             return self.master.try_later();
         }
         self.master.stop()?;
-        self.drm.probe(events)?;
+        self.drm.take_over(events)?;
         events.push(Event::SessionActive(true));
         Ok(())
     }

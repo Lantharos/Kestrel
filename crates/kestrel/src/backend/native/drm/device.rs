@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
-use drm::control::{Device as _, ResourceHandle, property};
+use drm::control::{Device as _, ResourceHandle, connector, property};
 use drm::{ClientCapability, Device as _, DriverCapability};
+use drm_ffi::{drm_mode_get_connector, drm_mode_modeinfo};
 use rustix::ioctl::{Opcode, Updater, ioctl, opcode};
 
 use crate::Error;
@@ -14,6 +15,8 @@ struct CloseFramebuffer {
 }
 
 const CLOSE_FB: Opcode = opcode::read_write::<CloseFramebuffer>(b'd', 0xd0);
+const GET_CONNECTOR: Opcode = opcode::read_write::<drm_mode_get_connector>(b'd', 0xa7);
+const CONNECTED: u32 = 1;
 
 pub(crate) struct Card {
     fd: OwnedFd,
@@ -55,6 +58,22 @@ impl Card {
         };
         unsafe { ioctl(self, Updater::<CLOSE_FB, _>::new(&mut request))? };
         Ok(())
+    }
+
+    pub(super) fn connected(
+        &self,
+        connector: connector::Handle,
+        detect: bool,
+    ) -> Result<bool, Error> {
+        let mut mode = drm_mode_modeinfo::default();
+        let mut request = drm_mode_get_connector {
+            connector_id: connector.into(),
+            count_modes: u32::from(!detect),
+            modes_ptr: &raw mut mode as u64,
+            ..Default::default()
+        };
+        unsafe { ioctl(self, Updater::<GET_CONNECTOR, _>::new(&mut request))? };
+        Ok(request.connection == CONNECTED && request.count_modes > 0)
     }
 
     pub(crate) fn device_number(&self) -> Result<u64, Error> {

@@ -7,6 +7,7 @@ use drm::control::{Device as _, FbCmd2Flags, Mode, connector, crtc, framebuffer,
 use crate::Error;
 use crate::backend::cursor::Picture;
 use crate::backend::native::cursor::CursorPlane;
+use crate::backend::native::drm::connectors::Monitor;
 use crate::backend::native::drm::device::{Card, Props};
 use crate::backend::native::drm::gamma::Gamma;
 use crate::backend::native::drm::mode::display_mode;
@@ -18,6 +19,7 @@ use crate::backend::{DisplayMode, OutputInfo};
 use crate::render::NewTarget;
 
 const FIXED_POINT: u64 = 1 << 16;
+const LINK_GOOD: u64 = 0;
 
 pub(super) struct Framebuffer {
     pub(super) framebuffer: framebuffer::Handle,
@@ -58,7 +60,7 @@ pub(crate) struct Head {
     pub(super) modes: Vec<Mode>,
     pub(super) mode_blob: u64,
     pub(super) settled: Vec<(DisplayMode, bool)>,
-    connector_props: Props,
+    pub(super) connector_props: Props,
     pub(super) crtc_props: Props,
     pub(super) primary_props: Props,
     pub(super) framebuffers: HashMap<u32, Framebuffer>,
@@ -80,6 +82,7 @@ pub(crate) struct Head {
 
 pub(crate) struct Assignment {
     pub(crate) connector: connector::Handle,
+    pub(crate) connector_props: Props,
     pub(crate) crtc: crtc::Handle,
     pub(crate) pipe: u32,
     pub(crate) primary: plane::Handle,
@@ -104,7 +107,7 @@ impl Head {
         });
         let crtc_props = card.props(assignment.crtc)?;
         Ok(Self {
-            connector_props: card.props(assignment.connector)?,
+            connector_props: assignment.connector_props,
             gamma: Gamma::of(&crtc_props),
             crtc_props,
             primary_props: card.props(assignment.primary)?,
@@ -141,6 +144,13 @@ impl Head {
 
     pub(crate) fn key(&self) -> u32 {
         self.info.key
+    }
+
+    pub(super) fn shows_on(&self, monitor: &Monitor) -> bool {
+        self.connector == monitor.info.handle()
+            && self.info.make == monitor.make()
+            && self.info.model == monitor.model()
+            && self.info.serial == monitor.serial()
     }
 
     pub(crate) fn owns_plane(&self, plane: plane::Handle) -> bool {
@@ -213,6 +223,13 @@ impl Head {
             self.connector_props.handle("CRTC_ID")?,
             u32::from(self.crtc).into(),
         );
+        if self.connector_props.has("link-status") {
+            request.add_raw_property(
+                self.connector.into(),
+                self.connector_props.handle("link-status")?,
+                LINK_GOOD,
+            );
+        }
         request.add_raw_property(
             self.crtc.into(),
             self.crtc_props.handle("MODE_ID")?,

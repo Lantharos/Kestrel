@@ -4,6 +4,7 @@ use drm::control::{Device as _, Mode};
 
 use crate::Error;
 use crate::backend::DisplayMode;
+use crate::backend::native::drm::connectors::{Monitor, display_modes};
 use crate::backend::native::drm::device::Card;
 use crate::backend::native::drm::head::Head;
 use cvt::reduced_blanking;
@@ -57,6 +58,38 @@ impl Head {
         }
         self.fallback.get_or_insert(previous);
         true
+    }
+
+    pub(super) fn follow_monitor(&mut self, card: &Card, monitor: Monitor) -> bool {
+        let failed = monitor.link_failed();
+        let vrr_capable = monitor.vrr_capable() && self.crtc_props.has("VRR_ENABLED");
+        let preferred = display_mode(&monitor.best_mode());
+        let mut modes = monitor.info.modes().to_vec();
+        let lost = !modes.contains(&self.mode);
+        if lost && !failed {
+            modes.push(self.mode);
+        }
+        self.connector_props = monitor.props;
+        let changed = modes != self.modes
+            || vrr_capable != self.info.vrr_capable
+            || preferred != self.info.preferred;
+        if changed {
+            self.info.modes = display_modes(&modes);
+            self.info.vrr_capable = vrr_capable;
+            self.info.preferred = preferred;
+            self.info.refused.clear();
+            self.modes = modes;
+        }
+        if failed {
+            eprintln!(
+                "kestrel: {} lost its link, starting it again",
+                self.info.name
+            );
+            if !lost || !self.next_mode(card) {
+                self.start_over();
+            }
+        }
+        changed || failed
     }
 
     pub(super) fn next_mode(&mut self, card: &Card) -> bool {
