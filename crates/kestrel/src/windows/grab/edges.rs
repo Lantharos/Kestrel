@@ -47,6 +47,9 @@ impl State {
         target: Option<&ObjectId>,
         (x, y): (f64, f64),
     ) -> Option<Edge> {
+        if self.lock.locked {
+            return None;
+        }
         let owner = match target.map(|surface| self.under(surface)) {
             None | Some(Under::Desktop) => None,
             Some(Under::Window(window)) => Some(window),

@@ -72,6 +72,7 @@ impl State {
         self.dismiss_grabbed_popups();
         self.input_sources.lock();
         self.lock_changed();
+        self.set_pointer_focus(None);
     }
 
     pub(crate) fn start_locked(&mut self) {

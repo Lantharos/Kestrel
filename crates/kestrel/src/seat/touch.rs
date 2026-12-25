@@ -151,8 +151,7 @@ impl State {
     }
     fn touch_down(&mut self, time: u32, slot: i32, position: (f64, f64)) {
         let target = self.scene.hit(&self.surfaces, position);
-        if !self.lock.locked
-            && self.windows.grab.is_none()
+        if self.windows.grab.is_none()
             && self.seat.touch.points.is_empty()
             && let Some(edge) = self.resize_edge_at(target.as_ref(), position)
         {
