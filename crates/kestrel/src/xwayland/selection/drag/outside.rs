@@ -166,14 +166,12 @@ impl State {
         if self.dragging_from_x11() {
             self.offer_x11_action(action);
         } else {
-            self.seat.drag = Some(Drag {
-                source: Some(DragSource::X11(mime_types, action)),
+            self.seat.drag = Some(Drag::new(
+                Some(DragSource::X11(mime_types, action)),
                 origin,
-                icon: None,
-                target: None,
-                dropped: false,
-            });
-            self.drag_motion(self.seat.moved_at);
+                self.seat.position,
+            ));
+            self.drag_motion(self.seat.moved_at, self.seat.position);
         }
         self.answer_x11_position(data[0]);
     }

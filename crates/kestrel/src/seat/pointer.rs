@@ -114,8 +114,8 @@ impl State {
             return;
         }
         self.follow_x11_drag();
-        if self.dragging() {
-            self.drag_motion(time);
+        if self.pointer_dragging() {
+            self.drag_motion(time, position);
             if !self.dragging_from_x11() {
                 return;
             }
@@ -175,7 +175,7 @@ impl State {
         self.seat.outside_host = true;
         self.seat.host_position = None;
         if self.seat.buttons != 0 {
-            if self.dragging() {
+            if self.pointer_dragging() {
                 self.cancel_drag();
             }
             if self.touch_grab().is_none() && self.windows.keyboard_grab.is_none() {
@@ -282,7 +282,7 @@ impl State {
                 self.seat.strikes.click();
             }
         }
-        if self.dragging() && !self.dragging_from_x11() {
+        if self.pointer_dragging() && !self.dragging_from_x11() {
             if pressed {
                 self.seat.buttons += 1;
                 if self.windows.keyboard_grab.is_some() {

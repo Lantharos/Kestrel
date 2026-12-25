@@ -216,6 +216,14 @@ impl State {
         self.seat.drag.as_ref().is_some_and(|drag| !drag.dropped)
     }
 
+    pub(crate) fn touch_drag(&self) -> Option<i32> {
+        self.seat.drag.as_ref().filter(|drag| !drag.dropped)?.slot
+    }
+
+    pub(crate) fn pointer_dragging(&self) -> bool {
+        self.dragging() && self.touch_drag().is_none()
+    }
+
     pub(crate) fn seat_cursor_request(&self) -> CursorRequest {
         cursor_request(&self.seat.cursor, self.seat.busy)
     }

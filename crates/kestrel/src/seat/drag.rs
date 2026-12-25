@@ -19,6 +19,8 @@ pub(crate) struct Drag {
     pub(crate) source: Option<DragSource>,
     pub(crate) origin: ObjectId,
     pub(crate) icon: Option<ObjectId>,
+    pub(crate) slot: Option<i32>,
+    pub(crate) position: (f64, f64),
     pub(crate) target: Option<Target>,
     pub(crate) dropped: bool,
 }
@@ -34,6 +36,18 @@ pub(crate) struct Target {
 }
 
 impl Drag {
+    pub(crate) fn new(source: Option<DragSource>, origin: ObjectId, position: (f64, f64)) -> Self {
+        Self {
+            source,
+            origin,
+            icon: None,
+            slot: None,
+            position,
+            target: None,
+            dropped: false,
+        }
+    }
+
     pub(crate) fn source_actions(&self) -> DndAction {
         self.source
             .as_ref()
@@ -79,7 +93,9 @@ impl State {
         source: Option<WlDataSource>,
         origin: ObjectId,
         icon: Option<ObjectId>,
+        serial: u32,
     ) {
+        let touch = self.seat.touch.holding(serial, &device.id());
         let held = self.seat.buttons > 0
             && self
                 .seat
@@ -87,7 +103,7 @@ impl State {
                 .as_ref()
                 .is_some_and(|focus| focus.same_client_as(&device.id()));
         let grabbing = self.seat.drag.as_ref().is_none_or(|drag| drag.dropped)
-            && (held || self.tool_grab_allowed(&device.id()));
+            && (touch.is_some() || held || self.tool_grab_allowed(&device.id()));
         if !grabbing {
             if let Some(source) = source {
                 source.cancelled();
@@ -96,17 +112,23 @@ impl State {
         }
         self.replace_drag();
         self.end_grab();
-        self.set_pointer_focus(None);
+        let (slot, time, position) = match touch {
+            Some(point) => {
+                self.withdraw_touches(&origin);
+                (Some(point.slot), point.time, point.position)
+            }
+            None => {
+                self.set_pointer_focus(None);
+                (None, self.seat.moved_at, self.seat.position)
+            }
+        };
         self.seat.drag = Some(Drag {
-            source: source.map(DragSource::Client),
-            origin,
             icon,
-            target: None,
-            dropped: false,
+            slot,
+            ..Drag::new(source.map(DragSource::Client), origin, position)
         });
         self.damaged = true;
-        let time = self.seat.moved_at;
-        self.drag_motion(time);
+        self.drag_motion(time, position);
     }
 
     pub(crate) fn replace_drag(&mut self) {
@@ -118,31 +140,22 @@ impl State {
         }
     }
 
-    pub(crate) fn drag_motion(&mut self, time: u32) {
-        if self.seat.drag.as_ref().is_none_or(|drag| drag.dropped)
-            || (self.dragging_from_x11() && self.seat.buttons == 0)
-        {
+    pub(crate) fn drag_motion(&mut self, time: u32, position: (f64, f64)) {
+        if self.dragging_from_x11() && self.seat.buttons == 0 {
             return;
         }
-        if self
-            .seat
-            .drag
-            .as_ref()
-            .is_some_and(|drag| drag.icon.is_some())
-        {
-            self.damaged = true;
-        }
-        let hit = self.scene.hit(&self.surfaces, self.seat.position);
-        let current = self
-            .seat
-            .drag
-            .as_ref()
-            .and_then(|drag| drag.target.as_ref())
-            .map(|target| target.surface.clone());
+        let Some(drag) = self.seat.drag.as_mut().filter(|drag| !drag.dropped) else {
+            return;
+        };
+        drag.position = position;
+        self.seat.moved_at = time;
+        self.damaged |= drag.icon.is_some();
+        let current = drag.target.as_ref().map(|target| target.surface.clone());
+        let hit = self.scene.hit(&self.surfaces, position);
         if hit != current {
             self.leave_drag_target();
             if let Some(surface) = hit {
-                self.enter_drag_target(surface);
+                self.enter_drag_target(surface, position);
             }
         }
         let Some(target) = self
@@ -153,7 +166,7 @@ impl State {
         else {
             return;
         };
-        let Some((x, y)) = self.client_position(&target.surface, self.seat.position) else {
+        let Some((x, y)) = self.client_position(&target.surface, position) else {
             return;
         };
         for device in &target.devices {
@@ -162,7 +175,7 @@ impl State {
         self.move_over_x11(time, (x, y));
     }
 
-    fn enter_drag_target(&mut self, surface: ObjectId) {
+    fn enter_drag_target(&mut self, surface: ObjectId, position: (f64, f64)) {
         let Some(drag) = &self.seat.drag else {
             return;
         };
@@ -185,7 +198,7 @@ impl State {
             self.surfaces
                 .get(&surface)
                 .map(|known| known.resource.clone()),
-            self.client_position(&surface, self.seat.position),
+            self.client_position(&surface, position),
         ) else {
             return;
         };

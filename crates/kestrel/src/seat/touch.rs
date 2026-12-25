@@ -8,11 +8,13 @@ use crate::backend::TouchEvent;
 use crate::output::{Output, inverse, map_point};
 use crate::state::State;
 
-struct Point {
+#[derive(Clone)]
+pub(super) struct Point {
     serial: u32,
     down: (f64, f64),
-    position: (f64, f64),
-    slot: i32,
+    pub(super) time: u32,
+    pub(super) position: (f64, f64),
+    pub(super) slot: i32,
     surface: ObjectId,
 }
 
@@ -30,6 +32,13 @@ impl Touch {
         self.resources
             .iter()
             .filter(move |touch| touch.id().same_client_as(surface))
+    }
+
+    pub(super) fn holding(&self, serial: u32, client_of: &ObjectId) -> Option<Point> {
+        self.points
+            .iter()
+            .find(|point| point.serial == serial && point.surface.same_client_as(client_of))
+            .cloned()
     }
 
     fn touched(&mut self, surface: &ObjectId) {
@@ -89,6 +98,22 @@ impl State {
                 _ => {}
             }
         }
+        if let Some(held) = self.touch_drag() {
+            match event {
+                TouchEvent::Motion {
+                    time, slot, x, y, ..
+                } if held == slot => {
+                    self.drag_motion(time, (x, y));
+                    return;
+                }
+                TouchEvent::Up { slot, .. } if held == slot => {
+                    self.drop_drag();
+                    return;
+                }
+                TouchEvent::Down { .. } => return,
+                _ => {}
+            }
+        }
         if self.visual_touch(&event) {
             return;
         }
@@ -109,6 +134,7 @@ impl State {
                 else {
                     return;
                 };
+                point.time = time;
                 point.position = position;
                 let surface = point.surface.clone();
                 let Some((x, y)) = self.client_position(&surface, position) else {
@@ -144,6 +170,9 @@ impl State {
     }
 
     pub(crate) fn cancel_client_touches(&mut self) {
+        if self.touch_drag().is_some() {
+            self.cancel_drag();
+        }
         let touch = &mut self.seat.touch;
         touch.framed.clear();
         for point in std::mem::take(&mut touch.points) {
@@ -200,6 +229,7 @@ impl State {
         self.seat.touch.points.push(Point {
             serial,
             down: position,
+            time,
             position,
             slot,
             surface,
@@ -232,20 +262,23 @@ impl State {
             None => self.move_at(window, down, Some(slot)),
         }
         if self.touch_grab() == Some(slot) {
-            for resource in self.seat.touch.for_surface(source) {
-                resource.cancel();
-            }
-            self.seat
-                .touch
-                .points
-                .retain(|point| !point.surface.same_client_as(source));
-            self.seat
-                .touch
-                .framed
-                .retain(|surface| !surface.same_client_as(source));
+            self.withdraw_touches(source);
             self.update_grab_at(position);
         }
         true
+    }
+
+    pub(super) fn withdraw_touches(&mut self, client_of: &ObjectId) {
+        let touch = &mut self.seat.touch;
+        for resource in touch.for_surface(client_of) {
+            resource.cancel();
+        }
+        touch
+            .points
+            .retain(|point| !point.surface.same_client_as(client_of));
+        touch
+            .framed
+            .retain(|surface| !surface.same_client_as(client_of));
     }
 
     pub(crate) fn touch_forget(&mut self, surface: &ObjectId) {

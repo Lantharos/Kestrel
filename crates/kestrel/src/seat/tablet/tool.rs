@@ -111,8 +111,8 @@ impl State {
             return;
         };
         if !near.emulating && near.tip {
-            if self.dragging() {
-                return self.drag_motion(time);
+            if self.pointer_dragging() {
+                return self.drag_motion(time, self.seat.position);
             }
             if self.windows.grab.is_some() {
                 self.update_grab();
@@ -289,7 +289,7 @@ impl State {
             near.tip = false;
             std::mem::take(&mut near.swallowed)
         });
-        if self.dragging() {
+        if self.pointer_dragging() {
             self.drop_drag();
         } else if !self.end_grab()
             && !swallowed
