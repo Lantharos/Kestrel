@@ -412,7 +412,7 @@ impl Renderer {
         let uploaded = self.upload(
             texture,
             &ShmUpload {
-                pixels,
+                pixels: &pixels,
                 stride: size.0 * 4,
                 damage: &[Rect::new(0, 0, size.0 as i32, size.1 as i32)],
             },
@@ -458,16 +458,19 @@ impl Renderer {
         &mut self,
         texture: TextureId,
         upload: &ShmUpload<'_>,
-    ) -> Result<(), Error> {
-        let copy =
+    ) -> Result<bool, Error> {
+        let Some(copy) =
             self.textures
-                .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?;
+                .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?
+        else {
+            return Ok(false);
+        };
         if !copy.regions.is_empty() {
             self.textures.changed(texture);
             self.textures.get_mut(texture).last_used = self.serial;
             self.copies.push(copy);
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn snapshot(

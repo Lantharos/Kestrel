@@ -11,7 +11,7 @@ use format::CAPTURE_USAGE;
 pub(crate) use format::{
     ClientFormat, ImportableModifier, capture_modifiers, importable_modifiers,
 };
-pub(crate) use shm::{PendingCopy, ShmUpload};
+pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
 
 use crate::gpu::Gpu;
 

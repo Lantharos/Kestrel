@@ -11,7 +11,7 @@ use wayland_server::protocol::wl_buffer::WlBuffer;
 use crate::Error;
 use crate::gpu::unless_lost;
 use crate::rect::Rect;
-use crate::render::texture::{ClientFormat, DmabufParams, Layout, ShmUpload};
+use crate::render::texture::{ClientFormat, DmabufParams, Layout, Pixels, Rows, ShmUpload};
 use crate::render::{Renderer, TextureId};
 use crate::state::State;
 use crate::surface::queue::Unshown;
@@ -121,27 +121,31 @@ impl ShmPool {
             return None;
         }
         match mapping.backing {
-            Backing::Mapped(pointer) => {
-                let bytes =
-                    unsafe { std::slice::from_raw_parts(pointer.cast::<u8>().add(offset), len) };
-                Some(read(bytes))
-            }
+            Backing::Mapped(pointer) => Some(read(unsafe { mapped(pointer, offset, len) })),
             Backing::Unsealed => {
                 drop(mapping);
-                let mut buf = vec![0u8; len];
-                let mut done = 0;
-                while done < len {
-                    match rustix::io::pread(&self.fd, &mut buf[done..], (offset + done) as u64) {
-                        Ok(0) => return None,
-                        Ok(n) => done += n,
-                        Err(rustix::io::Errno::INTR) => continue,
-                        Err(_) => return None,
-                    }
-                }
-                Some(read(&buf))
+                let mut bytes = vec![0; len];
+                self.read_exact(offset, &mut bytes).then(|| read(&bytes))
             }
         }
     }
+
+    fn read_exact(&self, offset: usize, into: &mut [u8]) -> bool {
+        let mut done = 0;
+        while done < into.len() {
+            match rustix::io::pread(&self.fd, &mut into[done..], (offset + done) as u64) {
+                Ok(0) => return false,
+                Ok(read) => done += read,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+}
+
+unsafe fn mapped<'a>(pointer: *mut c_void, offset: usize, len: usize) -> &'a [u8] {
+    unsafe { std::slice::from_raw_parts(pointer.cast::<u8>().add(offset), len) }
 }
 
 impl Drop for ShmPool {
@@ -162,6 +166,27 @@ pub(crate) struct ShmBuffer {
     pub(crate) size: (u32, u32),
     pub(crate) stride: u32,
     pub(crate) format: ClientFormat,
+}
+
+impl Pixels for ShmBuffer {
+    fn copy(&self, rows: &Rows, into: &mut [u8]) -> bool {
+        let mapping = self
+            .pool
+            .mapping
+            .lock()
+            .expect("the pool lock is never poisoned");
+        if self.offset + rows.end() > mapping.len {
+            return false;
+        }
+        match mapping.backing {
+            Backing::Mapped(pointer) => {
+                unsafe { mapped(pointer, self.offset, rows.end()) }.copy(rows, into)
+            }
+            Backing::Unsealed => rows
+                .fill(into)
+                .all(|(from, into)| self.pool.read_exact(self.offset + from, into)),
+        }
+    }
 }
 
 pub(crate) struct DmabufBuffer {
@@ -223,33 +248,21 @@ impl Surface {
         if renderer.textures.get(content.texture).layout == Layout::Fresh {
             self.upload = vec![bounds];
         }
-        let rows = self
-            .upload
-            .iter()
-            .map(|rect| rect.intersect(bounds))
-            .filter(|rect| !rect.is_empty())
-            .map(|rect| rect.y1)
-            .max()
-            .unwrap_or(0);
-        let uploaded =
-            shm.pool
-                .read_range(shm.offset, rows as usize * shm.stride as usize, |pixels| {
-                    renderer.upload(
-                        content.texture,
-                        &ShmUpload {
-                            pixels,
-                            stride: shm.stride,
-                            damage: &self.upload,
-                        },
-                    )
-                });
-        match uploaded.map(unless_lost).transpose()? {
-            Some(Ok(())) => self.upload.clear(),
-            Some(Err(error)) => {
+        let uploaded = renderer.upload(
+            content.texture,
+            &ShmUpload {
+                pixels: shm,
+                stride: shm.stride,
+                damage: &self.upload,
+            },
+        );
+        match unless_lost(uploaded)? {
+            Ok(true) => self.upload.clear(),
+            Ok(false) => self.stalled = true,
+            Err(error) => {
                 eprintln!("kestrel: a window can't be updated: {error}");
                 self.stalled = true;
             }
-            None => self.stalled = true,
         }
         Ok(())
     }
