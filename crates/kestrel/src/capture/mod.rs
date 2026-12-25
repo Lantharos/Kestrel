@@ -5,6 +5,8 @@ mod recordings;
 mod sample;
 mod writer;
 
+use rustix::time::Timespec;
+
 use kestrel_protocols::window_recordings::server::kestrel_window_recordings_v1::KestrelWindowRecordingsV1;
 use wayland_protocols::ext::image_copy_capture::v1::server::{
     ext_image_copy_capture_frame_v1::{ExtImageCopyCaptureFrameV1, FailureReason},
@@ -69,6 +71,7 @@ pub(crate) struct Frame {
     pub(crate) phase: Phase,
     pub(crate) damage: Vec<Rect>,
     pub(crate) readback: Option<u32>,
+    pub(crate) taken: Timespec,
 }
 
 #[derive(Clone, Copy, PartialEq)]

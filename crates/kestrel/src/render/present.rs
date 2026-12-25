@@ -25,20 +25,13 @@ impl Renderer {
     pub(crate) fn render(&mut self, slot: Slot, pass: &Pass) -> Result<Rendered, Error> {
         let id = slot.view;
         self.flush_copies();
-        let readbacks = self.readbacks.targets(pass.readbacks, self.serial);
         let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let result = self.render_view(slot, &mut view, pass, readbacks);
+        let result = self.render_view(slot, &mut view, pass);
         self.views.insert(id, view);
         result
     }
 
-    fn render_view(
-        &mut self,
-        slot: Slot,
-        view: &mut View,
-        pass: &Pass,
-        mut readbacks: Vec<Target>,
-    ) -> Result<Rendered, Error> {
+    fn render_view(&mut self, slot: Slot, view: &mut View, pass: &Pass) -> Result<Rendered, Error> {
         let Pass {
             items,
             damage,
@@ -79,6 +72,12 @@ impl Renderer {
         glass::spread_damage(&panes, &kept, &mut damage);
         let changed: Damage = damage.iter().copied().collect();
         let frame_number = view.history.record(changed.clone());
+        let mut readbacks = self.readbacks.targets(
+            pass.readbacks
+                .iter()
+                .filter(|readback| changed.touches(readback.watched)),
+            self.serial,
+        );
         let mut captured = true;
         if !readbacks.is_empty()
             && items

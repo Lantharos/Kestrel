@@ -4,6 +4,7 @@ use ash::vk;
 
 use crate::Error;
 use crate::gpu::{Gpu, HostBuffer};
+use crate::rect::Rect;
 use crate::render::draw::{Draw, SAMPLED};
 use crate::render::texture::{DmabufParams, Texture, TextureId, import_capture_target};
 use crate::render::{DrawItem, Renderer};
@@ -12,6 +13,7 @@ pub(crate) struct Readback {
     pub(crate) id: u32,
     pub(crate) row_length: u32,
     pub(crate) region: Option<[u32; 4]>,
+    pub(crate) watched: Option<Rect>,
 }
 
 #[derive(Clone, Copy)]
@@ -69,9 +71,13 @@ impl Readbacks {
         }
     }
 
-    pub(super) fn targets(&mut self, readbacks: &[Readback], serial: u64) -> Vec<Target> {
+    pub(super) fn targets<'a>(
+        &mut self,
+        readbacks: impl IntoIterator<Item = &'a Readback>,
+        serial: u64,
+    ) -> Vec<Target> {
         readbacks
-            .iter()
+            .into_iter()
             .filter_map(|readback| {
                 let kept = self.kept.get_mut(&readback.id)?;
                 kept.last_used = serial;

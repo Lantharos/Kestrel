@@ -65,6 +65,7 @@ impl State {
             id,
             row_length: stride / BYTES_PER_PIXEL,
             region: self.capture_region(&self.captures.sessions[index].source),
+            watched: self.watched(&self.captures.sessions[index].source),
         }))
     }
 
@@ -103,6 +104,7 @@ impl State {
             id,
             row_length: 0,
             region: self.capture_region(&self.captures.sessions[index].source),
+            watched: self.watched(&self.captures.sessions[index].source),
         }))
     }
 

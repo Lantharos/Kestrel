@@ -62,6 +62,7 @@ impl State {
             id: self.renderer.create_readback(BYTES)?,
             row_length: 1,
             region: None,
+            watched: None,
         };
         if let Err(error) = self.renderer.capture(&items, (1, 1), &readback) {
             self.renderer.drop_readback(readback.id);

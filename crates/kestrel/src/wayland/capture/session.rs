@@ -118,6 +118,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
             phase: Phase::Attaching,
             damage: Vec::new(),
             readback: None,
+            taken: Default::default(),
         });
     }
 

@@ -1,5 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use rustix::time::{ClockId, clock_gettime};
 use wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_capture_frame_v1::{
     ExtImageCopyCaptureFrameV1, FailureReason,
 };
@@ -76,18 +75,31 @@ impl State {
         Ok(readbacks)
     }
 
+    pub(crate) fn watched(&self, source: &Source) -> Option<Rect> {
+        let Source::Area(key, area) = source else {
+            return None;
+        };
+        let output = self.output(*key)?;
+        Some(output.to_physical(area.intersect(output.rect())))
+    }
+
     pub(crate) fn output_captured(&mut self, key: u32, captured: bool, changed: &Damage) {
         let serial = self.renderer.serial();
-        let changed: Vec<Rect> = self
+        let logical: Vec<Rect> = self
             .output(key)
             .into_iter()
             .flat_map(|output| changed.regions().iter().map(|&r| output.to_logical(r)))
             .collect();
-        for session in &mut self.captures.sessions {
-            if session.source.output() != Some(key) || session.kind != Kind::Picture {
+        for index in 0..self.captures.sessions.len() {
+            let session = &self.captures.sessions[index];
+            if session.source.output() != Some(key)
+                || session.kind != Kind::Picture
+                || !changed.touches(self.watched(&session.source))
+            {
                 continue;
             }
-            session.damage.extend(&changed);
+            let session = &mut self.captures.sessions[index];
+            session.damage.extend(&logical);
             if session.damage.len() > 32 {
                 let all = session
                     .damage
@@ -104,6 +116,7 @@ impl State {
                     continue;
                 }
                 frame.phase = Phase::Copying(serial);
+                frame.taken = clock_gettime(ClockId::Monotonic);
                 frame.damage = std::mem::take(&mut session.damage);
             }
         }
@@ -131,6 +144,7 @@ impl State {
             session.damage.clear();
             if let Some(frame) = session.frame.as_mut() {
                 frame.phase = Phase::Copying(serial);
+                frame.taken = clock_gettime(ClockId::Monotonic);
             }
         }
         Ok(())
@@ -266,13 +280,11 @@ impl State {
                 .resource
                 .damage(rect.x0, rect.y0, rect.width(), rect.height());
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
+        let seconds = frame.taken.tv_sec as u64;
         frame.resource.presentation_time(
-            (now.as_secs() >> 32) as u32,
-            now.as_secs() as u32,
-            now.subsec_nanos(),
+            (seconds >> 32) as u32,
+            seconds as u32,
+            frame.taken.tv_nsec as u32,
         );
         frame.resource.ready();
     }
