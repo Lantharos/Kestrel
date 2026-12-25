@@ -41,6 +41,10 @@ impl Orientation {
         })
     }
 
+    pub(crate) fn forget_turning(&mut self) {
+        self.turning = None;
+    }
+
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.accelerometer.fd()
     }

@@ -81,15 +81,6 @@ impl Rect {
         }
     }
 
-    pub(crate) fn scale(self, factor: i32) -> Self {
-        Self {
-            x0: self.x0 * factor,
-            y0: self.y0 * factor,
-            x1: self.x1 * factor,
-            y1: self.y1 * factor,
-        }
-    }
-
     pub(crate) fn scale_down(self, divisor: i32) -> Self {
         Self {
             x0: self.x0.div_euclid(divisor),
@@ -180,6 +171,15 @@ impl Area {
         let x1 = (self.x + self.width).ceil() as i32;
         let y1 = (self.y + self.height).ceil() as i32;
         Rect::new(x0, y0, x1 - x0, y1 - y0)
+    }
+
+    pub(crate) fn inside(self) -> Rect {
+        Rect {
+            x0: self.x.ceil() as i32,
+            y0: self.y.ceil() as i32,
+            x1: (self.x + self.width).floor() as i32,
+            y1: (self.y + self.height).floor() as i32,
+        }
     }
 
     pub(crate) fn grow(self, by: f32) -> Self {

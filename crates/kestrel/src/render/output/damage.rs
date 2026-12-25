@@ -32,6 +32,14 @@ impl FromIterator<Rect> for Damage {
 impl Damage {
     pub(crate) const CAPACITY: usize = 8;
 
+    pub(crate) fn touches(&self, area: Option<Rect>) -> bool {
+        area.is_none_or(|area| {
+            self.regions()
+                .iter()
+                .any(|region| !region.intersect(area).is_empty())
+        })
+    }
+
     pub(crate) fn whole(full: Rect) -> Self {
         let mut damage = Self::default();
         damage.add(full);
@@ -55,7 +63,7 @@ impl Damage {
         removed
     }
 
-    fn add(&mut self, mut rect: Rect) {
+    pub(crate) fn add(&mut self, mut rect: Rect) {
         if rect.is_empty() {
             return;
         }

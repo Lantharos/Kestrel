@@ -7,7 +7,7 @@ use crate::motion::channel::Channel;
 use crate::motion::curve;
 use crate::state::State;
 
-pub(crate) const DIMMED: f32 = 0.3;
+const DIMMED: f32 = 0.3;
 
 pub(crate) struct Dim {
     dimmed: bool,
@@ -51,15 +51,10 @@ impl State {
     }
 
     pub(crate) fn dim_of(&self, window: &ObjectId) -> f32 {
-        let frozen = match self.windows.window(window) {
-            Some(window) if window.alive.frozen => DIMMED,
-            _ => 0.0,
-        };
-        let dimmed = match (self.motions.dims.get(window), self.motions.now) {
+        match (self.motions.dims.get(window), self.motions.now) {
             (Some(dim), Some(now)) => dim.channel.value(now),
             _ => 0.0,
-        };
-        frozen.max(dimmed)
+        }
     }
 
     pub(super) fn advance_dims(&mut self, now: Instant) {

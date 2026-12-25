@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use futures_lite::StreamExt;
-use rustix::pipe::{PipeFlags, pipe_with};
+use rustix::event::{EventfdFlags, eventfd};
 use zbus::message::Type;
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant};
 
@@ -31,12 +32,13 @@ pub(crate) struct Service {
 
 pub(crate) struct Followed<T> {
     changes: Receiver<T>,
-    woken: OwnedFd,
+    signal: Arc<OwnedFd>,
 }
 
 impl<T: Send + 'static> Followed<T> {
     pub(crate) fn start(service: Service, read: fn(&Properties) -> T) -> Result<Self, Error> {
-        let (woken, wake) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let signal = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
+        let wake = signal.clone();
         let (changes, received) = mpsc::channel();
         thread::Builder::new()
             .name(format!("kestrel-{}", service.interface))
@@ -47,17 +49,16 @@ impl<T: Send + 'static> Followed<T> {
             })?;
         Ok(Self {
             changes: received,
-            woken,
+            signal,
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.woken.as_fd()
+        self.signal.as_fd()
     }
 
     pub(crate) fn latest(&self) -> Option<T> {
-        let mut buffer = [0u8; 64];
-        while rustix::io::read(&self.woken, &mut buffer).is_ok_and(|read| read > 0) {}
+        let _ = rustix::io::read(&self.signal, &mut [0; 8]);
         self.changes.try_iter().last()
     }
 }
@@ -66,7 +67,7 @@ async fn listen<T>(
     service: Service,
     read: fn(&Properties) -> T,
     changes: Sender<T>,
-    wake: OwnedFd,
+    wake: Arc<OwnedFd>,
 ) -> zbus::Result<()> {
     let connection = match service.bus {
         Bus::System => Connection::system().await?,
@@ -96,7 +97,7 @@ async fn listen<T>(
         if changes.send(read(&all)).is_err() {
             return Ok(());
         }
-        let _ = rustix::io::write(&wake, &[1]);
+        let _ = rustix::io::write(&wake, &1u64.to_ne_bytes());
         if heard.next().await.is_none() {
             return Ok(());
         }

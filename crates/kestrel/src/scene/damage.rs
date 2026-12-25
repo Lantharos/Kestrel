@@ -5,11 +5,13 @@ use wayland_server::backend::ObjectId;
 use crate::rect::{Area, Rect};
 use crate::render::TextureId;
 use crate::scene::Element;
+use crate::scene::seen::blend_reach;
 use crate::state::State;
+use crate::surface::Standing;
 
 type Key<'a> = (
     &'a ObjectId,
-    TextureId,
+    Option<TextureId>,
     Option<&'a ObjectId>,
     Option<usize>,
     u8,
@@ -18,28 +20,48 @@ type Key<'a> = (
 fn key(element: &Element) -> Key<'_> {
     (
         &element.surface,
-        element.texture,
+        (!element.live()).then_some(element.texture),
         element.copy.as_ref(),
         element.lane,
         element.piece,
     )
 }
 
+fn edge(element: &Element) -> Option<([f32; 3], i32)> {
+    element.edge.map(|edge| (edge.uv, edge.row))
+}
+
 impl State {
     fn element_damage(&self, element: &Element, damage: &mut Vec<Rect>) {
-        if let Some(surface) = self.surfaces.get(&element.surface) {
-            damage.extend(
-                surface
-                    .damage
-                    .iter()
-                    .map(|rect| {
-                        let placed = rect
-                            .translate(element.origin().0, element.origin().1)
-                            .intersect(element.rect);
-                        element.motion.apply(Area::of(placed)).bounds()
-                    })
-                    .filter(|rect| !rect.is_empty()),
-            );
+        if let Some(surface) = self.surfaces.get(&element.surface)
+            && element.live()
+            && !surface.damage.is_empty()
+        {
+            let (x, y) = element.origin();
+            let shown = element.shown();
+            let pixel = 1.0 / (self.largest_scale() * self.zoom_factor()) as f32;
+            let size = self.renderer.textures.get(element.texture).size;
+            let blend = blend_reach(shown, element.source, size, pixel);
+            let changed = surface
+                .damage
+                .iter()
+                .map(|rect| rect.translate(x, y).intersect(element.rect))
+                .filter(|rect| !rect.is_empty());
+            if element
+                .look
+                .is_some_and(|look| look.sampled(element.rect, changed.clone()))
+            {
+                damage.push(shown.bounds());
+            } else {
+                damage.extend(changed.map(|rect| {
+                    element
+                        .motion
+                        .apply(Area::of(rect))
+                        .grow(blend)
+                        .bounds()
+                        .intersect(shown.bounds())
+                }));
+            }
         }
         if let Some(edge) = element.edge
             && let Some(root) = element.window.as_ref().and_then(|id| self.surfaces.get(id))
@@ -52,13 +74,18 @@ impl State {
         }
     }
 
-    pub(super) fn scene_damage(&mut self, elements: &[Element]) -> (Vec<Rect>, bool) {
+    pub(super) fn scene_damage(
+        &mut self,
+        elements: &[Element],
+        wallpaper: usize,
+    ) -> (Vec<Rect>, bool) {
         let mut damage = Vec::new();
+        let buried = self.buried(elements, wallpaper);
         let same_layout = self.scene.elements.len() == elements.len()
             && self.scene.elements.iter().zip(elements).all(|(old, new)| {
                 key(old) == key(new)
                     && old.rect == new.rect
-                    && old.edge == new.edge
+                    && edge(old) == edge(new)
                     && old.source == new.source
                     && old.look == new.look
                     && old.shadow == new.shadow
@@ -68,17 +95,12 @@ impl State {
                     && old.glass == new.glass
             });
         if same_layout {
-            for element in elements {
-                self.element_damage(element, &mut damage);
-            }
-            for surface in self.surfaces.values_mut() {
-                if !surface.damage.is_empty()
-                    && let Some(content) = surface.content
-                {
-                    self.renderer.textures.changed(content.texture);
+            for (index, element) in elements.iter().enumerate() {
+                if !buried.contains(&index) {
+                    self.element_damage(element, &mut damage);
                 }
-                surface.damage.clear();
             }
+            self.settle_surfaces();
             return (damage, false);
         }
         let previous: HashMap<Key, &Element> = self
@@ -87,12 +109,12 @@ impl State {
             .iter()
             .map(|element| (key(element), element))
             .collect();
-        for element in elements {
+        for (index, element) in elements.iter().enumerate() {
             match previous.get(&key(element)) {
                 None => damage.push(element.bounds()),
                 Some(old)
                     if old.rect != element.rect
-                        || old.edge != element.edge
+                        || edge(old) != edge(element)
                         || old.source != element.source
                         || old.look != element.look
                         || old.shadow != element.shadow
@@ -104,6 +126,7 @@ impl State {
                     damage.push(element.bounds());
                 }
                 Some(old) if old.glass != element.glass => damage.push(element.bounds()),
+                Some(_) if buried.contains(&index) => {}
                 Some(_) => self.element_damage(element, &mut damage),
             }
         }
@@ -133,6 +156,11 @@ impl State {
                 damage.push(now.bounds());
             }
         }
+        self.settle_surfaces();
+        (damage, true)
+    }
+
+    fn settle_surfaces(&mut self) {
         for surface in self.surfaces.values_mut() {
             if !surface.damage.is_empty()
                 && let Some(content) = surface.content
@@ -140,7 +168,9 @@ impl State {
                 self.renderer.textures.changed(content.texture);
             }
             surface.damage.clear();
+            if surface.standing == Standing::New {
+                surface.standing = Standing::Hidden;
+            }
         }
-        (damage, true)
     }
 }

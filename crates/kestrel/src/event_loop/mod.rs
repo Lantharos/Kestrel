@@ -90,6 +90,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(annotation_timer.fd(), crate::poller::TANDEM_TIMER)?;
+    state
+        .poller
+        .watch(state.hidden_pace.fd(), crate::poller::HIDDEN)?;
     if let Some(visitor) = &state.visitor {
         state
             .poller
@@ -206,7 +209,10 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
             flusher.flush(&state.poller);
         }
         let started_over = state.draw(&mut backend, holds_back)?;
-        if !holds_back && let Some(profile) = &mut state.health.profile {
+        if !holds_back
+            && !state.damaged
+            && let Some(profile) = &mut state.health.profile
+        {
             profile.defer_input(&state.outputs);
         }
         backend.flush_updates(|key| state.output(key).is_some_and(|output| output.pace.held));
@@ -260,6 +266,8 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     let drawn = state.strip_ready();
                     state.survive(drawn);
                 }
+                crate::poller::HIDDEN => state.release_hidden(),
+                crate::poller::CAPTURES => state.captures_written(),
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),
                 crate::poller::RELIGHT => state.restore_monitors(),

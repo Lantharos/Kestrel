@@ -131,6 +131,22 @@ impl Visuals {
             peer,
         ))
     }
+    fn start_over(&mut self) {
+        self.pending = false;
+        self.monitor = Default::default();
+        self.pointers = Default::default();
+        self.listening = false;
+        self.previous.clear();
+    }
+    pub(crate) fn forget_pictures(&mut self) {
+        self.layers.clear();
+        self.warps.clear();
+        self.sprites.clear();
+        self.sheets.clear();
+        self.windows = Default::default();
+        self.start_over();
+        let _ = self.socket.send(br#"{"connected":true}"#);
+    }
     pub(crate) fn wake(&mut self) {
         if self.resting {
             self.resting = false;
@@ -148,6 +164,12 @@ impl Visuals {
                     .as_bytes(),
             )
             .is_err();
+    }
+    pub(crate) fn nothing_shown(&self) -> bool {
+        self.layers.is_empty()
+            && self.warps.is_empty()
+            && self.sprites.is_empty()
+            && self.windows.is_empty()
     }
     pub(crate) fn layers_empty(&self) -> bool {
         self.layers.is_empty()
@@ -325,11 +347,7 @@ impl State {
                 batch.unload.extend(self.visuals.layers.keys());
                 batch.remove.extend(self.visuals.sprites.keys());
                 batch.forget.extend(self.visuals.sheets.keys());
-                self.visuals.pending = false;
-                self.visuals.monitor = Default::default();
-                self.visuals.pointers = Default::default();
-                self.visuals.listening = false;
-                self.visuals.previous.clear();
+                self.visuals.start_over();
             }
             if let Some((id, point)) = batch.popup
                 && !self.lock.locked

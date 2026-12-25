@@ -261,14 +261,9 @@ impl State {
                 self.motions.morphs.insert(id.clone(), running);
                 return Some(shown);
             }
-            let frame = self.window_frame(id);
-            let live = frame.map(|frame| self.window_motion(id, frame));
             let heading = running.heading;
             running.forget(&mut self.renderer);
-            let mut picture = self.picture_of(id)?;
-            if let (Some(frame), Some(live)) = (frame, live) {
-                picture.look.frame = live.apply(Area::of(frame)).bounds();
-            }
+            let picture = self.picture_of(id)?;
             self.motions.morphs.insert(
                 id.clone(),
                 Morph {

@@ -37,6 +37,7 @@ impl State {
             self.cancel_click();
         }
         self.display_power.on = on;
+        self.update_surface_outputs();
         self.damaged = true;
         self.display_requests.push(DisplayRequest::Asleep(!on));
         if on {

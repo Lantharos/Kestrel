@@ -65,6 +65,7 @@ impl State {
             placement: Rect::default(),
             pending_placements: Vec::new(),
             geometry: None,
+            requested_geometry: None,
             configured: false,
             mapped: false,
             grabbed: false,

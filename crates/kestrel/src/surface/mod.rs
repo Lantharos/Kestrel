@@ -1,7 +1,9 @@
 mod buffer;
 mod commit;
+pub(crate) mod damage;
 mod destroy;
 mod preview;
+mod queue;
 mod recover;
 mod region;
 mod state;
@@ -21,8 +23,8 @@ use wayland_server::protocol::wl_surface::WlSurface;
 pub(crate) use crate::wayland::Committed;
 pub(crate) use crate::wayland::glass::Glass;
 pub(crate) use buffer::{BufferData, DmabufBuffer, ShmBuffer, ShmPool};
-pub(crate) use commit::Queued;
 pub(crate) use preview::WindowPreview;
+pub(crate) use queue::Commit;
 pub(crate) use region::Region;
 pub(crate) use state::{
     Corner, DropSpec, Lens, Outline, Pending, PreviewChange, RoleChange, SyncPoint, ViewportSource,
@@ -54,6 +56,7 @@ pub(crate) enum Role {
 pub(crate) struct Content {
     pub(crate) texture: TextureId,
     pub(crate) buffer_size: (u32, u32),
+    pub(crate) opaque: bool,
 }
 
 pub(crate) enum Attached {
@@ -62,6 +65,14 @@ pub(crate) enum Attached {
         buffer: WlBuffer,
         release: Option<SyncPoint>,
     },
+}
+
+impl Attached {
+    pub(crate) fn buffer(&self) -> &WlBuffer {
+        match self {
+            Self::Shm(buffer) | Self::Dmabuf { buffer, .. } => buffer,
+        }
+    }
 }
 
 pub(crate) struct Subsurface {
@@ -78,21 +89,31 @@ pub(crate) enum Shows {
     Media,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Standing {
+    #[default]
+    Hidden,
+    New,
+    Placed,
+}
+
 pub(crate) struct Surface {
     pub(crate) resource: WlSurface,
     pub(crate) viewport: Option<WpViewport>,
     pub(crate) committed: Committed,
     pub(crate) pending: Pending,
-    pub(crate) cached: Option<Pending>,
-    pub(crate) queue: VecDeque<Queued>,
+    pub(crate) cached: Option<Commit>,
+    pub(crate) queue: VecDeque<Commit>,
     pub(crate) role: Role,
     pub(crate) content: Option<Content>,
     pub(crate) attached: Option<Attached>,
     pub(crate) shm_texture: Option<TextureId>,
     pub(crate) upload: Vec<Rect>,
+    pub(crate) stalled: bool,
     pub(crate) scale: i32,
     pub(crate) transform: Transform,
     pub(crate) viewport_source: Option<ViewportSource>,
+    pub(crate) changed_beyond_crop: bool,
     pub(crate) viewport_destination: Option<(i32, i32)>,
     pub(crate) shows: Shows,
     pub(crate) tears: bool,
@@ -114,7 +135,9 @@ pub(crate) struct Surface {
     pub(crate) offset: (i32, i32),
     pub(crate) subsurface: Option<Subsurface>,
     pub(crate) stack: Vec<ObjectId>,
-    pub(crate) pending_stack: Option<Vec<ObjectId>>,
+    pub(crate) next_stack: Vec<ObjectId>,
+    pub(crate) restacked: bool,
+    pub(crate) standing: Standing,
     pub(crate) outputs: Vec<u32>,
     pub(crate) scale_120: u32,
     pub(crate) board_scale: f32,
@@ -139,9 +162,11 @@ impl Surface {
             attached: None,
             shm_texture: None,
             upload: Vec::new(),
+            stalled: false,
             scale: 1,
             transform: Transform::Normal,
             viewport_source: None,
+            changed_beyond_crop: false,
             viewport_destination: None,
             shows: Shows::Unknown,
             tears: false,
@@ -162,8 +187,10 @@ impl Surface {
             callbacks: Vec::new(),
             offset: (0, 0),
             subsurface: None,
-            stack: vec![id],
-            pending_stack: None,
+            stack: vec![id.clone()],
+            next_stack: vec![id],
+            restacked: false,
+            standing: Standing::default(),
             outputs: Vec::new(),
             scale_120: 0,
             board_scale: 1.,

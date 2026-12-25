@@ -7,7 +7,10 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::state::State;
+use crate::surface::{Commit, Surface};
 use crate::timer::monotonic;
+
+const HIDDEN_PACE: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct PendingTiming {
@@ -18,13 +21,17 @@ pub(crate) struct PendingTiming {
 }
 
 impl PendingTiming {
-    pub(crate) fn merge(&mut self, newer: PendingTiming) {
+    pub(super) fn discard(&mut self) {
+        for feedback in self.feedbacks.drain(..) {
+            feedback.discarded();
+        }
+    }
+
+    pub(super) fn merge(&mut self, newer: PendingTiming) {
         self.feedbacks.extend(newer.feedbacks);
         self.barrier |= newer.barrier;
         self.wait |= newer.wait;
-        if newer.target.is_some() {
-            self.target = newer.target;
-        }
+        self.target = self.target.max(newer.target);
     }
 }
 
@@ -58,6 +65,14 @@ pub(crate) struct Shown {
     pub(crate) hardware: bool,
     pub(crate) zero_copy: bool,
     pub(crate) torn: bool,
+}
+
+impl Surface {
+    fn paced(&self) -> bool {
+        self.queue
+            .front()
+            .is_some_and(|commit| commit.paced(self.timing.barrier))
+    }
 }
 
 impl State {
@@ -131,19 +146,19 @@ impl State {
                 surface
                     .queue
                     .front()
-                    .and_then(|queued| queued.target())
+                    .and_then(Commit::target)
                     .is_some_and(|target| target <= latest)
                     && self.shown_on(id, output)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in due {
-            if let Some(queued) = self
+            if let Some(commit) = self
                 .surfaces
                 .get_mut(&id)
                 .and_then(|surface| surface.queue.front_mut())
             {
-                queued.reach_target();
+                commit.reach_target();
             }
             self.drain(&id);
         }
@@ -159,6 +174,36 @@ impl State {
         for id in waiting {
             if let Some(surface) = self.surfaces.get_mut(&id) {
                 surface.timing.barrier = false;
+            }
+            self.drain(&id);
+        }
+    }
+
+    pub(crate) fn pace_hidden(&mut self, id: &ObjectId) {
+        if self.surfaces.get(id).is_some_and(Surface::paced) && self.is_hidden(id) {
+            self.hidden_pace.arm_once(HIDDEN_PACE);
+        }
+    }
+
+    pub(crate) fn release_hidden(&mut self) {
+        self.hidden_pace.fired();
+        let now = monotonic();
+        let waiting: Vec<ObjectId> = self
+            .surfaces
+            .iter()
+            .filter(|(id, surface)| surface.paced() && self.is_hidden(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in waiting {
+            if let Some(surface) = self.surfaces.get_mut(&id) {
+                surface.timing.barrier = false;
+                if let Some(commit) = surface
+                    .queue
+                    .front_mut()
+                    .filter(|commit| commit.target().is_some_and(|target| target <= now))
+                {
+                    commit.reach_target();
+                }
             }
             self.drain(&id);
         }

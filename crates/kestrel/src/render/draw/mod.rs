@@ -1,3 +1,5 @@
+mod barrier;
+mod effect;
 mod frost;
 mod glass;
 mod readback;
@@ -7,64 +9,29 @@ mod snapshot;
 mod spin;
 mod target;
 mod turn;
+mod visible;
 
+pub(super) use barrier::{ATTACHMENT, SHARED, access, attachment};
+pub(crate) use barrier::{Access, SAMPLED};
 pub(crate) use spin::{Picture, Spin};
 pub(crate) use target::TargetDraw;
 pub(crate) use turn::Turn;
+pub(super) use visible::cut;
 
 use ash::vk;
 
-use crate::gpu::color_range;
 use crate::output::inverse;
 use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
-use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
-use crate::render::texture::{Layout, PendingCopy, Source, TextureId};
-use crate::render::{DrawItem, Renderer, Shape};
+use crate::render::glass::Pane;
+use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
+use crate::render::texture::{Source, TextureId};
+use crate::render::{DrawItem, Effect, Renderer, Shape};
 use glass::GlassCut;
-
-impl DrawItem {
-    fn covers(&self, regions: &[Rect]) -> bool {
-        let area = self.destination;
-        self.opacity >= 1.0
-            && self.spin == UPRIGHT
-            && self.glass.is_none()
-            && self.effect.is_none()
-            && self.edge.is_none()
-            && self.shape.is_none()
-            && self.see_through.is_none()
-            && regions.iter().all(|rect| {
-                area.x <= rect.x0 as f32
-                    && area.y <= rect.y0 as f32
-                    && area.x + area.width >= rect.x1 as f32
-                    && area.y + area.height >= rect.y1 as f32
-            })
-    }
-}
-
-pub(crate) struct Access {
-    layout: vk::ImageLayout,
-    stage: vk::PipelineStageFlags2,
-    access: vk::AccessFlags2,
-    family: u32,
-}
-
-pub(super) const fn access(
-    layout: vk::ImageLayout,
-    stage: vk::PipelineStageFlags2,
-    access: vk::AccessFlags2,
-    family: u32,
-) -> Access {
-    Access {
-        layout,
-        stage,
-        access,
-        family,
-    }
-}
 
 pub(crate) struct Draw<'a> {
     pub(super) capturing: bool,
+    pub(super) panes: &'a [Pane],
     renderer: &'a mut Renderer,
     cmd: vk::CommandBuffer,
     output: (u32, u32),
@@ -72,42 +39,6 @@ pub(crate) struct Draw<'a> {
     blur: Option<&'a mut BlurImages>,
     bound_pipeline: vk::Pipeline,
 }
-
-pub(super) const SHARED: Access = access(
-    vk::ImageLayout::GENERAL,
-    vk::PipelineStageFlags2::NONE,
-    vk::AccessFlags2::NONE,
-    vk::QUEUE_FAMILY_FOREIGN_EXT,
-);
-
-pub(super) fn attachment(family: u32) -> Access {
-    access(
-        ATTACHMENT.layout,
-        ATTACHMENT.stage,
-        ATTACHMENT.access,
-        family,
-    )
-}
-
-pub(crate) const SAMPLED: Access = access(
-    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw(),
-    ),
-    vk::AccessFlags2::SHADER_SAMPLED_READ,
-    vk::QUEUE_FAMILY_IGNORED,
-);
-
-pub(super) const ATTACHMENT: Access = access(
-    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw(),
-    ),
-    vk::QUEUE_FAMILY_IGNORED,
-);
 
 impl<'a> Draw<'a> {
     pub(crate) fn new(
@@ -120,6 +51,7 @@ impl<'a> Draw<'a> {
             renderer,
             cmd,
             capturing: false,
+            panes: &[],
             output: size,
             size,
             blur,
@@ -138,58 +70,6 @@ impl<'a> Draw<'a> {
             }
             self.bound_pipeline = pipeline;
         }
-    }
-
-    pub(crate) fn record_copies(&mut self, copies: &[PendingCopy]) {
-        if copies.is_empty() {
-            return;
-        }
-        let family = self.renderer.gpu.family;
-        let sampled = access(
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            SAMPLED.stage,
-            vk::AccessFlags2::SHADER_SAMPLED_READ,
-            family,
-        );
-        let transfer = access(
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_WRITE,
-            family,
-        );
-        let fresh = access(
-            vk::ImageLayout::UNDEFINED,
-            vk::PipelineStageFlags2::NONE,
-            vk::AccessFlags2::NONE,
-            family,
-        );
-        let mut barriers = Vec::with_capacity(copies.len());
-        for copy in copies {
-            let texture = self.renderer.textures.get(copy.texture);
-            let from = if texture.layout == Layout::Fresh {
-                &fresh
-            } else {
-                &sampled
-            };
-            barriers.push(image_barrier(texture.image, from, &transfer));
-        }
-        self.barriers(&barriers);
-        barriers.clear();
-        for copy in copies {
-            let image = self.renderer.textures.get(copy.texture).image;
-            unsafe {
-                self.renderer.gpu.device.cmd_copy_buffer_to_image(
-                    self.cmd,
-                    copy.buffer,
-                    image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &copy.regions,
-                )
-            };
-            barriers.push(image_barrier(image, &transfer, &sampled));
-            self.renderer.textures.get_mut(copy.texture).layout = Layout::Sampled;
-        }
-        self.barriers(&barriers);
     }
 
     pub(crate) fn record(
@@ -216,63 +96,30 @@ impl<'a> Draw<'a> {
         regions: &[Rect],
         clear: [f32; 4],
     ) {
-        let mut sampled = Vec::new();
-        for (index, item) in items.iter().enumerate().rev() {
-            if self.capturing
-                && !item.bar
-                && item.effect.as_ref().is_some_and(|effect| !effect.captured)
-            {
-                continue;
-            }
-            let bounds = item.bounds();
-            if regions
-                .iter()
-                .all(|&area| bounds.intersect(area).is_empty())
-            {
-                continue;
-            }
-            sampled.push(item);
-            if index != 0
-                && item.covers(regions)
-                && self.renderer.textures.get(item.texture).format.opaque
-            {
-                break;
-            }
-        }
-        sampled.reverse();
-        let mut imported: Vec<TextureId> = sampled
+        let visible: Vec<(Rect, Vec<(usize, &DrawItem)>)> = regions
             .iter()
+            .map(|&region| (region, self.visible(items, region)))
+            .collect();
+        let sampled = || {
+            visible
+                .iter()
+                .flat_map(|(_, items)| items.iter().map(|(_, item)| item))
+        };
+        let mut imported: Vec<TextureId> = sampled()
             .flat_map(|item| item.textures())
             .filter(|&id| self.renderer.textures.get(id).source == Source::Dmabuf)
             .collect();
         imported.sort_unstable();
         imported.dedup();
         self.acquire_all(&imported);
-        if let [region] = regions {
-            self.draw(image, view, &sampled, *region, clear);
-        } else {
-            let mut visible = Vec::with_capacity(sampled.len());
-            for &region in regions {
-                visible.clear();
-                visible.extend(
-                    sampled
-                        .iter()
-                        .copied()
-                        .filter(|item| !item.bounds().intersect(region).is_empty()),
-                );
-                self.draw(image, view, &visible, region, clear);
-            }
+        for (region, items) in &visible {
+            self.draw(image, view, items, *region, clear);
         }
         self.release_all(&imported);
         let serial = self.renderer.serial;
-        for item in &sampled {
+        for item in sampled() {
             for id in item.textures() {
                 self.renderer.textures.get_mut(id).last_used = serial;
-            }
-            if let Some(effect) = &item.effect {
-                for &id in &effect.pictures {
-                    self.renderer.textures.get_mut(id).last_used = serial;
-                }
             }
         }
     }
@@ -281,13 +128,13 @@ impl<'a> Draw<'a> {
         &mut self,
         image: vk::Image,
         view: vk::ImageView,
-        items: &[&DrawItem],
+        items: &[(usize, &DrawItem)],
         region: Rect,
         clear: [f32; 4],
     ) {
         let size = self.size;
         self.begin(view, size, region, Some(clear));
-        for (index, item) in items.iter().enumerate() {
+        for (index, (place, item)) in items.iter().enumerate() {
             if item
                 .effect
                 .as_ref()
@@ -322,114 +169,19 @@ impl<'a> Draw<'a> {
                     })
                     .collect();
                 if !pieces.is_empty() {
-                    let full = Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
-                    let backdrop = if glass.wallpaper
-                        || (glass.material == crate::render::Material::Rina && glass.frost == 0.0)
-                        || self.capturing
-                    {
-                        None
-                    } else {
-                        let area = if glass.material == crate::render::Material::Rina {
-                            glass.slab().intersect(full)
-                        } else {
-                            glass::bounds(&pieces)
-                        };
-                        super::backdrop::Backdrop::behind(
-                            &self.renderer.textures,
-                            &items[..index],
-                            item.shadow,
-                            glass.material,
-                            glass.frost,
-                            area,
-                            clear,
-                        )
-                    };
-                    self.glass(image, view, glass, &pieces, region, backdrop);
+                    self.glass(image, view, glass, &pieces, region, *place);
                     if item.bar && glass.wallpaper {
                         self.bar_layers(&items[..index], &pieces, region);
                     }
                 }
             }
-            if item
+            match item
                 .effect
                 .as_ref()
-                .is_some_and(|e| e.backdrop.is_some() && (!self.capturing || e.captured))
+                .filter(|e| e.backdrop.is_some() && (!self.capturing || e.captured))
             {
-                let effect = item.effect.as_ref().expect("filter");
-                let work = if effect.clips.is_empty() {
-                    region
-                } else {
-                    let visible = effect
-                        .clips
-                        .iter()
-                        .map(|clip| clip.intersect(region))
-                        .fold(Rect::default(), Rect::union);
-                    if visible.is_empty() {
-                        continue;
-                    }
-                    visible
-                        .grow(effect.backdrop.unwrap_or_default())
-                        .intersect(region)
-                };
-                let has_passes = !effect.passes.is_empty();
-                let need_end = !item.bar || has_passes;
-                if need_end {
-                    unsafe {
-                        self.renderer.gpu.device.cmd_end_rendering(self.cmd);
-                    }
-                }
-                let source = if item.bar {
-                    self.renderer.textures.get(item.texture).view
-                } else {
-                    self.filter_source(image, work)
-                };
-                let mut previous = [source; 8];
-                for (index, (divisor, stage)) in effect.passes.iter().enumerate() {
-                    let level = self
-                        .blur
-                        .as_ref()
-                        .expect("filter images")
-                        .filter(index, *divisor);
-                    let (level_image, dest, size) = (level.image, level.view, level.size);
-                    self.barrier(level_image, &glass::RELEASED, &ATTACHMENT);
-                    let partial = work.scale_down(*divisor as i32).intersect(Rect::new(
-                        0,
-                        0,
-                        size.0 as i32,
-                        size.1 as i32,
-                    ));
-                    self.begin(dest, size, partial, Some([0.; 4]));
-                    self.textured(item, source, &previous[..index], true, Some(stage));
-                    unsafe {
-                        self.renderer.gpu.device.cmd_end_rendering(self.cmd);
-                    }
-                    self.barrier(level_image, &ATTACHMENT, &SAMPLED);
-                    previous[index] = dest;
-                }
-                if need_end {
-                    self.begin(view, self.size, region, None);
-                }
-                let pass_count = effect.passes.len();
-                if effect.clips.is_empty() {
-                    self.textured(item, source, &previous[..pass_count], true, Some(effect));
-                } else {
-                    for rect in &effect.clips {
-                        let clip = rect.intersect(region);
-                        if !clip.is_empty() {
-                            self.scissor(clip);
-                            self.textured(
-                                item,
-                                source,
-                                &previous[..pass_count],
-                                true,
-                                Some(effect),
-                            );
-                        }
-                    }
-                    self.scissor(region);
-                }
-            } else {
-                self.texture(item);
+                Some(effect) => self.filtered(image, view, item, effect, region),
+                None => self.texture(item),
             }
         }
         unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
@@ -591,7 +343,7 @@ impl<'a> Draw<'a> {
         view: vk::ImageView,
         previous: &[vk::ImageView],
         opaque: bool,
-        effect: Option<&crate::render::Effect>,
+        effect: Option<&Effect>,
     ) {
         let (shape, see_through) = (item.shape, item.see_through);
         let texture = self.renderer.textures.get(item.texture);
@@ -602,73 +354,8 @@ impl<'a> Draw<'a> {
         };
         let size = self.output;
         let edge = item.edge.filter(|_| effect.is_none());
-        let pipeline = effect.map_or(self.renderer.pipelines.surface, |effect| effect.pipeline);
         if let Some(effect) = effect {
-            self.bind_pipeline(pipeline);
-            let pipelines = &self.renderer.pipelines;
-            let image = [vk::DescriptorImageInfo::default()
-                .image_view(view)
-                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-            let sampler = [
-                vk::DescriptorImageInfo::default().sampler(if item.pixelated {
-                    pipelines.pixelated
-                } else {
-                    pipelines.sampler
-                }),
-            ];
-            let buffer = [effect.buffer];
-            let mut samples = [vk::DescriptorImageInfo::default(); 8];
-            let count = previous.len() + effect.pictures.len();
-            if count > 0 {
-                let views = previous.iter().copied().chain(
-                    effect
-                        .pictures
-                        .iter()
-                        .map(|&id| self.renderer.textures.get(id).view),
-                );
-                for (sample, view) in samples.iter_mut().zip(views) {
-                    *sample = sample
-                        .image_view(view)
-                        .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
-                }
-            }
-            let mut writes = [
-                vk::WriteDescriptorSet::default()
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                    .image_info(&image),
-                vk::WriteDescriptorSet::default()
-                    .dst_binding(1)
-                    .descriptor_type(vk::DescriptorType::SAMPLER)
-                    .image_info(&sampler),
-                vk::WriteDescriptorSet::default()
-                    .dst_binding(2)
-                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                    .image_info(&image),
-                vk::WriteDescriptorSet::default()
-                    .dst_binding(3)
-                    .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
-                    .buffer_info(&buffer),
-                vk::WriteDescriptorSet::default(),
-            ];
-            let write_count = if count > 0 {
-                writes[4] = vk::WriteDescriptorSet::default()
-                    .dst_binding(4)
-                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                    .image_info(&samples[..count]);
-                5
-            } else {
-                4
-            };
-            unsafe {
-                self.renderer.gpu.device.cmd_push_descriptor_set(
-                    self.cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    pipelines.layout,
-                    0,
-                    &writes[..write_count],
-                );
-            }
+            self.bind_effect(item, effect, view, previous);
         } else if let Some(edge) = edge {
             let background = self.renderer.textures.get(edge.texture);
             self.bind_sources(
@@ -678,6 +365,7 @@ impl<'a> Draw<'a> {
                 false,
             );
         } else {
+            let pipeline = self.renderer.pipelines.surface;
             self.bind_sources(pipeline, view, view, item.pixelated);
         }
         self.push(bytemuck::bytes_of(&SurfaceDraw {
@@ -715,86 +403,4 @@ impl<'a> Draw<'a> {
             padding: 0.0,
         }));
     }
-
-    pub(super) fn acquire_all(&mut self, ids: &[TextureId]) {
-        if ids.is_empty() {
-            return;
-        }
-        let family = self.renderer.gpu.family;
-        let from = access(
-            vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::NONE,
-            vk::AccessFlags2::NONE,
-            vk::QUEUE_FAMILY_FOREIGN_EXT,
-        );
-        let to = access(
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            SAMPLED.stage,
-            vk::AccessFlags2::SHADER_SAMPLED_READ,
-            family,
-        );
-        let barriers: Vec<_> = ids
-            .iter()
-            .map(|&id| image_barrier(self.renderer.textures.get(id).image, &from, &to))
-            .collect();
-        self.barriers(&barriers);
-    }
-
-    pub(super) fn release_all(&mut self, ids: &[TextureId]) {
-        if ids.is_empty() {
-            return;
-        }
-        let family = self.renderer.gpu.family;
-        let from = access(
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            SAMPLED.stage,
-            vk::AccessFlags2::SHADER_SAMPLED_READ,
-            family,
-        );
-        let to = access(
-            vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::NONE,
-            vk::AccessFlags2::NONE,
-            vk::QUEUE_FAMILY_FOREIGN_EXT,
-        );
-        let barriers: Vec<_> = ids
-            .iter()
-            .map(|&id| image_barrier(self.renderer.textures.get(id).image, &from, &to))
-            .collect();
-        self.barriers(&barriers);
-        for &id in ids {
-            self.renderer.textures.get_mut(id).layout = Layout::Foreign;
-        }
-    }
-
-    pub(super) fn barrier(&self, image: vk::Image, from: &Access, to: &Access) {
-        let barrier = [image_barrier(image, from, to)];
-        self.barriers(&barrier);
-    }
-
-    fn barriers(&self, barriers: &[vk::ImageMemoryBarrier2<'_>]) {
-        if barriers.is_empty() {
-            return;
-        }
-        unsafe {
-            self.renderer.gpu.device.cmd_pipeline_barrier2(
-                self.cmd,
-                &vk::DependencyInfo::default().image_memory_barriers(barriers),
-            )
-        };
-    }
-}
-
-fn image_barrier<'a>(image: vk::Image, from: &Access, to: &Access) -> vk::ImageMemoryBarrier2<'a> {
-    vk::ImageMemoryBarrier2::default()
-        .src_stage_mask(from.stage)
-        .src_access_mask(from.access)
-        .dst_stage_mask(to.stage)
-        .dst_access_mask(to.access)
-        .old_layout(from.layout)
-        .new_layout(to.layout)
-        .src_queue_family_index(from.family)
-        .dst_queue_family_index(to.family)
-        .image(image)
-        .subresource_range(color_range())
 }

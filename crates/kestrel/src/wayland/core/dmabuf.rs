@@ -1,7 +1,8 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use wayland_protocols::wp::linux_dmabuf::zv1::server::{
-    zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
+    zwp_linux_buffer_params_v1::{self, Error as ParamsError},
+    zwp_linux_dmabuf_v1,
 };
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
@@ -74,7 +75,7 @@ impl Dispatch<zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1, Params> for St
         display: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        use zwp_linux_buffer_params_v1::{Error as ParamsError, Request};
+        use zwp_linux_buffer_params_v1::Request;
         let mut params = params.lock().expect("params locks are never poisoned");
         match request {
             Request::Add {
@@ -108,15 +109,15 @@ impl Dispatch<zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1, Params> for St
                 };
                 match state.import(planes, width, height, format) {
                     Ok(data) => {
-                        let Ok(buffer) = client
-                            .create_resource::<WlBuffer, BufferData, State>(display, 1, data.0)
+                        let Ok(buffer) =
+                            client.create_resource::<WlBuffer, BufferData, State>(display, 1, data)
                         else {
                             return;
                         };
-                        state.dmabuf_textures.insert(buffer.id(), data.1);
                         resource.created(&buffer);
                     }
-                    Err(_) => resource.failed(),
+                    Err((ParamsError::InvalidWlBuffer, _)) => resource.failed(),
+                    Err((code, error)) => resource.post_error(code, error),
                 }
             }
             Request::CreateImmed {
@@ -131,11 +132,10 @@ impl Dispatch<zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1, Params> for St
                     return;
                 };
                 match state.import(planes, width, height, format) {
-                    Ok((data, texture)) => {
-                        let buffer = data_init.init(buffer_id, data);
-                        state.dmabuf_textures.insert(buffer.id(), texture);
+                    Ok(data) => {
+                        data_init.init(buffer_id, data);
                     }
-                    Err(error) => resource.post_error(ParamsError::InvalidWlBuffer, error),
+                    Err((code, error)) => resource.post_error(code, error),
                 }
             }
             _ => {}
@@ -150,22 +150,23 @@ impl State {
         width: i32,
         height: i32,
         fourcc: u32,
-    ) -> Result<(BufferData, crate::render::TextureId), String> {
+    ) -> Result<BufferData, (ParamsError, String)> {
+        let invalid = |error: String| (ParamsError::InvalidWlBuffer, error);
         planes.sort_by_key(|(index, ..)| *index);
         let modifier = planes
             .first()
             .map(|(.., modifier)| *modifier)
-            .ok_or("no planes")?;
+            .ok_or_else(|| invalid("no planes".into()))?;
         let known = self
             .dmabuf_feedback
             .find(fourcc, modifier)
-            .ok_or("unsupported format and modifier")?;
+            .ok_or_else(|| invalid("unsupported format and modifier".into()))?;
         let contiguous = planes
             .iter()
             .enumerate()
             .all(|(index, (plane, ..))| *plane == index as u32);
         if !contiguous || planes.len() != known.planes as usize || width <= 0 || height <= 0 {
-            return Err("incomplete or invalid planes".into());
+            return Err(invalid("incomplete or invalid planes".into()));
         }
         let params = DmabufParams {
             size: (width as u32, height as u32),
@@ -173,10 +174,18 @@ impl State {
             modifier,
             planes: planes.into_iter().map(|(_, plane, _)| plane).collect(),
         };
+        if params.reaches_past_its_end() {
+            return Err((
+                ParamsError::OutOfBounds,
+                "the picture reaches past the end of its buffer".into(),
+            ));
+        }
         let texture = self
             .renderer
             .import_dmabuf(&params)
-            .map_err(|error| error.to_string())?;
-        Ok((BufferData::Dmabuf(DmabufBuffer { params }), texture))
+            .map_err(|error| invalid(error.to_string()))?;
+        let dmabuf = Arc::new(DmabufBuffer { params, texture });
+        self.dmabufs.insert(texture, dmabuf.clone());
+        Ok(BufferData::Dmabuf(dmabuf))
     }
 }

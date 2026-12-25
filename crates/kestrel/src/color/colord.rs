@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use futures_lite::StreamExt;
-use rustix::pipe::{PipeFlags, pipe_with};
+use rustix::event::{EventfdFlags, eventfd};
 use zbus::message::Type;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant};
 
@@ -37,14 +37,15 @@ enum Message {
 pub(crate) struct Colord {
     messages: Sender<Message>,
     updates: Receiver<(u32, Option<Arc<Calibration>>)>,
-    woken: OwnedFd,
+    signal: Arc<OwnedFd>,
 }
 
 impl Colord {
     pub(crate) fn start() -> Result<Self, Error> {
         let (messages, received) = mpsc::channel();
         let (update, updates) = mpsc::channel();
-        let (woken, wake) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let signal = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
+        let wake = signal.clone();
         let changes = messages.clone();
         thread::Builder::new()
             .name("kestrel-colord".into())
@@ -74,12 +75,12 @@ impl Colord {
         Ok(Self {
             messages,
             updates,
-            woken,
+            signal,
         })
     }
 
     pub(crate) fn fd(&self) -> BorrowedFd<'_> {
-        self.woken.as_fd()
+        self.signal.as_fd()
     }
 
     pub(crate) fn add(&self, key: u32, device: ColordDevice) {
@@ -91,8 +92,7 @@ impl Colord {
     }
 
     pub(crate) fn updates(&self) -> Vec<(u32, Option<Arc<Calibration>>)> {
-        let mut buffer = [0u8; 64];
-        while rustix::io::read(&self.woken, &mut buffer).is_ok_and(|read| read > 0) {}
+        let _ = rustix::io::read(&self.signal, &mut [0; 8]);
         self.updates.try_iter().collect()
     }
 }
@@ -129,7 +129,7 @@ struct Worker {
     system: Connection,
     devices: HashMap<u32, Device>,
     update: Sender<(u32, Option<Arc<Calibration>>)>,
-    wake: OwnedFd,
+    wake: Arc<OwnedFd>,
 }
 
 impl Worker {
@@ -229,7 +229,7 @@ impl Worker {
             .and_then(|bytes| icc::calibration(&bytes))
             .map(Arc::new);
         let _ = self.update.send((key, calibration));
-        let _ = rustix::io::write(&self.wake, &[1]);
+        let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
         Ok(())
     }
 

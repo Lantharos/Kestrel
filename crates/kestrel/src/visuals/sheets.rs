@@ -1,12 +1,4 @@
-use crate::{
-    Error,
-    rect::Rect,
-    render::{
-        TextureId,
-        texture::{ClientFormat, ShmUpload},
-    },
-    state::State,
-};
+use crate::{Error, render::TextureId, state::State};
 use image::{ImageReader, Limits};
 use std::{os::unix::net::UnixDatagram, sync::mpsc, thread};
 pub(super) struct Sheet {
@@ -107,19 +99,7 @@ impl State {
         if !self.visuals.sheets.contains_key(&id) {
             return Ok(());
         }
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).expect("ARGB8888");
-        let texture = self.renderer.create_shm_texture((width, height), format)?;
-        self.renderer.begin()?;
-        self.renderer
-            .upload(
-                texture,
-                &ShmUpload {
-                    pixels: &pixels,
-                    stride: width * 4,
-                    damage: &[Rect::new(0, 0, width as i32, height as i32)],
-                },
-            )
-            .inspect_err(|_| self.renderer.textures.remove(texture))?;
+        let texture = self.renderer.create_picture((width, height), &pixels)?;
         self.visuals.sheets.insert(
             id,
             Some(Sheet {

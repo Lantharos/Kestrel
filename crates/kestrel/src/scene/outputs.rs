@@ -4,12 +4,33 @@ use std::time::Duration;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
+use crate::output::Output;
 use crate::seat::Cursor;
 use crate::state::State;
-use crate::surface::Shows;
+use crate::surface::{Shows, Standing, Surface};
+
+fn move_to(surface: &mut Surface, entered: Vec<u32>, outputs: &[Output]) {
+    for output in outputs {
+        let key = output.key();
+        let (was, is) = (surface.outputs.contains(&key), entered.contains(&key));
+        if was == is {
+            continue;
+        }
+        for resource in &output.resources {
+            if resource.id().same_client_as(&surface.resource.id()) {
+                if is {
+                    surface.resource.enter(resource);
+                } else {
+                    surface.resource.leave(resource);
+                }
+            }
+        }
+    }
+    surface.outputs = entered;
+}
 
 impl State {
-    pub(super) fn update_surface_outputs(&mut self) {
+    pub(crate) fn update_surface_outputs(&mut self) {
         let settled = !self.boards.moving && self.workspaces.board_scale.is_none();
         let mut entered: HashMap<ObjectId, (Vec<u32>, f32)> = HashMap::new();
         for element in &self.scene.elements {
@@ -25,10 +46,12 @@ impl State {
             }
         }
         self.follow_suspension(&entered);
+        self.leave_scene(&entered);
         for (id, (outputs, zoom)) in entered {
             let Some(surface) = self.surfaces.get_mut(&id) else {
                 continue;
             };
+            surface.standing = Standing::Placed;
             let scale = if zoom <= 1. || outputs.is_empty() {
                 1.
             } else if settled {
@@ -39,26 +62,32 @@ impl State {
             if surface.outputs == outputs && scale == surface.board_scale {
                 continue;
             }
-            for output in &self.outputs {
-                let key = output.key();
-                let (was, is) = (surface.outputs.contains(&key), outputs.contains(&key));
-                if was == is {
-                    continue;
-                }
-                for resource in &output.resources {
-                    if resource.id().same_client_as(&surface.resource.id()) {
-                        if is {
-                            surface.resource.enter(resource);
-                        } else {
-                            surface.resource.leave(resource);
-                        }
-                    }
-                }
-            }
-            surface.outputs = outputs;
+            move_to(surface, outputs, &self.outputs);
             surface.board_scale = scale;
             self.send_surface_scale(&id);
         }
+    }
+
+    fn leave_scene(&mut self, entered: &HashMap<ObjectId, (Vec<u32>, f32)>) {
+        let mut left = Vec::new();
+        for (id, surface) in &mut self.surfaces {
+            if surface.standing == Standing::Placed && !entered.contains_key(id) {
+                surface.standing = Standing::Hidden;
+                move_to(surface, Vec::new(), &self.outputs);
+                left.push(id.clone());
+            }
+        }
+        for id in left {
+            self.pace_hidden(&id);
+        }
+    }
+
+    pub(crate) fn is_hidden(&self, id: &ObjectId) -> bool {
+        self.surfaces
+            .get(id)
+            .is_some_and(|surface| surface.standing == Standing::Hidden)
+            && !matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id)
+            && !(self.annotation.observing() && self.in_tandem(id))
     }
 
     fn follow_suspension(&mut self, entered: &HashMap<ObjectId, (Vec<u32>, f32)>) {
@@ -134,11 +163,12 @@ impl State {
     }
 
     pub(crate) fn shown_on(&self, surface: &ObjectId, output: u32) -> bool {
-        self.surfaces.get(surface).is_some_and(|surface| {
-            surface.outputs.contains(&output)
-                || surface.outputs.is_empty()
-                    && self.outputs.first().map(|o| o.key()) == Some(output)
-        })
+        !self.is_hidden(surface)
+            && self.surfaces.get(surface).is_some_and(|surface| {
+                surface.outputs.contains(&output)
+                    || surface.outputs.is_empty()
+                        && self.outputs.first().map(|o| o.key()) == Some(output)
+            })
     }
 
     fn cursor_surface_on(&self, output: u32) -> Option<ObjectId> {
@@ -156,38 +186,47 @@ impl State {
         self.surfaces
             .iter()
             .take_while(move |_| active)
-            .filter_map(|(id, surface)| {
-                if surface.callbacks.is_empty() {
-                    return None;
-                }
-                let root = self.root_surface(id);
-                if self
-                    .windows
-                    .popup(&root)
-                    .is_some_and(|p| p.dismissed || !p.mapped)
-                {
-                    return None;
-                }
-                let owner = self.windows.root_of(&root);
-                let window = self.windows.window(&owner)?;
-                (window.mapped
-                    && !window.hidden()
-                    && !window.parked
-                    && (window.tandem
-                        || window.tandem_home.is_some()
-                        || self.remote.agent.target.as_ref() == Some(&owner)))
-                .then_some(id)
-            })
+            .filter(|(id, surface)| !surface.callbacks.is_empty() && self.in_tandem(id))
+            .map(|(id, _)| id)
+    }
+
+    fn in_tandem(&self, id: &ObjectId) -> bool {
+        let root = self.root_surface(id);
+        if self
+            .windows
+            .popup(&root)
+            .is_some_and(|p| p.dismissed || !p.mapped)
+        {
+            return false;
+        }
+        let owner = self.windows.root_of(&root);
+        self.windows.window(&owner).is_some_and(|window| {
+            window.mapped
+                && !window.hidden()
+                && !window.parked
+                && (window.tandem
+                    || window.tandem_home.is_some()
+                    || self.remote.agent.target.as_ref() == Some(&owner))
+        })
     }
 
     pub(crate) fn send_frame_callbacks(&mut self, output: u32, time: Duration) {
+        if let Some(shown) = self.output_mut(output) {
+            shown.settled = false;
+        }
         if self.visual_frame_due(output) {
             self.visuals.tick(time, self.idle.effects_resting());
         }
         self.resize_shown(output);
         let time = time.as_millis() as u32;
+        let new = self
+            .surfaces
+            .iter()
+            .filter(|(id, surface)| surface.standing == Standing::New && self.shown_on(id, output))
+            .map(|(id, _)| id);
         let seen: Vec<ObjectId> = self
             .awaiting_frame(output)
+            .chain(new)
             .chain(self.tandem_frames(output))
             .cloned()
             .chain(self.cursor_surface_on(output))
@@ -203,14 +242,19 @@ impl State {
 
     pub(crate) fn wants_frame(&self, output: u32) -> bool {
         if !self.display_power.on
+            || !self.renderer.has_room()
             || self.output(output).is_some_and(|o| {
                 (!o.damage.is_empty() || o.recolored) && self.renderer.waiting_for_target(o.view)
             })
         {
             return false;
         }
-        self.visual_frame_due(output)
+        self.damaged
+            || self.visual_frame_due(output)
             || self.resize_waits(output)
+            || self.output(output).is_some_and(|output| {
+                output.settled || output.starved && (!output.damage.is_empty() || output.recolored)
+            })
             || self.animating()
             || self.color.transitioning()
             || self

@@ -20,6 +20,9 @@ use crate::wayland::cursor::Cursor;
 use crate::wayland::shm::Shm;
 use crate::wayland::source::{self, Outputs, Target, Toplevels};
 
+const MOST_FAILURES: u32 = 5;
+const MOST_AREAS: usize = 32;
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct Constraints {
     pub(crate) size: (u32, u32),
@@ -48,6 +51,30 @@ impl Constraints {
             wl_shm::Format::Argb8888
         } else {
             wl_shm::Format::Xrgb8888
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Area {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+pub(crate) enum Outdated {
+    Whole,
+    Areas(Vec<Area>),
+}
+
+impl Outdated {
+    pub(crate) fn add(&mut self, areas: &[Area]) {
+        if let Self::Areas(known) = self {
+            known.extend(areas);
+            if known.len() > MOST_AREAS {
+                *self = Self::Whole;
+            }
         }
     }
 }
@@ -103,6 +130,14 @@ pub(crate) struct Negotiation {
     pub(crate) constraints: Option<Constraints>,
     pub(crate) changed: bool,
     pub(crate) outcome: Option<Outcome>,
+    pub(crate) damage: Vec<Area>,
+    failures: u32,
+}
+
+impl Negotiation {
+    pub(crate) fn refused(&self) -> bool {
+        self.failures >= MOST_FAILURES
+    }
 }
 
 #[derive(Default)]
@@ -182,13 +217,21 @@ impl Capture {
         std::mem::take(&mut self.events.picture.changed)
     }
 
-    pub(crate) fn capture(&mut self, buffer: &WlBuffer) -> Result<(), Error> {
+    pub(crate) fn capture(&mut self, buffer: &WlBuffer, outdated: &Outdated) -> Result<(), Error> {
         let (width, height) = self.constraints().size;
         self.cancel();
+        self.events.picture.damage.clear();
         let handle = self.queue.handle();
         let frame = self.session.create_frame(&handle, Role::Picture);
         frame.attach_buffer(buffer);
-        frame.damage_buffer(0, 0, width as i32, height as i32);
+        match outdated {
+            Outdated::Whole => frame.damage_buffer(0, 0, width as i32, height as i32),
+            Outdated::Areas(areas) => {
+                for area in areas {
+                    frame.damage_buffer(area.x, area.y, area.width, area.height);
+                }
+            }
+        }
         frame.capture();
         self.frame = Some(frame);
         self.queue.flush()?;
@@ -249,6 +292,9 @@ impl Capture {
         {
             frame.destroy();
         }
+        if outcome == Outcome::Failed && self.events.picture.refused() {
+            return Err(Error::Refused);
+        }
         Ok(outcome)
     }
 
@@ -275,7 +321,7 @@ impl Capture {
             let constraints = self.constraints().clone();
             let shm = Shm::new(constraints.len())?;
             let buffer = self.shm_buffer(&shm, &constraints);
-            self.capture(&buffer)?;
+            self.capture(&buffer, &Outdated::Whole)?;
             let outcome = self.wait()?;
             buffer.destroy();
             if outcome == Outcome::Ready {
@@ -330,7 +376,10 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, Role> for Events {
             }
             ext_image_copy_capture_session_v1::Event::Done => {
                 let agreed = offered.agreed();
-                negotiation.changed |= agreed != negotiation.constraints;
+                if agreed != negotiation.constraints {
+                    negotiation.changed = true;
+                    negotiation.failures = 0;
+                }
                 negotiation.constraints = agreed;
             }
             _ => {}
@@ -347,11 +396,26 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, Role> for Events {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let outcome = &mut events.negotiation(role).outcome;
+        let negotiation = events.negotiation(role);
         match event {
-            ext_image_copy_capture_frame_v1::Event::Ready => *outcome = Some(Outcome::Ready),
+            ext_image_copy_capture_frame_v1::Event::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => negotiation.damage.push(Area {
+                x,
+                y,
+                width,
+                height,
+            }),
+            ext_image_copy_capture_frame_v1::Event::Ready => {
+                negotiation.outcome = Some(Outcome::Ready);
+                negotiation.failures = 0;
+            }
             ext_image_copy_capture_frame_v1::Event::Failed { .. } => {
-                *outcome = Some(Outcome::Failed);
+                negotiation.outcome = Some(Outcome::Failed);
+                negotiation.failures += 1;
             }
             _ => {}
         }

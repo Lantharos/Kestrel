@@ -1,17 +1,19 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use rustix::time::{ClockId, clock_gettime};
 use wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_capture_frame_v1::{
     ExtImageCopyCaptureFrameV1, FailureReason,
 };
+use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::capture::{Kind, Phase, Session, Source};
+use crate::gpu::unless_lost;
 use crate::rect::{Area, Rect};
-use crate::render::{DrawItem, Readback};
+use crate::render::{Damage, DrawItem, Readback};
 use crate::scene::Element;
 use crate::state::State;
+use crate::surface::BufferData;
 
 impl State {
     pub(crate) fn capture_frame(&mut self, frame: &ExtImageCopyCaptureFrameV1) {
@@ -47,33 +49,24 @@ impl State {
     }
 
     pub(crate) fn captures_due(&self) -> bool {
-        self.captures
-            .sessions
-            .iter()
-            .any(|session| drawn(session) && session.dirty && waiting(session))
+        !self.lock.locked
+            && self.captures.sessions.iter().any(|session| {
+                drawn(session)
+                    && session.dirty
+                    && waiting(session)
+                    && self.capture_size(session).is_some()
+            })
     }
 
     pub(crate) fn output_readbacks(&mut self, key: u32) -> Result<Vec<Readback>, Error> {
         if self.lock.locked {
             return Ok(Vec::new());
         }
-        let damage = self
-            .output(key)
-            .map(|output| output.damage.clone())
-            .unwrap_or_default();
         let mut readbacks = Vec::new();
         for index in 0..self.captures.sessions.len() {
             let session = &self.captures.sessions[index];
             if session.source.output() != Some(key) || session.kind != Kind::Picture {
                 continue;
-            }
-            let session_damage = &mut self.captures.sessions[index].damage;
-            session_damage.extend(&damage);
-            if session_damage.len() > 32 {
-                let all = session_damage
-                    .drain(..)
-                    .fold(Rect::default(), |all, rect| all.union(rect));
-                session_damage.push(all);
             }
             if let Some(readback) = self.prepare_readback(index)? {
                 readbacks.push(readback);
@@ -82,16 +75,48 @@ impl State {
         Ok(readbacks)
     }
 
-    pub(crate) fn output_captured(&mut self, key: u32) {
+    pub(crate) fn watched(&self, source: &Source) -> Option<Rect> {
+        let Source::Area(key, area) = source else {
+            return None;
+        };
+        let output = self.output(*key)?;
+        Some(output.to_physical(area.intersect(output.rect())))
+    }
+
+    pub(crate) fn output_captured(&mut self, key: u32, captured: bool, changed: &Damage) {
         let serial = self.renderer.serial();
-        for session in &mut self.captures.sessions {
-            if session.source.output() == Some(key)
-                && session.kind == Kind::Picture
-                && waiting(session)
+        let logical: Vec<Rect> = self
+            .output(key)
+            .into_iter()
+            .flat_map(|output| changed.regions().iter().map(|&r| output.to_logical(r)))
+            .collect();
+        for index in 0..self.captures.sessions.len() {
+            let session = &self.captures.sessions[index];
+            if session.source.output() != Some(key)
+                || session.kind != Kind::Picture
+                || !changed.touches(self.watched(&session.source))
+            {
+                continue;
+            }
+            let session = &mut self.captures.sessions[index];
+            session.damage.extend(&logical);
+            if session.damage.len() > 32 {
+                let all = session
+                    .damage
+                    .drain(..)
+                    .fold(Rect::default(), |all, rect| all.union(rect));
+                session.damage.push(all);
+            }
+            if waiting(session)
                 && let Some(frame) = session.frame.as_mut()
                 && frame.readback.is_some()
             {
+                if !captured {
+                    fail(session, FailureReason::Unknown);
+                    continue;
+                }
                 frame.phase = Phase::Copying(serial);
+                frame.taken = clock_gettime(ClockId::Monotonic);
                 frame.damage = std::mem::take(&mut session.damage);
             }
         }
@@ -109,24 +134,36 @@ impl State {
             let Some(readback) = self.prepare_readback(index)? else {
                 continue;
             };
-            let session = &self.captures.sessions[index];
-            let (size, source, kind) = (session.size, session.source.clone(), session.kind);
-            let items = match (&source, kind) {
-                (Source::Window(root), Kind::Picture) => {
-                    self.window_items(root, session.paints_cursor)
-                }
-                _ => self.pointer_items(&source)?,
-            };
-            self.renderer.capture(&items, size, &readback)?;
+            if let Err(error) = unless_lost(self.draw_capture(index, &readback))? {
+                self.fail_capture(index, &error);
+                continue;
+            }
             let serial = self.renderer.serial();
             let session = &mut self.captures.sessions[index];
             session.dirty = false;
             session.damage.clear();
             if let Some(frame) = session.frame.as_mut() {
                 frame.phase = Phase::Copying(serial);
+                frame.taken = clock_gettime(ClockId::Monotonic);
             }
         }
         Ok(())
+    }
+
+    fn draw_capture(&mut self, index: usize, readback: &Readback) -> Result<(), Error> {
+        let session = &self.captures.sessions[index];
+        let (size, source, kind) = (session.size, session.source.clone(), session.kind);
+        let items = match (&source, kind) {
+            (Source::Window(root), Kind::Picture) => self.window_items(root, session.paints_cursor),
+            _ => self.pointer_items(&source)?,
+        };
+        self.renderer.capture(&items, size, readback)
+    }
+
+    fn fail_capture(&mut self, index: usize, error: &Error) {
+        eprintln!("kestrel: a capture failed: {error}");
+        self.forget_readbacks(index);
+        fail(&mut self.captures.sessions[index], FailureReason::Unknown);
     }
 
     fn window_items(&self, root: &ObjectId, paints_cursor: bool) -> Vec<DrawItem> {
@@ -175,7 +212,13 @@ impl State {
             );
             return Ok(None);
         }
-        let readback = self.readback_for(index)?;
+        let readback = match unless_lost(self.readback_for(index))? {
+            Ok(readback) => readback,
+            Err(error) => {
+                self.fail_capture(index, &error);
+                return Ok(None);
+            }
+        };
         let session = &mut self.captures.sessions[index];
         match &readback {
             Some(readback) => {
@@ -201,33 +244,52 @@ impl State {
             if serial > completed {
                 continue;
             }
-            let written = self.write_capture(index);
-            let damage = self.reported_damage(index);
-            let session = &mut self.captures.sessions[index];
-            let frame = session.frame.take().expect("checked above");
-            if !written {
-                frame.resource.failed(FailureReason::Unknown);
-                continue;
-            }
-            frame.resource.transform(Transform::Normal);
-            for rect in damage {
-                frame
-                    .resource
-                    .damage(rect.x0, rect.y0, rect.width(), rect.height());
-            }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            frame.resource.presentation_time(
-                (now.as_secs() >> 32) as u32,
-                now.as_secs() as u32,
-                now.subsec_nanos(),
+            let imported = matches!(
+                frame.buffer.as_ref().and_then(|b| b.data::<BufferData>()),
+                Some(BufferData::Dmabuf(_))
             );
-            frame.resource.ready();
+            if imported {
+                let copied = frame.readback.is_some();
+                self.finish_capture(index, copied);
+            } else if let Some(job) = self.capture_job(index)
+                && let Some(writer) = &mut self.captures.writer
+            {
+                writer.write(job);
+                if let Some(frame) = &mut self.captures.sessions[index].frame {
+                    frame.phase = Phase::Writing;
+                }
+            } else {
+                self.finish_capture(index, false);
+            }
         }
     }
 
-    fn reported_damage(&self, index: usize) -> Vec<Rect> {
+    pub(super) fn finish_capture(&mut self, index: usize, copied: bool) {
+        let damage = self.reported_damage(index);
+        let session = &mut self.captures.sessions[index];
+        if !copied {
+            fail(session, FailureReason::Unknown);
+            return;
+        }
+        let Some(frame) = session.frame.take() else {
+            return;
+        };
+        frame.resource.transform(Transform::Normal);
+        for rect in damage {
+            frame
+                .resource
+                .damage(rect.x0, rect.y0, rect.width(), rect.height());
+        }
+        let seconds = frame.taken.tv_sec as u64;
+        frame.resource.presentation_time(
+            (seconds >> 32) as u32,
+            seconds as u32,
+            frame.taken.tv_nsec as u32,
+        );
+        frame.resource.ready();
+    }
+
+    pub(super) fn reported_damage(&self, index: usize) -> Vec<Rect> {
         let session = &self.captures.sessions[index];
         let full = Rect::new(0, 0, session.size.0 as i32, session.size.1 as i32);
         let (Some(key), Kind::Picture) = (session.source.output(), session.kind) else {
@@ -271,5 +333,6 @@ fn waiting(session: &Session) -> bool {
 fn fail(session: &mut Session, reason: FailureReason) {
     if let Some(frame) = session.frame.take() {
         frame.resource.failed(reason);
+        session.take_back(frame);
     }
 }

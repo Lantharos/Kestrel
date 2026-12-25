@@ -5,7 +5,6 @@ use wayland_server::backend::ObjectId;
 use crate::Error;
 use crate::rect::Rect;
 use crate::render::TextureId;
-use crate::render::texture::{ClientFormat, ShmUpload};
 use crate::scene::{Element, Look, Motion};
 use crate::settings::BellFlash;
 use crate::state::State;
@@ -49,6 +48,10 @@ impl Shown {
 }
 
 impl Flash {
+    pub(crate) fn forget_picture(&mut self) {
+        self.texture = None;
+    }
+
     pub(crate) fn flashing(&self, now: Instant) -> bool {
         self.shown
             .as_ref()
@@ -99,18 +102,7 @@ impl State {
         if self.flash.shown.is_none() || self.flash.texture.is_some() {
             return Ok(());
         }
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
-            .expect("ARGB8888 is a client format");
-        let texture = self.renderer.create_shm_texture((1, 1), format)?;
-        self.renderer.begin()?;
-        self.renderer.upload(
-            texture,
-            &ShmUpload {
-                pixels: &BLACK,
-                stride: 4,
-                damage: &[Rect::new(0, 0, 1, 1)],
-            },
-        )?;
+        let texture = self.renderer.create_picture((1, 1), &BLACK)?;
         self.flash.texture = Some(texture);
         Ok(())
     }

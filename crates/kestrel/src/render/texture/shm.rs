@@ -2,14 +2,71 @@ use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
-use crate::gpu::{Gpu, Staging};
+use crate::gpu::{Gpu, OwnedImage, Staging};
 use crate::rect::Rect;
 use crate::render::texture::{
-    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures, create_view,
+    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures,
 };
 
+pub(crate) struct Rows {
+    pub(crate) offset: usize,
+    pub(crate) stride: usize,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+}
+
+impl Rows {
+    fn of(rect: Rect, stride: usize, bytes_per_pixel: usize) -> Self {
+        let width = rect.width() as usize * bytes_per_pixel;
+        let height = rect.height() as usize;
+        let offset = rect.y0 as usize * stride + rect.x0 as usize * bytes_per_pixel;
+        if width == stride {
+            return Self {
+                offset,
+                stride,
+                width: width * height,
+                height: 1,
+            };
+        }
+        Self {
+            offset,
+            stride,
+            width,
+            height,
+        }
+    }
+
+    pub(crate) fn end(&self) -> usize {
+        self.offset + self.stride * (self.height - 1) + self.width
+    }
+
+    pub(crate) fn fill<'a>(
+        &self,
+        into: &'a mut [u8],
+    ) -> impl Iterator<Item = (usize, &'a mut [u8])> + use<'a> {
+        let (offset, stride) = (self.offset, self.stride);
+        into.chunks_exact_mut(self.width)
+            .enumerate()
+            .map(move |(row, into)| (offset + row * stride, into))
+    }
+}
+
+pub(crate) trait Pixels {
+    fn copy(&self, rows: &Rows, into: &mut [u8]) -> bool;
+}
+
+impl<T: AsRef<[u8]>> Pixels for T {
+    fn copy(&self, rows: &Rows, into: &mut [u8]) -> bool {
+        let bytes = self.as_ref();
+        for (from, into) in rows.fill(into) {
+            into.copy_from_slice(&bytes[from..from + into.len()]);
+        }
+        true
+    }
+}
+
 pub(crate) struct ShmUpload<'a> {
-    pub(crate) pixels: &'a [u8],
+    pub(crate) pixels: &'a dyn Pixels,
     pub(crate) stride: u32,
     pub(crate) damage: &'a [Rect],
 }
@@ -59,51 +116,36 @@ impl Textures {
         staging: &mut Staging,
         id: TextureId,
         upload: &ShmUpload<'_>,
-    ) -> Result<PendingCopy, Error> {
+    ) -> Result<Option<PendingCopy>, Error> {
         let texture = self.get(id);
         let bounds = Rect::new(0, 0, texture.size.0 as i32, texture.size.1 as i32);
         let bytes_per_pixel = texture.format.bytes_per_pixel as usize;
-        let damage: Vec<Rect> = if texture.layout == Layout::Fresh {
-            vec![bounds]
-        } else {
-            upload
-                .damage
-                .iter()
-                .map(|rect| rect.intersect(bounds))
-                .filter(|rect| !rect.is_empty())
-                .collect()
-        };
+        let damage: Vec<Rect> = upload
+            .damage
+            .iter()
+            .map(|rect| rect.intersect(bounds))
+            .filter(|rect| !rect.is_empty())
+            .collect();
         let total: u64 = damage
             .iter()
             .map(|rect| (rect.width() * rect.height()) as u64 * bytes_per_pixel as u64)
             .sum();
         if total == 0 {
-            return Ok(PendingCopy {
+            return Ok(Some(PendingCopy {
                 texture: id,
                 buffer: vk::Buffer::null(),
                 regions: Vec::new(),
-            });
+            }));
         }
         let slice = staging.allocate(gpu, total)?;
         let mut written = 0;
         let mut regions = Vec::with_capacity(damage.len());
         for rect in damage {
-            let row_bytes = rect.width() as usize * bytes_per_pixel;
+            let rows = Rows::of(rect, upload.stride as usize, bytes_per_pixel);
             let start = written;
-            if rect.x0 == 0 && row_bytes == upload.stride as usize {
-                let len = row_bytes * rect.height() as usize;
-                let source = rect.y0 as usize * upload.stride as usize;
-                slice.bytes[written..written + len]
-                    .copy_from_slice(&upload.pixels[source..source + len]);
-                written += len;
-            } else {
-                for row in rect.y0..rect.y1 {
-                    let source =
-                        row as usize * upload.stride as usize + rect.x0 as usize * bytes_per_pixel;
-                    slice.bytes[written..written + row_bytes]
-                        .copy_from_slice(&upload.pixels[source..source + row_bytes]);
-                    written += row_bytes;
-                }
+            written += rows.width * rows.height;
+            if !upload.pixels.copy(&rows, &mut slice.bytes[start..written]) {
+                return Ok(None);
             }
             regions.push(
                 vk::BufferImageCopy::default()
@@ -126,11 +168,11 @@ impl Textures {
                     }),
             );
         }
-        Ok(PendingCopy {
+        Ok(Some(PendingCopy {
             texture: id,
             buffer: slice.buffer,
             regions,
-        })
+        }))
     }
 }
 
@@ -151,37 +193,12 @@ fn owned_texture(
     usage: vk::ImageUsageFlags,
     source: Source,
 ) -> Result<Texture, Error> {
-    let device = &gpu.device;
-    let image = unsafe {
-        device.create_image(
-            &vk::ImageCreateInfo::default()
-                .image_type(vk::ImageType::TYPE_2D)
-                .format(format.vk)
-                .extent(vk::Extent3D {
-                    width: size.0,
-                    height: size.1,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::TYPE_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage)
-                .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                .initial_layout(vk::ImageLayout::UNDEFINED),
-            None,
-        )?
-    };
-    let requirements = unsafe { device.get_image_memory_requirements(image) };
-    let memory = gpu.allocate(
-        &vk::MemoryAllocateInfo::default()
-            .allocation_size(requirements.size)
-            .memory_type_index(
-                gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-            ),
-    )?;
-    unsafe { device.bind_image_memory(image, memory, 0)? };
-    let view = create_view(gpu, image, format.vk)?;
+    let OwnedImage {
+        image,
+        view,
+        memory,
+        ..
+    } = OwnedImage::new(gpu, size, format.vk, usage)?;
     Ok(Texture {
         image,
         view,

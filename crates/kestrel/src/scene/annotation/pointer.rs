@@ -59,7 +59,7 @@ impl State {
             return Ok(());
         }
         let (side, pixels) = picture(size * 2, self.annotation.accent.unwrap_or([76, 101, 255]));
-        let texture = self.annotation_texture(side, side, &pixels)?;
+        let texture = self.renderer.create_picture((side, side), &pixels)?;
         if let Some((_, old)) = self.annotation.pointer.image.replace((size, texture)) {
             self.renderer.textures.remove(old);
         }

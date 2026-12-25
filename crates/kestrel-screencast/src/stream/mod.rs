@@ -29,7 +29,7 @@ use wayland_client::delegate_noop;
 use crate::Error;
 use crate::stream::buffers::{Allocator, Slot};
 use crate::stream::params::{Chosen, Memory};
-use crate::wayland::capture::{Capture, Constraints, Events, Outcome};
+use crate::wayland::capture::{Capture, Constraints, Events, Outcome, Outdated};
 use crate::wayland::cursor::CursorImage;
 use crate::wayland::source::{CursorMode, Subject};
 
@@ -204,8 +204,18 @@ pub(crate) fn run(subject: &Subject, shared: bool) -> Result<(), Error> {
         move |timer| {
             let _ = rustix::io::read(&*timer, &mut [0; 8]);
             let _ = stream.trigger_process();
-            if let Err(error) = streamer.borrow_mut().kick(&stream) {
-                fail(error);
+            let sent = {
+                let mut streamer = streamer.borrow_mut();
+                streamer
+                    .kick(&stream)
+                    .map(|()| streamer.send_cursor(&stream))
+            };
+            match sent {
+                Ok(true) => {
+                    let _ = stream.trigger_process();
+                }
+                Ok(false) => {}
+                Err(error) => fail(error),
             }
         }
     });
@@ -244,10 +254,10 @@ impl Streamer {
 
     fn refresh(&mut self) -> Result<(), Error> {
         self.capture.restart()?;
-        if let Some(buffer) = self.in_flight {
-            self.capture.capture(&self.slots[&buffer].buffer)?;
+        match self.in_flight {
+            Some(buffer) => self.request(buffer),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn format_changed(&mut self, stream: &Stream, format: &Pod) -> Result<(), Error> {
@@ -299,20 +309,38 @@ impl Streamer {
             self.renegotiate(stream)?;
             return Ok(false);
         }
-        let triggered = match (outcome, self.in_flight) {
+        let delivered = match (outcome, self.in_flight) {
             (Outcome::Ready, Some(buffer)) => {
                 self.in_flight = None;
+                self.filled(buffer);
                 self.send(stream, buffer, true);
                 true
             }
             (Outcome::Failed, Some(buffer)) => {
-                self.capture.capture(&self.slots[&buffer].buffer)?;
+                self.request(buffer)?;
                 false
             }
-            _ => self.send_cursor(stream),
+            _ => false,
         };
         self.kick(stream)?;
-        Ok(triggered)
+        Ok(delivered || self.send_cursor(stream))
+    }
+
+    fn request(&mut self, buffer: *mut pw_buffer) -> Result<(), Error> {
+        let slot = self.slots.get_mut(&buffer).ok_or(Error::Format)?;
+        self.capture.capture(&slot.buffer, &slot.outdated)?;
+        slot.outdated = Outdated::Whole;
+        Ok(())
+    }
+
+    fn filled(&mut self, buffer: *mut pw_buffer) {
+        for (&other, slot) in &mut self.slots {
+            if other == buffer {
+                slot.outdated = Outdated::Areas(Vec::new());
+            } else {
+                slot.outdated.add(&self.capture.events.picture.damage);
+            }
+        }
     }
 
     fn renegotiate(&mut self, stream: &Stream) -> Result<(), Error> {
@@ -341,7 +369,7 @@ impl Streamer {
         let Some(buffer) = self.dequeue(stream) else {
             return Ok(());
         };
-        self.capture.capture(&self.slots[&buffer].buffer)?;
+        self.request(buffer)?;
         self.in_flight = Some(buffer);
         self.captured = Some(Instant::now());
         Ok(())
@@ -376,10 +404,12 @@ impl Streamer {
         if !moved || !self.streaming || self.slots.len() < 2 || self.in_flight.is_none() {
             return false;
         }
-        if self
+        let early = self
             .cursor_sent
-            .is_some_and(|sent| sent.elapsed() < CURSOR_INTERVAL)
-        {
+            .map(|sent| CURSOR_INTERVAL.saturating_sub(sent.elapsed()))
+            .filter(|wait| !wait.is_zero());
+        if let Some(wait) = early {
+            self.arm(wait);
             return false;
         }
         let Some(buffer) = self.dequeue(stream) else {

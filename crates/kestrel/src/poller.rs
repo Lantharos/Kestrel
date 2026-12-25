@@ -27,7 +27,8 @@ pub(crate) const WORKSPACES: u64 = PINGS + 1;
 pub(crate) const KEYS: u64 = WORKSPACES + 1;
 pub(crate) const VISUALS: u64 = KEYS + 1;
 pub(crate) const FOCUS: u64 = VISUALS + 1;
-pub(crate) const VISITOR: u64 = FOCUS + 1;
+pub(crate) const HIDDEN: u64 = FOCUS + 1;
+pub(crate) const VISITOR: u64 = HIDDEN + 1;
 pub(crate) const CORNER: u64 = VISITOR + 1;
 pub(crate) const RELIGHT: u64 = CORNER + 1;
 pub(crate) const TANDEM_LABELS: u64 = RELIGHT + 1;
@@ -40,7 +41,8 @@ pub(crate) const WITHDRAWN: u64 = CURSOR + 1;
 pub(crate) const PACE: u64 = WITHDRAWN + 1;
 pub(crate) const CLIENT_READY: u64 = PACE + 1;
 pub(crate) const CUSTOM_LAYOUTS: u64 = CLIENT_READY + 1;
-const FIRST_DYNAMIC: u64 = CUSTOM_LAYOUTS + 1;
+pub(crate) const CAPTURES: u64 = CUSTOM_LAYOUTS + 1;
+const FIRST_DYNAMIC: u64 = CAPTURES + 1;
 
 pub(crate) struct Poller {
     epoll: OwnedFd,

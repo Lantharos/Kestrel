@@ -1,4 +1,5 @@
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::rect::Rect;
 use crate::render::Renderer;
 use crate::render::texture::{ClientFormat, ShmUpload};
@@ -24,8 +25,13 @@ impl Renderer {
             None => {
                 let format = ClientFormat::from_fourcc(u32::from_le_bytes(ARGB8888))
                     .expect("ARGB8888 is a client format");
-                self.textures
-                    .create_shm(&self.gpu, (ramp.len() as u32, 1), format)?
+                match unless_lost(self.create_shm_texture((ramp.len() as u32, 1), format))? {
+                    Ok(tone) => tone,
+                    Err(error) => {
+                        eprintln!("kestrel: the screen colours can't change: {error}");
+                        return Ok(false);
+                    }
+                }
             }
         };
         let byte = |value: u16| ((u32::from(value) * 255 + MOST / 2) / MOST) as u8;

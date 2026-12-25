@@ -143,3 +143,8 @@ fn fs_maris(in: PassOut) -> @location(0) vec4<f32> {
     color = grain(color, in.position.xy);
     return finish_glass(in.position.xy, vec4<f32>(color * blurred.a, blurred.a) * pass_.color.w);
 }
+
+@fragment
+fn fs_tint(in: PassOut) -> @location(0) vec4<f32> {
+    return finish_glass(in.position.xy, vec4<f32>(pass_.color.rgb, 1.0) * pass_.color.w);
+}

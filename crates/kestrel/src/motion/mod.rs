@@ -53,6 +53,15 @@ pub(crate) struct Motions {
     pub(crate) now: Option<Instant>,
 }
 
+impl Motions {
+    pub(crate) fn still(&self) -> bool {
+        self.windows.is_empty()
+            && self.ghosts.is_empty()
+            && self.peek.is_none()
+            && self.morphs.is_empty()
+    }
+}
+
 impl State {
     pub(crate) fn animate(&mut self, id: &ObjectId, kind: Kind) {
         let now = Instant::now();
@@ -126,6 +135,10 @@ impl State {
         if self.motions.opening.contains_key(id) {
             self.start_opening(id, Instant::now());
         }
+    }
+
+    pub(crate) fn awaits_opening(&self, id: &ObjectId) -> bool {
+        self.motions.opening.contains_key(id)
     }
 
     pub(crate) fn forget_motions(&mut self, id: &ObjectId) {

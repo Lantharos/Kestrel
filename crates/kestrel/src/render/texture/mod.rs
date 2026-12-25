@@ -12,9 +12,9 @@ use format::CAPTURE_USAGE;
 pub(crate) use format::{
     ClientFormat, ImportableModifier, capture_modifiers, importable_modifiers,
 };
-pub(crate) use shm::{PendingCopy, ShmUpload};
+pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
 
-use crate::gpu::{Gpu, color_range};
+use crate::gpu::Gpu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TextureId(u32);
@@ -59,23 +59,6 @@ impl Texture {
             gpu.device.destroy_image(self.image, None);
             gpu.free(self.memory);
         }
-    }
-}
-
-fn create_view(
-    gpu: &Gpu,
-    image: vk::Image,
-    format: vk::Format,
-) -> Result<vk::ImageView, vk::Result> {
-    unsafe {
-        gpu.device.create_image_view(
-            &vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(format)
-                .subresource_range(color_range()),
-            None,
-        )
     }
 }
 
@@ -139,6 +122,11 @@ impl Textures {
             .expect("texture ids stay valid until removed")
     }
 
+    pub(crate) fn filled(&self, id: TextureId) -> bool {
+        let texture = self.get(id);
+        texture.source != Source::Shm || texture.layout != Layout::Fresh
+    }
+
     pub(crate) fn remove(&mut self, id: TextureId) {
         self.doomed.push(id);
     }
@@ -151,14 +139,14 @@ impl Textures {
         self.pinned.remove(&id);
     }
 
-    pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64) {
+    pub(crate) fn collect(&mut self, gpu: &Gpu, completed: u64, shown: impl Fn(TextureId) -> bool) {
         self.doomed.retain(|&id| {
             if self.pinned.contains(&id) {
                 return true;
             }
             let slot = &mut self.slots[id.0 as usize];
             let texture = slot.as_ref().expect("doomed textures are still stored");
-            if texture.last_used > completed {
+            if texture.last_used > completed || shown(id) {
                 return true;
             }
             texture.destroy(gpu);

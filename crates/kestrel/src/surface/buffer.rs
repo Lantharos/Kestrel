@@ -9,10 +9,12 @@ use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::rect::Rect;
-use crate::render::TextureId;
-use crate::render::texture::{ClientFormat, DmabufParams, Layout, ShmUpload};
+use crate::render::texture::{ClientFormat, DmabufParams, Layout, Pixels, Rows, ShmUpload};
+use crate::render::{Renderer, TextureId};
 use crate::state::State;
+use crate::surface::queue::Unshown;
 use crate::surface::{Attached, Content, Surface, SyncPoint};
 
 enum Backing {
@@ -119,27 +121,31 @@ impl ShmPool {
             return None;
         }
         match mapping.backing {
-            Backing::Mapped(pointer) => {
-                let bytes =
-                    unsafe { std::slice::from_raw_parts(pointer.cast::<u8>().add(offset), len) };
-                Some(read(bytes))
-            }
+            Backing::Mapped(pointer) => Some(read(unsafe { mapped(pointer, offset, len) })),
             Backing::Unsealed => {
                 drop(mapping);
-                let mut buf = vec![0u8; len];
-                let mut done = 0;
-                while done < len {
-                    match rustix::io::pread(&self.fd, &mut buf[done..], (offset + done) as u64) {
-                        Ok(0) => return None,
-                        Ok(n) => done += n,
-                        Err(rustix::io::Errno::INTR) => continue,
-                        Err(_) => return None,
-                    }
-                }
-                Some(read(&buf))
+                let mut bytes = vec![0; len];
+                self.read_exact(offset, &mut bytes).then(|| read(&bytes))
             }
         }
     }
+
+    fn read_exact(&self, offset: usize, into: &mut [u8]) -> bool {
+        let mut done = 0;
+        while done < into.len() {
+            match rustix::io::pread(&self.fd, &mut into[done..], (offset + done) as u64) {
+                Ok(0) => return false,
+                Ok(read) => done += read,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+}
+
+unsafe fn mapped<'a>(pointer: *mut c_void, offset: usize, len: usize) -> &'a [u8] {
+    unsafe { std::slice::from_raw_parts(pointer.cast::<u8>().add(offset), len) }
 }
 
 impl Drop for ShmPool {
@@ -162,8 +168,30 @@ pub(crate) struct ShmBuffer {
     pub(crate) format: ClientFormat,
 }
 
+impl Pixels for ShmBuffer {
+    fn copy(&self, rows: &Rows, into: &mut [u8]) -> bool {
+        let mapping = self
+            .pool
+            .mapping
+            .lock()
+            .expect("the pool lock is never poisoned");
+        if self.offset + rows.end() > mapping.len {
+            return false;
+        }
+        match mapping.backing {
+            Backing::Mapped(pointer) => {
+                unsafe { mapped(pointer, self.offset, rows.end()) }.copy(rows, into)
+            }
+            Backing::Unsealed => rows
+                .fill(into)
+                .all(|(from, into)| self.pool.read_exact(self.offset + from, into)),
+        }
+    }
+}
+
 pub(crate) struct DmabufBuffer {
     pub(crate) params: DmabufParams,
+    pub(crate) texture: TextureId,
 }
 
 impl Attached {
@@ -181,7 +209,7 @@ impl Attached {
 
 pub(crate) enum BufferData {
     Shm(ShmBuffer),
-    Dmabuf(DmabufBuffer),
+    Dmabuf(Arc<DmabufBuffer>),
 }
 
 impl BufferData {
@@ -195,6 +223,7 @@ impl BufferData {
 
 impl Surface {
     pub(super) fn queue_upload(&mut self, damage: Vec<Rect>) {
+        self.stalled = false;
         if self.upload.is_empty() {
             self.upload = damage;
         } else if !damage.is_empty() {
@@ -204,40 +233,35 @@ impl Surface {
     }
 
     pub(crate) fn upload_pending(&self) -> bool {
-        !self.upload.is_empty() && matches!(self.attached, Some(Attached::Shm(_)))
+        !self.stalled && !self.upload.is_empty() && matches!(self.attached, Some(Attached::Shm(_)))
     }
 
-    fn upload_shm(&mut self, renderer: &mut crate::render::Renderer) -> Result<(), Error> {
-        let Some(Attached::Shm(buffer)) = &self.attached else {
+    fn upload_shm(&mut self, renderer: &mut Renderer) -> Result<(), Error> {
+        let (Some(Attached::Shm(buffer)), Some(content)) = (&self.attached, self.content) else {
             return Ok(());
         };
-        let damage = std::mem::take(&mut self.upload);
-        if let (Some(content), Some(BufferData::Shm(shm))) =
-            (self.content, buffer.data::<BufferData>())
-        {
-            let height = content.buffer_size.1 as i32;
-            let bounds = Rect::new(0, 0, content.buffer_size.0 as i32, height);
-            let max_y = damage
-                .iter()
-                .map(|rect| rect.intersect(bounds))
-                .filter(|rect| !rect.is_empty())
-                .map(|rect| rect.y1)
-                .max()
-                .unwrap_or(0);
-            if max_y > 0 {
-                let byte_len = max_y as usize * shm.stride as usize;
-                if let Some(result) = shm.pool.read_range(shm.offset, byte_len, |bytes| {
-                    renderer.upload(
-                        content.texture,
-                        &ShmUpload {
-                            pixels: bytes,
-                            stride: shm.stride,
-                            damage: &damage,
-                        },
-                    )
-                }) {
-                    result?;
-                }
+        let Some(BufferData::Shm(shm)) = buffer.data::<BufferData>() else {
+            return Ok(());
+        };
+        let (width, height) = content.buffer_size;
+        let bounds = Rect::new(0, 0, width as i32, height as i32);
+        if renderer.textures.get(content.texture).layout == Layout::Fresh {
+            self.upload = vec![bounds];
+        }
+        let uploaded = renderer.upload(
+            content.texture,
+            &ShmUpload {
+                pixels: shm,
+                stride: shm.stride,
+                damage: &self.upload,
+            },
+        );
+        match unless_lost(uploaded)? {
+            Ok(true) => self.upload.clear(),
+            Ok(false) => self.stalled = true,
+            Err(error) => {
+                eprintln!("kestrel: a window can't be updated: {error}");
+                self.stalled = true;
             }
         }
         Ok(())
@@ -272,6 +296,20 @@ impl State {
         release: Option<SyncPoint>,
         damage: Vec<Rect>,
     ) {
+        let content = match &buffer {
+            Some(buffer) => match self.content_for(id, buffer) {
+                Some(content) => Some(content),
+                None => {
+                    self.give_back(vec![Unshown {
+                        buffer: buffer.clone(),
+                        release,
+                        blocker: None,
+                    }]);
+                    return;
+                }
+            },
+            None => None,
+        };
         let previous = self.surfaces.get_mut(id).and_then(|surface| {
             let attached = surface.attached.take();
             let last_used = surface
@@ -280,10 +318,6 @@ impl State {
             attached.map(|attached| (attached, last_used.unwrap_or(0)))
         });
         let previous = previous.filter(|(attached, _)| !attached.is_reattached(buffer.as_ref()));
-        let content = match &buffer {
-            Some(buffer) => self.content_for(id, buffer),
-            None => None,
-        };
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
@@ -294,6 +328,7 @@ impl State {
             (Some(buffer), Some(content)) => match buffer.data::<BufferData>() {
                 Some(BufferData::Shm(_)) => {
                     if fresh {
+                        surface.stalled = false;
                         surface.upload = vec![Rect::new(
                             0,
                             0,
@@ -307,8 +342,7 @@ impl State {
                 }
                 _ => surface.attached = Some(Attached::Dmabuf { buffer, release }),
             },
-            (Some(buffer), None) => buffer.release(),
-            (None, _) => surface.upload.clear(),
+            _ => surface.upload.clear(),
         }
         if let Some((attached, last_used)) = previous {
             self.release(attached, last_used);
@@ -318,16 +352,11 @@ impl State {
         }
     }
 
-    pub(crate) fn retire_texture(&mut self, texture: TextureId) {
-        let shown = self.surfaces.values().any(|surface| {
-            surface
-                .content
-                .is_some_and(|content| content.texture == texture)
-        });
-        if !shown && self.orphaned_textures.remove(&texture) {
-            self.renderer.textures.remove(texture);
-            self.forgotten_buffers.push(texture.raw());
-        }
+    pub(crate) fn imported(&self, dmabuf: &Arc<DmabufBuffer>) -> Option<TextureId> {
+        self.dmabufs
+            .get(&dmabuf.texture)
+            .is_some_and(|known| Arc::ptr_eq(known, dmabuf))
+            .then_some(dmabuf.texture)
     }
 
     fn content_for(&mut self, id: &ObjectId, buffer: &WlBuffer) -> Option<Content> {
@@ -341,15 +370,14 @@ impl State {
                 let texture = match reusable {
                     Some(texture) => texture,
                     None => {
-                        if let Some(old) = surface.shm_texture.take() {
-                            self.renderer.textures.remove(old);
-                        }
                         let created = self
                             .renderer
                             .create_shm_texture(shm.size, shm.format)
                             .inspect_err(|error| eprintln!("kestrel: shm texture: {error}"))
                             .ok()?;
-                        surface.shm_texture = Some(created);
+                        if let Some(old) = surface.shm_texture.replace(created) {
+                            self.renderer.textures.remove(old);
+                        }
                         created
                     }
                 };
@@ -357,12 +385,17 @@ impl State {
                 Some(Content {
                     texture,
                     buffer_size: shm.size,
+                    opaque: shm.format.opaque,
                 })
             }
-            BufferData::Dmabuf(dmabuf) => Some(Content {
-                texture: *self.dmabuf_textures.get(&buffer.id())?,
-                buffer_size: dmabuf.params.size,
-            }),
+            BufferData::Dmabuf(dmabuf) => {
+                let texture = self.imported(dmabuf)?;
+                Some(Content {
+                    texture,
+                    buffer_size: dmabuf.params.size,
+                    opaque: self.renderer.textures.get(texture).format.opaque,
+                })
+            }
         }
     }
 
@@ -405,6 +438,6 @@ impl State {
             buffer.release();
             false
         });
-        self.renderer.collect();
+        self.renderer.collect(|texture| self.scene.shows(texture));
     }
 }

@@ -49,8 +49,8 @@ impl Frame {
     }
 
     pub(crate) fn begin(&self, gpu: &Gpu) -> Result<(), Error> {
+        self.wait(gpu)?;
         unsafe {
-            gpu.device.wait_for_fences(&[self.fence], true, u64::MAX)?;
             gpu.device.reset_fences(&[self.fence])?;
             gpu.device
                 .reset_command_pool(self.pool, vk::CommandPoolResetFlags::empty())?;
@@ -87,6 +87,10 @@ impl Frame {
             )?
         };
         Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    pub(crate) fn wait(&self, gpu: &Gpu) -> Result<(), vk::Result> {
+        unsafe { gpu.device.wait_for_fences(&[self.fence], true, u64::MAX) }
     }
 
     pub(crate) fn is_done(&self, gpu: &Gpu) -> bool {

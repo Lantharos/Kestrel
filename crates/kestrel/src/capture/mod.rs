@@ -3,6 +3,9 @@ mod frames;
 mod pointer;
 mod recordings;
 mod sample;
+mod writer;
+
+use rustix::time::Timespec;
 
 use kestrel_protocols::window_recordings::server::kestrel_window_recordings_v1::KestrelWindowRecordingsV1;
 use wayland_protocols::ext::image_copy_capture::v1::server::{
@@ -64,9 +67,11 @@ pub(crate) struct Session {
 pub(crate) struct Frame {
     pub(crate) resource: ExtImageCopyCaptureFrameV1,
     pub(crate) buffer: Option<WlBuffer>,
+    pub(crate) outdated: crate::render::Damage,
     pub(crate) phase: Phase,
     pub(crate) damage: Vec<Rect>,
     pub(crate) readback: Option<u32>,
+    pub(crate) taken: Timespec,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -74,6 +79,7 @@ pub(crate) enum Phase {
     Attaching,
     Waiting,
     Copying(u64),
+    Writing,
 }
 
 #[derive(Default)]
@@ -81,6 +87,7 @@ pub(crate) struct Captures {
     pub(crate) sessions: Vec<Session>,
     pub(crate) pointers: Vec<Pointer>,
     pub(crate) watchers: Vec<KestrelWindowRecordingsV1>,
+    writer: Option<writer::Writer>,
 }
 
 impl Captures {
@@ -118,6 +125,11 @@ impl Session {
             frame.resource.failed(FailureReason::Stopped);
         }
         self.paints_cursor
+    }
+
+    pub(crate) fn take_back(&mut self, frame: Frame) {
+        self.dirty |= matches!(frame.phase, Phase::Copying(_) | Phase::Writing);
+        self.damage.extend(frame.damage);
     }
 
     fn format(&self) -> Format {
@@ -172,18 +184,10 @@ impl State {
         else {
             return;
         };
+        self.forget_readbacks(index);
         let mut session = self.captures.sessions.remove(index);
         Recording::end(&mut session);
         self.cursor_moved |= session.paints_cursor;
-        let imported = session.imports.iter().map(|&(_, id)| id);
-        for id in session
-            .readback
-            .map(|(id, _)| id)
-            .into_iter()
-            .chain(imported)
-        {
-            self.renderer.drop_readback(id);
-        }
     }
 
     pub(crate) fn stop_captures(&mut self, source: &Source) {

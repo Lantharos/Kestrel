@@ -34,9 +34,9 @@ fn plain(element: &Element) -> bool {
         && element.glass.is_none()
         && element.edge.is_none()
         && element.shown() == Area::of(element.rect)
-        && element
-            .look
-            .is_none_or(|look| !look.rounded() && !element.shadow && look.see_through.is_none())
+        && element.look.is_none_or(|look| {
+            !look.rounded() && !(element.shadow && look.shadow) && look.see_through.is_none()
+        })
 }
 
 fn physical(output: &Output, rect: Rect) -> Rect {
@@ -65,12 +65,9 @@ impl State {
             .elements
             .iter()
             .filter_map(|element| {
-                let material = element.glass.as_ref()?.material;
-                Some(
-                    element
-                        .bounds()
-                        .grow(material.reach(self.glass_choice.rina_frost)),
-                )
+                let glass = element.glass.as_ref().filter(|glass| !glass.wallpaper)?;
+                let reach = glass.material.reach(self.glass_choice.rina_frost);
+                Some(element.bounds().grow(reach))
             })
             .collect();
         let mut above: Vec<Rect> = Vec::new();

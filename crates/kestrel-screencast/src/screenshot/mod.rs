@@ -4,6 +4,8 @@ mod settle;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use crate::Error;
 use crate::wayland::capture::{Capture, Constraints};
@@ -38,7 +40,14 @@ impl Image {
     }
 }
 
-pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), Error> {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Shot {
+    Kept,
+    Settled,
+    Passing,
+}
+
+pub(crate) fn save(subject: &Subject, path: &Path, kind: Shot) -> Result<(), Error> {
     let paints_cursor = subject.cursor == CursorMode::Embedded;
     if path.is_dir() {
         return save_each(subject, path);
@@ -46,7 +55,7 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
     let image = match subject.targets.as_slice() {
         [target] => {
             let mut capture = Capture::new(target, paints_cursor)?;
-            let (constraints, bgra) = if settled {
+            let (constraints, bgra) = if kind == Shot::Settled {
                 capture.settled_shot()?
             } else {
                 capture.shot()?
@@ -65,30 +74,54 @@ pub(crate) fn save(subject: &Subject, path: &Path, settled: bool) -> Result<(), 
         }
         _ => return Err(Error::Usage),
     };
-    write_png(path, &image, png::Compression::Balanced)
+    let compression = match kind {
+        Shot::Passing => png::Compression::Fastest,
+        Shot::Kept | Shot::Settled => png::Compression::Balanced,
+    };
+    write_png(path, &image, compression)
 }
 
 fn save_each(subject: &Subject, folder: &Path) -> Result<(), Error> {
-    for (index, target) in subject.targets.iter().enumerate() {
-        let Ok((image, pointer)) = shot_with_pointer(target, subject.cursor) else {
-            continue;
-        };
+    let targets = &subject.targets;
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let next = AtomicUsize::new(0);
+    let save_next = || {
+        while let index = next.fetch_add(1, Ordering::Relaxed)
+            && let Some(target) = targets.get(index)
+        {
+            save_one(index, target, subject.cursor, folder)?;
+        }
+        Ok(())
+    };
+    thread::scope(|scope| {
+        let savers: Vec<_> = (0..targets.len().min(cores.div_ceil(2)))
+            .map(|_| scope.spawn(save_next))
+            .collect();
+        savers
+            .into_iter()
+            .try_for_each(|saver| saver.join().expect("saving a picture doesn't panic"))
+    })
+}
+
+fn save_one(index: usize, target: &Target, cursor: CursorMode, folder: &Path) -> Result<(), Error> {
+    let Ok((image, pointer)) = shot_with_pointer(target, cursor) else {
+        return Ok(());
+    };
+    write_png(
+        &folder.join(format!("{index}.png")),
+        &image,
+        png::Compression::Fastest,
+    )?;
+    let mut saved = format!("{index} {} {}", image.width, image.height);
+    if let Some(Pointer { image, x, y }) = pointer {
         write_png(
-            &folder.join(format!("{index}.png")),
+            &folder.join(format!("{index}-pointer.png")),
             &image,
             png::Compression::Fastest,
         )?;
-        print!("{index} {} {}", image.width, image.height);
-        if let Some(Pointer { image, x, y }) = pointer {
-            write_png(
-                &folder.join(format!("{index}-pointer.png")),
-                &image,
-                png::Compression::Fastest,
-            )?;
-            print!(" {x} {y} {} {}", image.width, image.height);
-        }
-        println!();
+        saved.push_str(&format!(" {x} {y} {} {}", image.width, image.height));
     }
+    println!("{saved}");
     Ok(())
 }
 

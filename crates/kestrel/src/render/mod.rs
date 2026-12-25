@@ -21,12 +21,14 @@ use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use blur::Material;
 pub(crate) use frosted::{Frosting, Wallpaper};
+pub(crate) use glass::hide_covered_glass;
 pub(crate) use lens::{GlassLens, Lenses};
-pub(crate) use output::{Damage, NewTarget};
+pub(crate) use output::{Damage, NewTarget, Slot};
+pub(crate) use present::Rendered;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
-use crate::gpu::{Gpu, Staging};
+use crate::gpu::{Gpu, Staging, unless_lost};
 use crate::rect::{Area, Rect};
 use blur::Level;
 use draw::Draw;
@@ -75,6 +77,7 @@ pub(crate) struct DrawItem {
     pub(crate) shape: Option<Shape>,
     pub(crate) shadow: Option<ShadowDraw>,
     pub(crate) see_through: Option<SeeThroughDraw>,
+    pub(crate) solid: Vec<Rect>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -93,7 +96,12 @@ pub(crate) struct TitlebarEdge {
 
 impl DrawItem {
     pub(crate) fn textures(&self) -> impl Iterator<Item = TextureId> {
-        std::iter::once(self.texture).chain(self.edge.map(|edge| edge.texture))
+        let effects = self.effect.iter().flat_map(|effect| {
+            std::iter::once(effect).chain(effect.passes.iter().map(|(_, pass)| pass))
+        });
+        std::iter::once(self.texture)
+            .chain(self.edge.map(|edge| edge.texture))
+            .chain(effects.flat_map(|effect| effect.pictures.iter().copied()))
     }
 
     pub(crate) fn plain(texture: TextureId, destination: Area, source: [f32; 4]) -> Self {
@@ -113,6 +121,7 @@ impl DrawItem {
             shape: None,
             shadow: None,
             see_through: None,
+            solid: Vec::new(),
         }
     }
 
@@ -295,13 +304,23 @@ impl Renderer {
         self.completed
     }
 
+    pub(crate) fn finish(&mut self, serial: u64) {
+        let submitted = self
+            .frames
+            .iter()
+            .find(|frame| frame.serial == serial && serial > self.completed);
+        if submitted.is_some_and(|frame| frame.wait(&self.gpu).is_ok()) {
+            self.completed = serial;
+        }
+    }
+
     pub(crate) fn serial(&self) -> u64 {
         self.serial
     }
 
-    pub(crate) fn collect(&mut self) {
+    pub(crate) fn collect(&mut self, shown: impl Fn(TextureId) -> bool) {
         let completed = self.completed();
-        self.textures.collect(&self.gpu, completed);
+        self.textures.collect(&self.gpu, completed, shown);
         self.collect_readbacks(completed);
         let gpu = &self.gpu;
         self.effects.collect(&self.gpu.device, completed);
@@ -396,6 +415,30 @@ impl Renderer {
         self.textures.create_shm(&self.gpu, size, format)
     }
 
+    pub(crate) fn create_picture(
+        &mut self,
+        size: (u32, u32),
+        pixels: &[u8],
+    ) -> Result<TextureId, Error> {
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
+            .expect("ARGB8888 is a client format");
+        let texture = self.create_shm_texture(size, format)?;
+        self.begin()?;
+        let uploaded = self.upload(
+            texture,
+            &ShmUpload {
+                pixels: &pixels,
+                stride: size.0 * 4,
+                damage: &[Rect::new(0, 0, size.0 as i32, size.1 as i32)],
+            },
+        );
+        if let Err(error) = uploaded {
+            self.textures.remove(texture);
+            return Err(error);
+        }
+        Ok(texture)
+    }
+
     pub(crate) fn import_dmabuf(&mut self, params: &DmabufParams) -> Result<TextureId, Error> {
         self.textures.import_dmabuf(&self.gpu, params)
     }
@@ -417,8 +460,15 @@ impl Renderer {
         self.recording == Recording::Drawing
     }
 
-    pub(crate) fn can_stage(&self) -> bool {
-        self.recording == Recording::Idle && self.frames[self.current].is_done(&self.gpu)
+    pub(crate) fn staged(&self) -> bool {
+        self.recording == Recording::Uploads
+    }
+
+    pub(crate) fn has_room(&self) -> bool {
+        let next = &self.frames[self.current];
+        self.recording != Recording::Idle
+            || next.serial <= self.completed
+            || next.is_done(&self.gpu)
     }
 
     pub(crate) fn stage_for_next_frame(&mut self) {
@@ -430,16 +480,19 @@ impl Renderer {
         &mut self,
         texture: TextureId,
         upload: &ShmUpload<'_>,
-    ) -> Result<(), Error> {
-        let copy =
+    ) -> Result<bool, Error> {
+        let Some(copy) =
             self.textures
-                .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?;
+                .stage(&self.gpu, &mut self.staging[self.current], texture, upload)?
+        else {
+            return Ok(false);
+        };
         if !copy.regions.is_empty() {
             self.textures.changed(texture);
             self.textures.get_mut(texture).last_used = self.serial;
             self.copies.push(copy);
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn snapshot(
@@ -460,8 +513,8 @@ impl Renderer {
         texture: &mut TextureId,
     ) -> Result<(), Error> {
         if self.textures.get(*texture).size != size {
-            self.textures.remove(*texture);
-            *texture = self.snapshot(items, size)?;
+            let redrawn = self.snapshot(items, size)?;
+            self.textures.remove(std::mem::replace(texture, redrawn));
         } else {
             self.flush_copies();
             Draw::new(self, size, None).snapshot(items, *texture);
@@ -477,18 +530,33 @@ impl Renderer {
         clear: [f32; 4],
     ) -> Result<Option<TextureId>, Error> {
         let mut view = self.views.remove(&id).expect("outputs keep their view");
-        let logical = view.logical();
-        let frozen = if view.targets.is_empty() {
-            None
-        } else {
-            let texture = self.textures.create_snapshot(&self.gpu, logical)?;
-            self.flush_copies();
-            self.ready_glass(&mut view, items, wallpaper, clear)?;
-            Draw::new(self, logical, view.blur.as_mut()).freeze(items, texture, clear);
-            Some(texture)
-        };
+        let frozen = self.freeze_view(&mut view, items, wallpaper, clear);
         self.views.insert(id, view);
-        Ok(frozen)
+        frozen
+    }
+
+    fn freeze_view(
+        &mut self,
+        view: &mut View,
+        items: &[DrawItem],
+        wallpaper: &Wallpaper,
+        clear: [f32; 4],
+    ) -> Result<Option<TextureId>, Error> {
+        if view.targets.is_empty() {
+            return Ok(None);
+        }
+        let logical = view.logical();
+        let Ok(texture) = unless_lost(self.textures.create_snapshot(&self.gpu, logical))? else {
+            return Ok(None);
+        };
+        self.flush_copies();
+        let glass = self.ready_glass(view, items, wallpaper, clear)?;
+        let full = Rect::new(0, 0, logical.0 as i32, logical.1 as i32);
+        let panes = glass::panes(&self.textures, items, full, clear);
+        let mut draw = Draw::new(self, logical, view.blur.as_mut().filter(|_| glass));
+        draw.panes = &panes;
+        draw.freeze(items, texture, clear);
+        Ok(Some(texture))
     }
 
     pub(crate) fn settle_view(&mut self, id: u32) -> Result<(), Error> {

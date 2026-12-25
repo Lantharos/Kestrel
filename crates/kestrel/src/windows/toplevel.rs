@@ -11,17 +11,45 @@ use crate::windows::decoration::without_bar;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {
+    pub(super) fn effective_geometry(&self, id: &ObjectId) -> Option<Rect> {
+        let window = self.windows.window(id);
+        let requested = match window {
+            Some(window) => window.requested_geometry,
+            None => self.windows.popup(id)?.requested_geometry,
+        }?;
+        let bounds = self.tree_bounds(id, (0, 0))?;
+        let shown = requested.intersect(bounds);
+        Some(if shown.is_empty() { bounds } else { shown })
+    }
+
+    fn tree_bounds(&self, id: &ObjectId, (x, y): (i32, i32)) -> Option<Rect> {
+        let surface = self.surfaces.get(id)?;
+        let (width, height) = surface.size()?;
+        let children = surface
+            .stack
+            .iter()
+            .filter(|&child| child != id)
+            .filter_map(|child| {
+                let (dx, dy) = self.surfaces.get(child)?.subsurface.as_ref()?.position;
+                self.tree_bounds(child, (x.saturating_add(dx), y.saturating_add(dy)))
+            });
+        Some(children.fold(Rect::new(x, y, width, height), Rect::union))
+    }
+
     pub(crate) fn toplevel_committed(&mut self, id: &ObjectId, change: RoleChange) {
+        if let Some(window) = self.windows.window_mut(id) {
+            window.requested_geometry = change.geometry.or(window.requested_geometry);
+        }
         let Some(surface) = self.surfaces.get(id) else {
             return;
         };
         let drawn = surface.content.map(|content| content.buffer_size);
         let has_content = drawn.is_some();
         let surface_size = surface.size();
+        let geometry = self.effective_geometry(id);
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
-        window.geometry = change.geometry.or(window.geometry);
         if !window.configured {
             if has_content && let Shell::Xdg { xdg_surface, .. } = &window.shell {
                 xdg_surface.post_error(
@@ -40,7 +68,9 @@ impl State {
             self.configure_window(id);
             return;
         }
-        if let (Shell::X11(x11), Some(drawn)) = (&window.shell, drawn) {
+        if geometry.is_some() {
+            window.geometry = geometry;
+        } else if let (Shell::X11(x11), Some(drawn)) = (&window.shell, drawn) {
             window.geometry = self.xwayland.drawn_geometry(*x11, drawn);
         }
         if window.activated
@@ -151,15 +181,18 @@ impl State {
         window.suspended = false;
         window.minimized = false;
         self.windows.hide_with_parents();
+        let running = self.motions.windows.get(id).copied();
+        let appeared = !self.awaits_opening(id);
         self.forget_motions(id);
         if shown
+            && appeared
             && let Some(depth) = self
                 .windows
                 .stack
                 .iter()
                 .position(|window| window.surface == *id)
         {
-            self.leave_ghost(id, depth);
+            self.leave_ghost(id, depth, running);
         }
         self.leave_fullscreen_workspace(id);
         self.close_sheet(id);

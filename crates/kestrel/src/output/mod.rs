@@ -48,6 +48,7 @@ pub(crate) struct Output {
     pub(crate) logical: Vec<ZxdgOutputV1>,
     pub(crate) usable: Rect,
     pub(crate) damage: Vec<Rect>,
+    pub(crate) settled: bool,
     pub(crate) presenting: Vec<WpPresentationFeedback>,
     pub(crate) transform: Transform,
     pub(crate) placed: Transform,
@@ -55,6 +56,7 @@ pub(crate) struct Output {
     pub(crate) custom_mode: bool,
     pub(crate) lifted: Vec<Lifted>,
     pub(crate) recolored: bool,
+    pub(crate) starved: bool,
     pub(crate) wallpaper_changed: bool,
     pub(crate) refreshed: Duration,
     pub(crate) pace: Pace,
@@ -82,6 +84,7 @@ impl Output {
             logical: Vec::new(),
             usable: Rect::default(),
             damage: Vec::new(),
+            settled: false,
             presenting: Vec::new(),
             transform: Transform::Normal,
             placed: Transform::Normal,
@@ -89,6 +92,7 @@ impl Output {
             custom_mode: false,
             lifted: Vec::new(),
             recolored: false,
+            starved: false,
             wallpaper_changed: true,
             refreshed: Duration::ZERO,
             pace: Pace::default(),
@@ -142,14 +146,31 @@ impl Output {
         self.scale.ceil() as i32
     }
 
+    pub(crate) fn to_logical(&self, rect: Rect) -> Rect {
+        let scale = self.scale;
+        let logical = Rect {
+            x0: (f64::from(rect.x0) / scale).floor() as i32,
+            y0: (f64::from(rect.y0) / scale).floor() as i32,
+            x1: (f64::from(rect.x1) / scale).ceil() as i32,
+            y1: (f64::from(rect.y1) / scale).ceil() as i32,
+        };
+        logical.translate(self.origin.0, self.origin.1)
+    }
+
     pub(crate) fn to_physical(&self, rect: Rect) -> Rect {
         let scale = self.scale;
         let rect = rect.translate(-self.origin.0, -self.origin.1);
-        let x0 = (f64::from(rect.x0) * scale).floor() as i32 - 1;
-        let y0 = (f64::from(rect.y0) * scale).floor() as i32 - 1;
-        let x1 = (f64::from(rect.x1) * scale).ceil() as i32 + 1;
-        let y1 = (f64::from(rect.y1) * scale).ceil() as i32 + 1;
-        Rect::new(x0, y0, x1 - x0, y1 - y0)
+        let physical = Rect {
+            x0: (f64::from(rect.x0) * scale).floor() as i32,
+            y0: (f64::from(rect.y0) * scale).floor() as i32,
+            x1: (f64::from(rect.x1) * scale).ceil() as i32,
+            y1: (f64::from(rect.y1) * scale).ceil() as i32,
+        };
+        if scale.fract() == 0.0 {
+            physical
+        } else {
+            physical.grow(1)
+        }
     }
 
     pub(crate) fn damage_all(&mut self) {

@@ -1,4 +1,5 @@
 use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window};
+use crate::gpu::unless_lost;
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
 
@@ -20,6 +21,12 @@ struct Loading {
 pub(super) struct Strip {
     loading: Option<Loading>,
     images: Option<[(TextureId, i32); 2]>,
+}
+
+impl Strip {
+    pub(super) fn forget_pictures(&mut self) {
+        self.images = None;
+    }
 }
 
 fn render(
@@ -162,15 +169,26 @@ impl State {
         };
         self.poller.unwatch(&loading.signal)?;
         let [active, paused] = loading.labels.recv()?;
-        let mut upload = |label: Label| -> Result<_, Error> {
-            Ok((
-                self.annotation_texture(label.width, HEIGHT, &label.pixels)?,
-                label.width as i32 / 2,
-            ))
-        };
-        self.annotation.strip.images = Some([upload(active)?, upload(paused)?]);
-        self.damaged = true;
+        let uploaded = self.upload_label(&active).and_then(|active| {
+            self.upload_label(&paused)
+                .inspect_err(|_| self.renderer.textures.remove(active.0))
+                .map(|paused| [active, paused])
+        });
+        match unless_lost(uploaded)? {
+            Ok(images) => {
+                self.annotation.strip.images = Some(images);
+                self.damaged = true;
+            }
+            Err(error) => eprintln!("kestrel: a window's labels can't be shown: {error}"),
+        }
         Ok(())
+    }
+
+    fn upload_label(&mut self, label: &Label) -> Result<(TextureId, i32), Error> {
+        let texture = self
+            .renderer
+            .create_picture((label.width, HEIGHT), &label.pixels)?;
+        Ok((texture, label.width as i32 / 2))
     }
 
     pub(super) fn draw_strip(

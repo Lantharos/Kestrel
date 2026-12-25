@@ -1,6 +1,7 @@
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
+use crate::gpu::unless_lost;
 use crate::rect::Area;
 use crate::render::DrawItem;
 use crate::render::Readback;
@@ -34,23 +35,40 @@ impl State {
             .map(|window| window.surface.clone())
             .collect();
         for id in wanted {
-            let items = self.sample_items(&id);
-            let readback = Readback {
-                id: self.renderer.create_readback(BYTES)?,
-                row_length: 1,
-                region: None,
-            };
-            self.renderer.capture(&items, (1, 1), &readback)?;
-            let serial = self.renderer.serial();
-            if let Some(sheet) = self
+            let sampled = unless_lost(self.sample_sheet(&id))?;
+            let Some(sheet) = self
                 .windows
                 .window_mut(&id)
                 .and_then(|window| window.sheet.as_mut())
-            {
-                sheet.color = SheetColor::Reading(readback.id, serial);
+            else {
+                continue;
+            };
+            match sampled {
+                Ok(readback) => {
+                    sheet.color = SheetColor::Reading(readback, self.renderer.serial());
+                }
+                Err(_) => {
+                    sheet.color = SheetColor::Known;
+                    self.configure_sheet(&id);
+                }
             }
         }
         Ok(())
+    }
+
+    fn sample_sheet(&mut self, id: &ObjectId) -> Result<u32, Error> {
+        let items = self.sample_items(id);
+        let readback = Readback {
+            id: self.renderer.create_readback(BYTES)?,
+            row_length: 1,
+            region: None,
+            watched: None,
+        };
+        if let Err(error) = self.renderer.capture(&items, (1, 1), &readback) {
+            self.renderer.drop_readback(readback.id);
+            return Err(error);
+        }
+        Ok(readback.id)
     }
 
     pub(crate) fn deliver_sheet_samples(&mut self) {

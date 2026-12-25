@@ -13,7 +13,7 @@ mod slide;
 mod tile_preview;
 mod window_preview;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use wayland_server::backend::ObjectId;
 
@@ -25,7 +25,7 @@ pub(crate) use planes::Lifted;
 pub(crate) use tile_preview::TilePreview;
 
 use crate::rect::{Area, Rect};
-use crate::render::{Frosting, GlassPiece, Material, TextureId};
+use crate::render::{Frosting, GlassPiece, Material, Shape, TextureId};
 use crate::seat::Cursor;
 use crate::settings::Scheme;
 use crate::state::State;
@@ -79,6 +79,11 @@ impl Element {
             axis(y, m.origin.1, m.offset.1, m.scale.1),
         )
     }
+
+    pub(crate) fn live(&self) -> bool {
+        self.piece == 0 && !self.surface.is_null()
+    }
+
     pub(crate) fn origin(&self) -> (i32, i32) {
         (
             self.rect.x0 - self.crop_offset.0,
@@ -120,6 +125,14 @@ impl Element {
         )
     }
 
+    fn shape(&self) -> Option<Shape> {
+        let scale = match self.shaped {
+            Some(_) => 1.0,
+            None => self.motion.smaller_scale(),
+        };
+        self.look?.shape(self.outline()?, scale)
+    }
+
     pub(crate) fn bounds(&self) -> Rect {
         let content = self.shown().bounds();
         match self
@@ -150,6 +163,24 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
+    pub(crate) fn forget(&mut self, gone: &HashSet<TextureId>) {
+        let kept = |element: &Element| {
+            !gone.contains(&element.texture)
+                && element
+                    .edge
+                    .is_none_or(|edge| !gone.contains(&edge.texture))
+        };
+        let wallpaper = &self.elements[..self.wallpaper];
+        self.wallpaper = wallpaper.iter().filter(|element| kept(element)).count();
+        self.elements.retain(kept);
+    }
+
+    pub(crate) fn shows(&self, texture: TextureId) -> bool {
+        self.elements.iter().any(|element| {
+            element.texture == texture || element.edge.is_some_and(|edge| edge.texture == texture)
+        })
+    }
+
     pub(crate) fn hit(
         &self,
         surfaces: &HashMap<ObjectId, Surface>,
@@ -219,16 +250,23 @@ impl State {
         let shifts = lanes.as_ref().map(|l| l.shifts.as_slice());
         self.push_board_grid(elements, shifts);
         self.push_board_notes(elements, shifts);
-        if self.fullscreen_in_front() {
-            for root in layers(LAYER_TOP) {
-                self.push_root(&root, elements);
-            }
-            self.push_windows(elements);
-        } else {
-            self.push_windows(elements);
-            for root in layers(LAYER_TOP) {
-                self.push_root(&root, elements);
-            }
+        let covered = self.fullscreen_outputs();
+        let first = self.outputs.first().map(|output| output.key());
+        let top = |beneath: bool| {
+            let covered = &covered;
+            self.windows.layers.iter().filter(move |layer| {
+                let output = layer.output.or(first);
+                layer.mapped
+                    && layer.current.layer == LAYER_TOP
+                    && output.is_some_and(|key| covered.contains(&key)) == beneath
+            })
+        };
+        for layer in top(true) {
+            self.push_root(&layer.surface, elements);
+        }
+        self.push_windows(elements);
+        for layer in top(false) {
+            self.push_root(&layer.surface, elements);
         }
         for unmanaged in &self.windows.unmanaged {
             let start = elements.len();
@@ -299,13 +337,6 @@ impl State {
             self.grow_with_pointer(&mut elements[start..]);
         }
         elements.extend(self.software_cursor_element());
-    }
-
-    fn fullscreen_in_front(&self) -> bool {
-        self.windows
-            .stack
-            .last()
-            .is_some_and(|window| window.fullscreen && window.activated && window.visible())
     }
 
     fn push_windows(&self, elements: &mut Vec<Element>) {

@@ -1,7 +1,6 @@
 use crate::{
     Error,
     rect::Rect,
-    render::texture::{ClientFormat, ShmUpload},
     scene::{Element, Motion},
     state::State,
 };
@@ -57,17 +56,7 @@ impl State {
             return Ok(());
         }
         let side = (ROW * WIDTH) as u32;
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24")).unwrap();
-        let texture = self.renderer.create_shm_texture((side, side), format)?;
-        self.renderer.begin()?;
-        self.renderer.upload(
-            texture,
-            &ShmUpload {
-                pixels: &frames(),
-                stride: 4 * side,
-                damage: &[Rect::new(0, 0, side as i32, side as i32)],
-            },
-        )?;
+        let texture = self.renderer.create_picture((side, side), &frames())?;
         clicks.texture = Some(texture);
         Ok(())
     }

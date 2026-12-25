@@ -80,6 +80,9 @@ impl Draw<'_> {
             Some([0.0; 4]),
         );
         for item in items {
+            if !self.filled(item) {
+                continue;
+            }
             if let Some(shadow) = item.shadow {
                 self.shadow(shadow);
             }

@@ -10,6 +10,7 @@ use wayland_server::{
 };
 
 use crate::capture::{Frame, Kind, Phase, Source};
+use crate::rect::Rect;
 use crate::state::State;
 use crate::trust::Permitted;
 use crate::wayland::capture::{may_capture, recorder, records_windows};
@@ -113,9 +114,11 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
         session.frame = Some(Frame {
             resource: frame,
             buffer: None,
+            outdated: Default::default(),
             phase: Phase::Attaching,
             damage: Vec::new(),
             readback: None,
+            taken: Default::default(),
         });
     }
 
@@ -153,6 +156,28 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
                     frame.buffer = Some(buffer);
                 }
             }
+            ext_image_copy_capture_frame_v1::Request::DamageBuffer {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if x < 0 || y < 0 || width <= 0 || height <= 0 {
+                    resource.post_error(
+                        ext_image_copy_capture_frame_v1::Error::InvalidBufferDamage,
+                        "damage must lie in the buffer",
+                    );
+                    return;
+                }
+                if let Some(frame) = frame {
+                    frame.outdated.add(Rect {
+                        x0: x,
+                        y0: y,
+                        x1: x.saturating_add(width),
+                        y1: y.saturating_add(height),
+                    });
+                }
+            }
             ext_image_copy_capture_frame_v1::Request::Capture => {
                 let Some(frame) = frame else {
                     resource.failed(ext_image_copy_capture_frame_v1::FailureReason::Stopped);
@@ -180,12 +205,8 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
 
     fn destroyed(state: &mut Self, _: ClientId, resource: &ExtImageCopyCaptureFrameV1, _: &()) {
         for session in &mut state.captures.sessions {
-            if session
-                .frame
-                .as_ref()
-                .is_some_and(|frame| frame.resource == *resource)
-            {
-                session.frame = None;
+            if let Some(frame) = session.frame.take_if(|frame| frame.resource == *resource) {
+                session.take_back(frame);
             }
         }
     }

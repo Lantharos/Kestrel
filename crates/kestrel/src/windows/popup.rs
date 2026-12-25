@@ -219,7 +219,7 @@ impl State {
         let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
-        popup.geometry = change.geometry.or(popup.geometry);
+        popup.requested_geometry = change.geometry.or(popup.requested_geometry);
         if !popup.configured {
             if has_content {
                 popup.xdg_surface.post_error(
@@ -234,9 +234,13 @@ impl State {
         let parent = popup.parent.clone();
         let parent_mapped =
             parent.is_some_and(|parent| self.windows.geometry_origin(&parent).is_some());
+        let geometry = self.effective_geometry(id);
         let Some(popup) = self.windows.popup_mut(id) else {
             return;
         };
+        if geometry.is_some() {
+            popup.geometry = geometry;
+        }
         let moved = change
             .acked
             .is_some_and(|serial| popup.apply_placement(serial));

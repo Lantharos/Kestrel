@@ -6,7 +6,7 @@ use ash::vk;
 use ash::vk::TaggedStructure;
 
 use crate::Error;
-use crate::gpu::{Gpu, color_range};
+use crate::gpu::Gpu;
 use crate::render::output::OutputFormat;
 
 const PLANE_ASPECTS: [vk::ImageAspectFlags; 4] = [
@@ -46,10 +46,47 @@ impl Target {
     pub(crate) fn new(
         gpu: &Gpu,
         id: u32,
-        view_id: u32,
+        view: u32,
         size: (u32, u32),
         format: &OutputFormat,
     ) -> Result<(Self, NewTarget), Error> {
+        let (timeline, shared_timeline) = gpu.render_node.create_timeline()?;
+        let mut target = Self {
+            id,
+            image: vk::Image::null(),
+            view: None,
+            memory: vk::DeviceMemory::null(),
+            timeline,
+            point: 0,
+            rendered: None,
+        };
+        match target.build(gpu, size, format) {
+            Ok((modifier, planes, memory)) => Ok((
+                target,
+                NewTarget {
+                    id,
+                    view,
+                    size,
+                    fourcc: format.fourcc,
+                    modifier,
+                    planes,
+                    memory,
+                    timeline: shared_timeline,
+                },
+            )),
+            Err(error) => {
+                target.destroy(gpu);
+                Err(error)
+            }
+        }
+    }
+
+    fn build(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+        format: &OutputFormat,
+    ) -> Result<(u64, Vec<TargetPlane>, OwnedFd), Error> {
         let device = &gpu.device;
         let modifiers: Vec<u64> = format
             .modifiers
@@ -60,7 +97,7 @@ impl Target {
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let mut modifier_list =
             vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
-        let image = unsafe {
+        self.image = unsafe {
             device.create_image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
@@ -83,11 +120,11 @@ impl Target {
             )?
         };
 
-        let requirements = unsafe { device.get_image_memory_requirements(image) };
+        let requirements = unsafe { device.get_image_memory_requirements(self.image) };
         let mut export = vk::ExportMemoryAllocateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-        let memory = gpu.allocate(
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(self.image);
+        self.memory = gpu.allocate(
             &vk::MemoryAllocateInfo::default()
                 .allocation_size(requirements.size)
                 .memory_type_index(
@@ -96,12 +133,12 @@ impl Target {
                 .push(&mut export)
                 .push(&mut dedicated),
         )?;
-        unsafe { device.bind_image_memory(image, memory, 0)? };
+        unsafe { device.bind_image_memory(self.image, self.memory, 0)? };
 
         let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
         unsafe {
             gpu.modifiers
-                .get_image_drm_format_modifier_properties(image, &mut chosen)?
+                .get_image_drm_format_modifier_properties(self.image, &mut chosen)?
         };
         let modifier = chosen.drm_format_modifier;
         let planes = PLANE_ASPECTS[..format.planes(modifier) as usize]
@@ -109,7 +146,7 @@ impl Target {
             .map(|&aspect_mask| {
                 let layout = unsafe {
                     device.get_image_subresource_layout(
-                        image,
+                        self.image,
                         vk::ImageSubresource {
                             aspect_mask,
                             mip_level: 0,
@@ -126,49 +163,16 @@ impl Target {
         let memory_fd = unsafe {
             gpu.memory_fd.get_memory_fd(
                 &vk::MemoryGetFdInfoKHR::default()
-                    .memory(memory)
+                    .memory(self.memory)
                     .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT),
             )?
         };
 
         let memory_fd = unsafe { OwnedFd::from_raw_fd(memory_fd) };
-        let view = if format.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-            Some(unsafe {
-                device.create_image_view(
-                    &vk::ImageViewCreateInfo::default()
-                        .image(image)
-                        .view_type(vk::ImageViewType::TYPE_2D)
-                        .format(format.vk)
-                        .subresource_range(color_range()),
-                    None,
-                )?
-            })
-        } else {
-            None
-        };
-
-        let (timeline, timeline_fd) = gpu.render_node.create_timeline()?;
-
-        let target = Self {
-            id,
-            image,
-            view,
-            memory,
-            timeline,
-            point: 0,
-            rendered: None,
-        };
-        let shared = NewTarget {
-            id,
-            view: view_id,
-            size,
-            fourcc: format.fourcc,
-            modifier,
-            planes,
-            memory: memory_fd,
-            timeline: timeline_fd,
-        };
-        Ok((target, shared))
+        if format.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+            self.view = Some(gpu.view_of(self.image, format.vk)?);
+        }
+        Ok((modifier, planes, memory_fd))
     }
 
     pub(crate) fn release(&self, gpu: &Gpu, point: u64) -> Result<(), Error> {

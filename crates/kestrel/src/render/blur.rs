@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use ash::vk;
 
 use crate::Error;
-use crate::gpu::{Gpu, color_range};
+use crate::gpu::{Gpu, OwnedImage};
 use crate::render::DrawItem;
 use crate::render::frosted::Frosted;
 
@@ -58,52 +58,19 @@ impl Level {
         format: vk::Format,
         usage: vk::ImageUsageFlags,
     ) -> Result<Self, Error> {
-        let device = &gpu.device;
-        let image = unsafe {
-            device.create_image(
-                &vk::ImageCreateInfo::default()
-                    .image_type(vk::ImageType::TYPE_2D)
-                    .format(format)
-                    .extent(vk::Extent3D {
-                        width: size.0.max(1),
-                        height: size.1.max(1),
-                        depth: 1,
-                    })
-                    .mip_levels(1)
-                    .array_layers(1)
-                    .samples(vk::SampleCountFlags::TYPE_1)
-                    .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(usage)
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                    .initial_layout(vk::ImageLayout::UNDEFINED),
-                None,
-            )?
-        };
-        let requirements = unsafe { device.get_image_memory_requirements(image) };
-        let memory = gpu.allocate(
-            &vk::MemoryAllocateInfo::default()
-                .allocation_size(requirements.size)
-                .memory_type_index(
-                    gpu.memory_type(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?,
-                ),
-        )?;
-        unsafe { device.bind_image_memory(image, memory, 0)? };
-        let view = unsafe {
-            device.create_image_view(
-                &vk::ImageViewCreateInfo::default()
-                    .image(image)
-                    .view_type(vk::ImageViewType::TYPE_2D)
-                    .format(format)
-                    .subresource_range(color_range()),
-                None,
-            )?
-        };
+        let size = (size.0.max(1), size.1.max(1));
+        let OwnedImage {
+            image,
+            view,
+            memory,
+            bytes,
+        } = OwnedImage::new(gpu, size, format, usage)?;
         Ok(Self {
             image,
             view,
             memory,
-            bytes: requirements.size,
-            size: (size.0.max(1), size.1.max(1)),
+            bytes,
+            size,
         })
     }
 
@@ -127,6 +94,7 @@ pub(crate) struct BlurImages {
     pub(super) retained: Vec<super::backdrop::Backdrop>,
     filters: HashMap<(usize, u32), Filter>,
     last_glass: u64,
+    last_backdrop: u64,
     pub(crate) backdrop: Option<Level>,
     pub(crate) frosted: Frosted,
 }
@@ -175,19 +143,21 @@ impl BlurImages {
         }
         if glass {
             self.last_glass = serial;
-            if self.levels.is_empty() {
-                for shift in 1..=MAX_LEVELS {
-                    let extent = (size.0 >> shift, size.1 >> shift);
-                    self.levels.push(Level::new(gpu, extent, format, SAMPLED)?);
-                }
+            while self.levels.len() < MAX_LEVELS {
+                let shift = self.levels.len() + 1;
+                let extent = (size.0 >> shift, size.1 >> shift);
+                self.levels.push(Level::new(gpu, extent, format, SAMPLED)?);
             }
         } else if !self.levels.is_empty() && serial - self.last_glass > WARM_FRAMES {
             self.retained.clear();
             retired.append(&mut self.levels);
         }
-        if !backdrop {
+        if backdrop {
+            self.last_backdrop = serial;
+        } else if serial - self.last_backdrop > WARM_FRAMES {
             retired.extend(self.backdrop.take());
-        } else if self.backdrop.is_none() {
+        }
+        if backdrop && self.backdrop.is_none() {
             let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
             self.backdrop = Some(Level::new(gpu, size, format, usage)?);
         }

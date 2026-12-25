@@ -64,6 +64,12 @@ impl Timer {
             .expect("a timer can always be armed");
     }
 
+    pub(crate) fn arm_once(&mut self, after: Duration) {
+        if self.armed.is_none() {
+            self.arm(Some(Instant::now() + after));
+        }
+    }
+
     pub(crate) fn drain(&self) {
         let mut buffer = [0u8; 8];
         let _ = rustix::io::read(&self.fd, &mut buffer);

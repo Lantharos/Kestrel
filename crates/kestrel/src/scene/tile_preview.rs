@@ -5,7 +5,6 @@ use wayland_server::backend::ObjectId;
 use crate::Error;
 use crate::motion::curve;
 use crate::rect::{Area, Rect};
-use crate::render::texture::{ClientFormat, ShmUpload};
 use crate::render::{GlassPiece, TextureId};
 use crate::scene::{Element, ElementGlass, Look, Motion};
 use crate::settings::Scheme;
@@ -70,6 +69,10 @@ fn tint(scheme: Scheme) -> u8 {
 }
 
 impl TilePreview {
+    pub(crate) fn forget_picture(&mut self) {
+        self.texture = None;
+    }
+
     pub(crate) fn moving(&self, now: Instant) -> bool {
         self.shown.as_ref().is_some_and(|shown| !shown.settled(now))
     }
@@ -97,7 +100,7 @@ impl TilePreview {
             moved: now,
             opacity_from,
             opacity_to: 1.0,
-            faded: visible.map_or(now, |shown| shown.faded),
+            faded: now,
         });
     }
 
@@ -147,18 +150,9 @@ impl State {
         if let Some((old, _)) = self.tile_preview.texture.take() {
             self.renderer.textures.remove(old);
         }
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
-            .expect("ARGB8888 is a client format");
-        let texture = self.renderer.create_shm_texture((1, 1), format)?;
-        self.renderer.begin()?;
-        self.renderer.upload(
-            texture,
-            &ShmUpload {
-                pixels: &[tint(self.scheme); 4],
-                stride: 4,
-                damage: &[Rect::new(0, 0, 1, 1)],
-            },
-        )?;
+        let texture = self
+            .renderer
+            .create_picture((1, 1), &[tint(self.scheme); 4])?;
         self.tile_preview.texture = Some((texture, self.scheme));
         Ok(())
     }

@@ -9,11 +9,13 @@ mod allocations;
 mod buffer;
 pub(crate) mod dmabuf_sync;
 mod driver;
+mod image;
 mod render_node;
 mod staging;
 mod timeline;
 
 pub(crate) use buffer::HostBuffer;
+pub(crate) use image::OwnedImage;
 pub(crate) use render_node::RenderNode;
 pub(crate) use staging::Staging;
 pub(crate) use timeline::Timeline;
@@ -34,6 +36,7 @@ pub(crate) struct Gpu {
     pub(crate) instance: ash::Instance,
     pub(crate) physical: vk::PhysicalDevice,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
+    pub(crate) largest_image: u32,
     pub(crate) device: ash::Device,
     pub(crate) memory_fd: ash::khr::external_memory_fd::Device,
     pub(crate) semaphore_fd: ash::khr::external_semaphore_fd::Device,
@@ -69,9 +72,9 @@ impl Gpu {
             None => Arc::new(RenderNode::open(render_minor)?),
         };
         let render_device = render_node.device_number()?;
+        let properties = unsafe { instance.get_physical_device_properties(physical) };
         let hardware_venus = driver_id(&instance, physical) == vk::DriverId::MESA_VENUS
-            && unsafe { instance.get_physical_device_properties(physical) }.device_type
-                != vk::PhysicalDeviceType::CPU;
+            && properties.device_type != vk::PhysicalDeviceType::CPU;
         let virgl_formats = hardware_venus
             .then(|| render_node.virgl_formats())
             .flatten();
@@ -110,6 +113,7 @@ impl Gpu {
             instance,
             physical,
             memory,
+            largest_image: properties.limits.max_image_dimension2_d,
             device,
             queue,
             family,
@@ -267,6 +271,13 @@ fn virtio_render_minor(main_device: u64) -> Option<i64> {
 
 pub(crate) fn is_device_lost(error: &Error) -> bool {
     error.downcast_ref::<vk::Result>() == Some(&vk::Result::ERROR_DEVICE_LOST)
+}
+
+pub(crate) fn unless_lost<T>(result: Result<T, Error>) -> Result<Result<T, Error>, Error> {
+    match result {
+        Err(error) if is_device_lost(&error) => Err(error),
+        result => Ok(result),
+    }
 }
 
 pub(crate) fn color_range() -> vk::ImageSubresourceRange {

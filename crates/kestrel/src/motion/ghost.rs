@@ -4,11 +4,16 @@ use std::time::Instant;
 use wayland_server::backend::ObjectId;
 
 use crate::Error;
+use crate::gpu::unless_lost;
+use crate::motion::transform::Pose;
 use crate::motion::window::{self, Animation};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Renderer, TextureId};
 use crate::scene::{Element, Look, Motion};
 use crate::state::State;
+
+const LONGEST_SIDE: f32 = 8192.0;
+const PIECE: u8 = 10;
 
 struct PendingPiece {
     edge: Option<crate::render::TitlebarEdge>,
@@ -52,6 +57,7 @@ impl Picture {
             return Ok(());
         }
         let frame = self.look.frame;
+        let scale = scale.min(LONGEST_SIDE / frame.width().max(frame.height()) as f32);
         let items: Vec<DrawItem> = self
             .pending
             .iter()
@@ -67,9 +73,13 @@ impl Picture {
             (frame.width() as f32 * scale).ceil() as u32,
             (frame.height() as f32 * scale).ceil() as u32,
         );
-        self.texture = Some(renderer.snapshot(&items, size)?);
+        let drawn = renderer.snapshot(&items, size);
         self.unpin(renderer);
         self.pending.clear();
+        match unless_lost(drawn)? {
+            Ok(texture) => self.texture = Some(texture),
+            Err(error) => eprintln!("kestrel: a window changes without an animation: {error}"),
+        }
         Ok(())
     }
 }
@@ -103,7 +113,7 @@ impl Ghost {
             lane: None,
             board: false,
             edge: None,
-            piece: 0,
+            piece: PIECE,
             shaped: None,
             dim: 0.0,
         })
@@ -126,7 +136,12 @@ impl State {
             .iter()
             .filter(shown)
             .map(|element| PendingPiece {
-                texture: element.texture,
+                texture: self
+                    .surfaces
+                    .get(&element.surface)
+                    .filter(|_| element.live())
+                    .and_then(|surface| surface.content)
+                    .map_or(element.texture, |content| content.texture),
                 edge: element.edge,
                 rect: element.rect,
                 source: element.source,
@@ -142,7 +157,15 @@ impl State {
         })
     }
 
-    pub(crate) fn leave_ghost(&mut self, root: &ObjectId, depth: usize) {
+    pub(crate) fn leave_ghost(
+        &mut self,
+        root: &ObjectId,
+        depth: usize,
+        running: Option<Animation>,
+    ) {
+        if self.animations == Animations::Off {
+            return;
+        }
         let Some(picture) = self.picture_of(root) else {
             return;
         };
@@ -154,15 +177,23 @@ impl State {
         let now = Instant::now();
         let animation = match &transition {
             Some(effect) => Animation::shader(now, effect.duration),
-            None => window::close(picture.frame(), self.animations == Animations::Full, now),
+            None => {
+                let frame = picture.frame();
+                let from = running.map_or_else(Pose::identity, |running| running.pose(frame, now));
+                window::close(frame, from, self.animations == Animations::Full, now)
+            }
         };
-        self.motions.ghosts.push(Ghost {
-            root: root.clone(),
-            depth,
-            animation,
-            transition,
-            picture,
-        });
+        let ghosts = &mut self.motions.ghosts;
+        ghosts.insert(
+            ghosts.partition_point(|ghost| ghost.depth <= depth),
+            Ghost {
+                root: root.clone(),
+                depth,
+                animation,
+                transition,
+                picture,
+            },
+        );
         self.damaged = true;
     }
 
@@ -192,6 +223,12 @@ impl State {
         {
             picture.render(renderer, scale)?;
         }
+        self.motions
+            .ghosts
+            .retain(|ghost| ghost.picture.texture.is_some());
+        self.motions
+            .morphs
+            .retain(|_, morph| morph.picture.texture.is_some());
         Ok(())
     }
 }
