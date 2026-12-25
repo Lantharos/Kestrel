@@ -113,6 +113,13 @@ impl State {
         self.track_pointers();
     }
 
+    pub(crate) fn draw_pointers_again(&mut self) {
+        for pointer in &mut self.captures.pointers {
+            pointer.picture = None;
+        }
+        self.track_pointers();
+    }
+
     pub(super) fn is_cursor_surface(&self, surface: &ObjectId) -> bool {
         matches!(&self.seat.cursor, Cursor::Surface { surface: shown, .. } if shown == surface)
     }

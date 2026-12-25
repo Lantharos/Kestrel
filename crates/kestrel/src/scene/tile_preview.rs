@@ -69,6 +69,10 @@ fn tint(scheme: Scheme) -> u8 {
 }
 
 impl TilePreview {
+    pub(crate) fn forget_picture(&mut self) {
+        self.texture = None;
+    }
+
     pub(crate) fn moving(&self, now: Instant) -> bool {
         self.shown.as_ref().is_some_and(|shown| !shown.settled(now))
     }

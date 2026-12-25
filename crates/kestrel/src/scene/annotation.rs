@@ -44,6 +44,13 @@ impl Annotation {
     pub(crate) fn owner(&self, id: &ObjectId) -> bool {
         self.observer.as_ref().is_some_and(|o| o.same_client_as(id))
     }
+    pub(crate) fn forget_pictures(&mut self) {
+        self.perimeter = None;
+        self.highlight = None;
+        self.pointer.image = None;
+        self.strip.forget_pictures();
+        self.ink.forget_pictures();
+    }
 }
 
 impl State {

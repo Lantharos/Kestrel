@@ -48,6 +48,10 @@ impl Shown {
 }
 
 impl Flash {
+    pub(crate) fn forget_picture(&mut self) {
+        self.texture = None;
+    }
+
     pub(crate) fn flashing(&self, now: Instant) -> bool {
         self.shown
             .as_ref()

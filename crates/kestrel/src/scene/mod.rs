@@ -13,7 +13,7 @@ mod slide;
 mod tile_preview;
 mod window_preview;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use wayland_server::backend::ObjectId;
 
@@ -155,6 +155,18 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
+    pub(crate) fn forget(&mut self, gone: &HashSet<TextureId>) {
+        let kept = |element: &Element| {
+            !gone.contains(&element.texture)
+                && element
+                    .edge
+                    .is_none_or(|edge| !gone.contains(&edge.texture))
+        };
+        let wallpaper = &self.elements[..self.wallpaper];
+        self.wallpaper = wallpaper.iter().filter(|element| kept(element)).count();
+        self.elements.retain(kept);
+    }
+
     pub(crate) fn hit(
         &self,
         surfaces: &HashMap<ObjectId, Surface>,

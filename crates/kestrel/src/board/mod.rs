@@ -52,6 +52,10 @@ impl Boards {
             ..Self::default()
         }
     }
+
+    pub(crate) fn forget_grid(&mut self) {
+        self.grid = None;
+    }
 }
 
 impl State {

@@ -23,6 +23,12 @@ pub(super) struct Strip {
     images: Option<[(TextureId, i32); 2]>,
 }
 
+impl Strip {
+    pub(super) fn forget_pictures(&mut self) {
+        self.images = None;
+    }
+}
+
 fn render(
     fonts: &mut FontSystem,
     cache: &mut SwashCache,

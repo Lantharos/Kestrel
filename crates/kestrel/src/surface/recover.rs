@@ -47,8 +47,16 @@ impl State {
                 _ => {}
             }
         }
+        self.scene.forget(&gone);
         self.forget_countdown();
+        self.tile_preview.forget_picture();
+        self.flash.forget_picture();
+        self.boards.forget_grid();
+        self.annotation.forget_pictures();
+        self.orientation.forget_turning();
+        self.visuals.forget_pictures();
         self.upload_software_cursor_again();
+        self.draw_pointers_again();
         self.frame_fences.clear();
         self.release_finished();
         for output in &mut self.outputs {

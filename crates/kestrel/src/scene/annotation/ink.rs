@@ -48,6 +48,14 @@ struct Job {
     font: String,
 }
 
+impl Ink {
+    pub(super) fn forget_pictures(&mut self) {
+        for layer in &mut self.layers {
+            layer.image = None;
+        }
+    }
+}
+
 impl Job {
     fn render(&self) -> Option<Picture> {
         if matches!(
