@@ -309,12 +309,13 @@ impl State {
     }
 
     pub(crate) fn ink_ready(&mut self) -> Result<(), Error> {
-        let Some(worker) = &mut self.annotation.ink.worker else {
+        let Some(mut worker) = self.annotation.ink.worker.take() else {
             return Ok(());
         };
         worker.signal.read_exact(&mut [0])?;
         worker.busy = false;
         let (job, picture) = worker.done.recv()?;
+        self.annotation.ink.worker = Some(worker);
         if job.generation == self.annotation.ink.layers[job.layer].generation
             && let Some(picture) = picture
         {

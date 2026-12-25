@@ -3,6 +3,7 @@ use crate::activation::Activation;
 use crate::backend::cursor::Theme;
 use crate::capture::Captures;
 use crate::color::Color;
+use crate::event_loop::Faults;
 use crate::motion::Motions;
 use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeThrough, Settings};
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
@@ -121,6 +122,7 @@ pub(crate) struct State {
     pub(crate) recovery: Recovery,
     pub(crate) visuals: crate::visuals::Visuals,
     pub(crate) health: Health,
+    pub(crate) faults: Faults,
     pub(crate) color: Color,
     pub(crate) display_power: DisplayPower,
     pub(crate) workspaces: Workspaces,
@@ -233,6 +235,7 @@ impl State {
             security_contexts: SecurityContexts::default(),
             recovery,
             health,
+            faults: Faults::default(),
             visuals,
             color: Color::default(),
             display_power: DisplayPower::default(),

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::event::epoll::{self, CreateFlags, Event, EventData, EventFlags};
+use rustix::time::Timespec;
 
 use crate::Error;
 
@@ -83,13 +84,17 @@ impl Poller {
         }
     }
 
-    pub(crate) fn wait_into(&mut self, tokens: &mut Vec<u64>) -> Result<(), Error> {
+    pub(crate) fn wait_into(&mut self, tokens: &mut Vec<u64>, settled: bool) -> Result<(), Error> {
+        let at_once = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         loop {
             self.events.clear();
             match epoll::wait(
                 &self.epoll,
                 rustix::buffer::spare_capacity(&mut self.events),
-                None,
+                (!settled).then_some(&at_once),
             ) {
                 Err(rustix::io::Errno::INTR) => continue,
                 result => result?,

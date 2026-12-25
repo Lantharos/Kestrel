@@ -492,7 +492,8 @@ impl State {
         before.next().is_some()
     }
 
-    fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {
+    pub(crate) fn track_frame(&mut self, fence: OwnedFd) -> Result<(), Error> {
+        self.faults.frame_submitted();
         let token = self.poller.own(fence.try_clone()?)?;
         self.frame_tokens.insert(token);
         self.visuals.monitor.submitted(token);

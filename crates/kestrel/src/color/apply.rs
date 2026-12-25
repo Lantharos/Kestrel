@@ -27,8 +27,9 @@ impl State {
                 self.cursor_moved = true;
             }
             let view = self.outputs[index].view;
-            if self.renderer.set_tone(view, tone)? {
-                self.outputs[index].recolored = true;
+            match self.renderer.set_tone(view, tone) {
+                Ok(changed) => self.outputs[index].recolored |= changed,
+                Err(error) => self.survive(Err(error)),
             }
         }
         Ok(())

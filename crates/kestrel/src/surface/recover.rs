@@ -13,7 +13,7 @@ use crate::surface::{Attached, BufferData};
 
 impl State {
     pub(crate) fn recover_gpu(&mut self, backend: &mut Backend) -> Result<(), Error> {
-        eprintln!("kestrel: the GPU was reset, starting over on a new device");
+        eprintln!("kestrel: starting over on a new GPU device");
         self.health.set_recovering(true);
         let lost = self.renderer.recover()?;
         for id in self.renderer.take_retired() {

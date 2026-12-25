@@ -128,9 +128,8 @@ impl State {
         }
         if let Some(output) = self.outputs.iter().find(|output| output.built_in()) {
             let to = turned.unwrap_or(output.placed);
-            if let Err(error) = self.start_turning(to) {
-                eprintln!("kestrel: the display couldn't animate its turn: {error}");
-            }
+            let turning = self.start_turning(to);
+            self.survive(turning);
         }
         self.orientation.turned = turned;
         self.layout_changed();

@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use kestrel_protocols::activation::server::kestrel_activation_v1::KestrelActivationV1;
+use rustix::process::Pid;
 use rustix::time::{
     Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
     timerfd_settime,
@@ -29,6 +30,7 @@ use returning::Returning;
 
 const RESTARTED: &str = "KESTREL_RESTARTED";
 const LOCKED: &str = "locked";
+const SESSION: &str = "session";
 const NOTE_AFTER: Duration = Duration::from_millis(500);
 
 pub(crate) struct Recovery {
@@ -44,6 +46,7 @@ pub(crate) struct Recovery {
     reopener: Option<KestrelActivationV1>,
     pub(crate) locked_before: bool,
     pub(crate) restarted: bool,
+    pub(crate) session: Option<Pid>,
 }
 
 impl Recovery {
@@ -61,14 +64,18 @@ impl Recovery {
             .recursive(true)
             .mode(0o700)
             .create(&folder)?;
-        let restarted = env::var_os(RESTARTED).is_some();
+        let session_note = folder.join(SESSION);
+        let noted = env::var_os(RESTARTED).and_then(|_| fs::read_to_string(&session_note).ok());
         unsafe { env::remove_var(RESTARTED) };
+        let restarted = noted.is_some();
+        let running = noted.and_then(|pid| Pid::from_raw(pid.parse().ok()?));
         let locked = folder.join(LOCKED);
         let (returning, lost, locked_before) = if restarted {
             let (returning, lost) = Returning::after_crash(note::read(&folder), poller);
             (returning, lost, locked.exists())
         } else {
             let _ = fs::remove_file(&locked);
+            let _ = fs::remove_file(&session_note);
             let (returning, lost) = Returning::at_login(if session {
                 session::read(reopen)
             } else {
@@ -95,6 +102,7 @@ impl Recovery {
             reopener: None,
             locked_before,
             restarted,
+            session: running,
         };
         if let Some(left) = recovery.returning.awaiting_for() {
             recovery.arm(left);
@@ -137,6 +145,13 @@ impl Recovery {
         };
         if let Err(error) = noted {
             eprintln!("kestrel: whether the session is locked couldn't be noted: {error}");
+        }
+    }
+
+    pub(crate) fn note_session(&self, command: Option<Pid>) {
+        let pid = command.map_or_else(String::new, |pid| pid.as_raw_nonzero().to_string());
+        if let Err(error) = fs::write(self.folder.join(SESSION), pid) {
+            eprintln!("kestrel: the running session couldn't be noted: {error}");
         }
     }
 

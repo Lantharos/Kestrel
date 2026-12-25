@@ -198,9 +198,9 @@ impl State {
         self.disabled_outputs
             .retain(|disabled| disabled.key != info.key);
         let origin = (self.layout_bounds().x1, 0);
-        self.color.output_added(info.key, info.colord.clone());
         let output = Output::new(info, origin, &self.display, &mut self.renderer)?;
         let key = output.key();
+        self.color.output_added(key, output.info.colord.clone());
         self.outputs.push(output);
         self.handoff.add_output(key);
         self.layout_changed();
@@ -261,13 +261,12 @@ impl State {
         }
         self.display.remove_global::<State>(output.global);
         self.visuals.windows.drop_display(&mut self.renderer, key);
-        self.renderer.destroy_view(output.view)?;
         for surface in self.surfaces.values_mut() {
             surface.outputs.retain(|&entered| entered != key);
         }
         self.close_layers_on(key);
         self.stop_captures(&crate::capture::Source::Output(key));
         self.layout_changed();
-        Ok(())
+        self.renderer.destroy_view(output.view)
     }
 }
