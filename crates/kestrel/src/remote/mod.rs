@@ -227,7 +227,14 @@ impl State {
             if let EisRequest::Bind(bind) = &request {
                 let sizes = self.aim_sizes(&aims);
                 let keymap = self.seat.keymap.as_ref();
-                self.remote.connections[index].bind(bind.capabilities, &aims, &sizes, keymap);
+                let modifiers = self.seat.modifiers;
+                self.remote.connections[index].bind(
+                    bind.capabilities,
+                    &aims,
+                    &sizes,
+                    keymap,
+                    modifiers,
+                );
                 continue;
             }
             injected.extend(self.remote.connections[index].inject(request, &aims, &places, time));
@@ -250,7 +257,7 @@ impl State {
             let aims = self.aims_of(index);
             let sizes = self.aim_sizes(&aims);
             let connection = &mut self.remote.connections[index];
-            connection.update(&aims, &sizes, keymap);
+            connection.update(&aims, &sizes, keymap, self.seat.modifiers);
             connection.flush();
         }
     }
@@ -265,7 +272,14 @@ impl State {
             return;
         };
         for connection in &mut self.remote.connections {
-            connection.change_keymap(keymap);
+            connection.change_keymap(keymap, self.seat.modifiers);
+            connection.flush();
+        }
+    }
+
+    pub(crate) fn remote_modifiers_changed(&self) {
+        for connection in &self.remote.connections {
+            connection.send_modifiers(self.seat.modifiers);
             connection.flush();
         }
     }
