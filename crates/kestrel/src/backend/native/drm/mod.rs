@@ -8,6 +8,7 @@ mod overlay;
 mod present;
 mod report;
 mod scanout;
+mod vblank;
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use head::{Flipped, Head};
 use overlay::Flipping;
 use present::{Presented, Work};
 use report::PlaneLog;
+use vblank::Vblank;
 
 const DEFAULT_CURSOR_SIZE: u64 = 64;
 
@@ -212,10 +214,16 @@ impl Drm {
         let due = Instant::now();
         let keys: Vec<u32> = self.heads.iter().map(Head::key).collect();
         for key in keys {
-            let Some(waiting) = self
-                .head_mut(key)
-                .and_then(|head| head.waiting.take_if(|waiting| waiting.until <= due))
-            else {
+            let Some(head) = self.head_mut(key) else {
+                continue;
+            };
+            if head.vblank_due(due) {
+                events.push(Event::Vblank {
+                    output: key,
+                    time: now(),
+                });
+            }
+            let Some(waiting) = head.waiting.take_if(|waiting| waiting.until <= due) else {
                 continue;
             };
             match waiting.work {
@@ -226,10 +234,6 @@ impl Drm {
                     }
                 }
                 Work::Updates => {}
-                Work::Vblank => events.push(Event::Vblank {
-                    output: key,
-                    time: now(),
-                }),
             }
         }
     }
@@ -238,8 +242,10 @@ impl Drm {
         self.retry.arm(
             self.heads
                 .iter()
-                .filter_map(|head| head.waiting.as_ref())
-                .map(|waiting| waiting.until)
+                .flat_map(|head| {
+                    let waiting = head.waiting.as_ref().map(|waiting| waiting.until);
+                    waiting.into_iter().chain(head.vblank.due())
+                })
                 .min(),
         );
     }
@@ -349,11 +355,12 @@ impl Drm {
                     else {
                         continue;
                     };
-                    head.vblank_requested = false;
-                    events.push(Event::Vblank {
-                        output: head.key(),
-                        time: vblank.time,
-                    });
+                    if head.vblank_passed(vblank.frame) {
+                        events.push(Event::Vblank {
+                            output: head.key(),
+                            time: vblank.time,
+                        });
+                    }
                 }
                 DrmEvent::Unknown(_) => {}
             }
@@ -399,7 +406,8 @@ impl Drm {
 }
 
 fn stop_waiting(head: &mut Head, events: &mut Vec<Event>) {
-    if head.waiting.is_some() {
+    let wanted = std::mem::replace(&mut head.vblank, Vblank::Unwanted) != Vblank::Unwanted;
+    if head.waiting.is_some() || wanted {
         let released = head.stop_waiting();
         events.push(unshown(head.key(), released, Vec::new()));
     }

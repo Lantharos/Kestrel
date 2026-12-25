@@ -13,6 +13,7 @@ use crate::backend::native::drm::mode::display_mode;
 use crate::backend::native::drm::overlay::OverlayPlane;
 use crate::backend::native::drm::present::{Waiting, Work};
 use crate::backend::native::drm::scanout::ClientFramebuffer;
+use crate::backend::native::drm::vblank::Vblank;
 use crate::backend::{DisplayMode, OutputInfo};
 use crate::render::NewTarget;
 
@@ -68,7 +69,7 @@ pub(crate) struct Head {
     pub(super) attempts: u32,
     pub(super) shown: Option<Content>,
     pub(crate) modeset: bool,
-    pub(crate) vblank_requested: bool,
+    pub(super) vblank: Vblank,
     pub(super) cursor_dirty: bool,
     pub(super) vrr: bool,
     pub(crate) wants_vrr: bool,
@@ -128,7 +129,7 @@ impl Head {
             attempts: 0,
             shown: None,
             modeset: true,
-            vblank_requested: false,
+            vblank: Vblank::Unwanted,
             cursor_dirty: false,
             vrr: false,
             wants_vrr: false,
@@ -150,7 +151,7 @@ impl Head {
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.in_flight.is_some() || self.vblank_requested || self.waiting.is_some()
+        self.in_flight.is_some() || self.waiting.is_some()
     }
 
     pub(crate) fn vrr_capable(&self) -> bool {
@@ -277,6 +278,7 @@ impl Head {
         let Some(flip) = self.in_flight.take() else {
             return flipped;
         };
+        self.vblank = Vblank::Unwanted;
         if let Some(blob) = flip.damage_blob {
             let _ = card.destroy_property_blob(blob);
         }
@@ -316,7 +318,7 @@ impl Head {
         let waiting = self.stop_waiting();
         let mut flipped = self.flipped(card);
         flipped.released = flipped.released.or(waiting);
-        self.vblank_requested = false;
+        self.vblank = Vblank::Unwanted;
         self.start_over();
         flipped
     }

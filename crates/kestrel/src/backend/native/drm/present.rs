@@ -2,7 +2,6 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
-use drm::Device as _;
 use drm::control::atomic::AtomicModeReq;
 use drm::control::{AtomicCommitFlags, Device as _, framebuffer};
 use rustix::io::Errno;
@@ -21,7 +20,6 @@ pub(super) enum Work {
     Frame(Presentation),
     Planes,
     Updates,
-    Vblank,
 }
 
 pub(super) struct Waiting {
@@ -248,26 +246,6 @@ impl Head {
             .is_err()
     }
 
-    pub(super) fn request_vblank(&mut self, card: &Card) {
-        if self.busy() || self.modeset || self.asleep {
-            return;
-        }
-        let requested = card.wait_vblank(
-            drm::VblankWaitTarget::Relative(1),
-            drm::VblankWaitFlags::EVENT,
-            self.pipe,
-            u32::from(self.crtc) as usize,
-        );
-        if requested.is_ok() {
-            self.vblank_requested = true;
-        } else {
-            self.waiting = Some(Waiting {
-                work: Work::Vblank,
-                until: Instant::now() + Duration::from_secs(1000) / self.info.refresh.max(1),
-            });
-        }
-    }
-
     pub(super) fn passes(&self, error: &Error) -> bool {
         let Some(code) = error
             .downcast_ref::<io::Error>()
@@ -301,7 +279,7 @@ impl Head {
         self.attempts = 0;
         match self.waiting.take()?.work {
             Work::Frame(frame) => Some((frame.target, frame.release)),
-            Work::Planes | Work::Updates | Work::Vblank => None,
+            Work::Planes | Work::Updates => None,
         }
     }
 }
