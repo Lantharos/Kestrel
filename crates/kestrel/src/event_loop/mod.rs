@@ -166,7 +166,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         handle_events(&mut state, events);
         state.step_access();
         state.step_annotations(&mut annotation_timer);
-        state.apply_colors(&mut backend)?;
+        state.apply_colors(&mut backend);
         if state.workspaces.dirty {
             state.sync_workspaces();
         }
