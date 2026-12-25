@@ -107,7 +107,7 @@ impl State {
             return;
         }
         self.update_constraints();
-        if matches!(self.seat.cursor, Cursor::Surface { .. }) {
+        if matches!(self.seat.cursor, Cursor::Surface { .. }) && !self.cursor_on_plane {
             self.damaged = true;
         }
         if self.update_selection() {
