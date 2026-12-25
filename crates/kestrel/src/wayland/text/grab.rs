@@ -38,26 +38,27 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
 
 impl State {
     pub(super) fn start_keyboard_grab(&mut self, method: &ZwpInputMethodV2, grab: Grab) {
+        let serial = self.next_serial();
+        let Some(method) = self
+            .text
+            .methods
+            .iter_mut()
+            .find(|known| &known.resource == method && !known.auxiliary)
+        else {
+            return;
+        };
         if let Some(keymap) = &self.seat.keymap {
             let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
             grab.keymap(format, keymap.fd.as_fd(), keymap.size);
         }
         grab.repeat_info(self.seat.repeat.0, self.seat.repeat.1);
-        let agent = self
-            .text
-            .methods
-            .iter()
-            .any(|m| &m.resource == method && m.agent);
-        let [depressed, latched, locked, group] = if agent { [0; 4] } else { self.seat.modifiers };
-        grab.modifiers(self.next_serial(), depressed, latched, locked, group);
-        if let Some(method) = self
-            .text
-            .methods
-            .iter_mut()
-            .find(|known| &known.resource == method)
-        {
-            method.grab = Some(grab);
-        }
+        let [depressed, latched, locked, group] = if method.agent {
+            [0; 4]
+        } else {
+            self.seat.modifiers
+        };
+        grab.modifiers(serial, depressed, latched, locked, group);
+        method.grab = Some(grab);
     }
 
     fn release_keyboard_grab(&mut self, grab: &Grab) {

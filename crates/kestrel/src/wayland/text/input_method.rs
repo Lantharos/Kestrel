@@ -22,7 +22,7 @@ struct Pending {
 
 pub(crate) struct Method {
     pub(super) agent: bool,
-    auxiliary: bool,
+    pub(super) auxiliary: bool,
     serial: u32,
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
@@ -101,10 +101,16 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let zwp_input_method_v2::Request::GetInputPopupSurface { id, surface } = request {
-            state.add_input_popup(resource, id, &surface, data_init);
-            return;
-        }
+        let request = match request {
+            zwp_input_method_v2::Request::GetInputPopupSurface { id, surface } => {
+                return state.add_input_popup(resource, id, &surface, data_init);
+            }
+            zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
+                let grab = data_init.init(keyboard, ());
+                return state.start_keyboard_grab(resource, grab);
+            }
+            request => request,
+        };
         let Some(method) = state
             .text
             .methods
@@ -133,12 +139,6 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                 }
                 let agent = method.agent;
                 state.send_to_field(agent, pending.preedit, pending.delete, pending.commit);
-            }
-            zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
-                let grab = data_init.init(keyboard, ());
-                if !method.auxiliary {
-                    state.start_keyboard_grab(resource, grab);
-                }
             }
             zwp_input_method_v2::Request::Destroy => state.forget_method(resource),
             _ => {}
