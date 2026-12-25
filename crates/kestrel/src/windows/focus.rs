@@ -26,6 +26,19 @@ impl Windows {
             })
             .map(|layer| &layer.surface)
     }
+
+    fn next_focus(&self) -> Option<&ObjectId> {
+        let left = self.focused.as_ref().and_then(|id| self.window(id));
+        left.and_then(|window| self.window(window.parent.as_ref()?))
+            .filter(|parent| parent.visible())
+            .or_else(|| {
+                self.stack
+                    .iter()
+                    .filter(|window| window.visible())
+                    .max_by_key(|window| window.focused_at)
+            })
+            .map(|window| &window.surface)
+    }
 }
 
 impl State {
@@ -51,7 +64,12 @@ impl State {
             self.set_urgent(id, false);
         }
         self.windows.focused_layer = None;
+        self.windows.focuses += 1;
+        let turn = self.windows.focuses;
         let previous = std::mem::replace(&mut self.windows.focused, window.clone());
+        if let Some(window) = window.as_ref().and_then(|id| self.windows.window_mut(id)) {
+            window.focused_at = turn;
+        }
         if previous != window {
             let left = previous
                 .as_ref()
@@ -163,15 +181,9 @@ impl State {
             .or_else(chosen_layer)
             .or_else(window);
         if target.is_none()
-            && let Some(top) = self
-                .windows
-                .stack
-                .iter()
-                .rev()
-                .find(|window| window.visible())
-                .map(|window| window.surface.clone())
+            && let Some(next) = self.windows.next_focus().cloned()
         {
-            self.focus(Some(top));
+            self.focus(Some(next));
             return;
         }
         let target = target.map(|target| self.sheet_focus(&target));
