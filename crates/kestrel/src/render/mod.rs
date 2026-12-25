@@ -449,6 +449,13 @@ impl Renderer {
         self.recording == Recording::Uploads
     }
 
+    pub(crate) fn has_room(&self) -> bool {
+        let next = &self.frames[self.current];
+        self.recording != Recording::Idle
+            || next.serial <= self.completed
+            || next.is_done(&self.gpu)
+    }
+
     pub(crate) fn stage_for_next_frame(&mut self) {
         self.flush_copies();
         self.recording = Recording::Uploads;

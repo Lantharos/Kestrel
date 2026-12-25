@@ -241,6 +241,7 @@ impl State {
 
     pub(crate) fn wants_frame(&self, output: u32) -> bool {
         if !self.display_power.on
+            || !self.renderer.has_room()
             || self.output(output).is_some_and(|o| {
                 (!o.damage.is_empty() || o.recolored) && self.renderer.waiting_for_target(o.view)
             })

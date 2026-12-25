@@ -106,6 +106,9 @@ impl State {
             }
             return Ok(());
         }
+        if !self.renderer.has_room() {
+            return Ok(());
+        }
         if self.damaged {
             if !self.scene_due(backend) {
                 return self.stage_uploads();
