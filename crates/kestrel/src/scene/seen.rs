@@ -5,6 +5,22 @@ use crate::scene::Element;
 use crate::state::State;
 use crate::surface::Region;
 
+const SAME_SIZE: f32 = 1.01;
+
+pub(super) fn blend_reach(
+    shown: Area,
+    [_, _, u, v]: [f32; 4],
+    (width, height): (u32, u32),
+    pixel: f32,
+) -> f32 {
+    let texel = (shown.width / (u * width as f32)).max(shown.height / (v * height as f32));
+    if texel <= pixel * SAME_SIZE {
+        0.0
+    } else {
+        (texel - pixel) * 0.5
+    }
+}
+
 impl State {
     pub(super) fn awaiting_frame(&self, output: u32) -> impl Iterator<Item = &ObjectId> {
         let shown = self.output(output);

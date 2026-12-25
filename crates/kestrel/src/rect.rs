@@ -77,15 +77,6 @@ impl Rect {
         }
     }
 
-    pub(crate) fn scale(self, factor: i32) -> Self {
-        Self {
-            x0: self.x0 * factor,
-            y0: self.y0 * factor,
-            x1: self.x1 * factor,
-            y1: self.y1 * factor,
-        }
-    }
-
     pub(crate) fn scale_down(self, divisor: i32) -> Self {
         Self {
             x0: self.x0.div_euclid(divisor),

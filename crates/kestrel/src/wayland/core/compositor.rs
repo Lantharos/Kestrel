@@ -9,6 +9,7 @@ use crate::surface::{Region, Surface};
 use crate::wayland::ClientState;
 
 pub(crate) const VERSION: u32 = 6;
+const MOST_RECTS: usize = 128;
 
 impl GlobalDispatch<wl_compositor::WlCompositor, ()> for State {
     fn bind(
@@ -132,9 +133,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 width,
                 height,
             } => {
-                if pending.damage.len() < 128 {
-                    pending.damage.push(client_damage(x, y, width, height));
-                }
+                add_damage(&mut pending.damage, x, y, width, height);
             }
             wl_surface::Request::DamageBuffer {
                 x,
@@ -142,11 +141,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for State {
                 width,
                 height,
             } => {
-                if pending.buffer_damage.len() < 128 {
-                    pending
-                        .buffer_damage
-                        .push(client_damage(x, y, width, height));
-                }
+                add_damage(&mut pending.buffer_damage, x, y, width, height);
             }
             wl_surface::Request::Frame { callback } => {
                 let callback = data_init.init(callback, ());
@@ -201,6 +196,12 @@ impl Dispatch<wl_callback::WlCallback, ()> for State {
     }
 }
 
-fn client_damage(x: i32, y: i32, width: i32, height: i32) -> Rect {
-    Rect::new(x, y, width, height).intersect(Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4))
+fn add_damage(damage: &mut Vec<Rect>, x: i32, y: i32, width: i32, height: i32) {
+    let rect =
+        Rect::new(x, y, width, height).intersect(Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4));
+    if damage.len() < MOST_RECTS {
+        damage.push(rect);
+    } else if let Some(last) = damage.last_mut() {
+        *last = last.union(rect);
+    }
 }

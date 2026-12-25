@@ -185,6 +185,15 @@ pub(crate) enum BufferData {
     Dmabuf(DmabufBuffer),
 }
 
+impl BufferData {
+    pub(super) fn size(&self) -> (u32, u32) {
+        match self {
+            BufferData::Shm(shm) => shm.size,
+            BufferData::Dmabuf(dmabuf) => dmabuf.params.size,
+        }
+    }
+}
+
 impl Surface {
     pub(super) fn queue_upload(&mut self, damage: Vec<Rect>) {
         self.stalled = false;
@@ -358,12 +367,17 @@ impl State {
                 Some(Content {
                     texture,
                     buffer_size: shm.size,
+                    opaque: shm.format.opaque,
                 })
             }
-            BufferData::Dmabuf(dmabuf) => Some(Content {
-                texture: *self.dmabuf_textures.get(&buffer.id())?,
-                buffer_size: dmabuf.params.size,
-            }),
+            BufferData::Dmabuf(dmabuf) => {
+                let texture = *self.dmabuf_textures.get(&buffer.id())?;
+                Some(Content {
+                    texture,
+                    buffer_size: dmabuf.params.size,
+                    opaque: self.renderer.textures.get(texture).format.opaque,
+                })
+            }
         }
     }
 

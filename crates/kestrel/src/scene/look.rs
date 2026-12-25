@@ -229,6 +229,21 @@ impl Look {
         })
     }
 
+    pub(super) fn sampled(self, rect: Rect, mut changed: impl Iterator<Item = Rect>) -> bool {
+        if self.see_through.is_none() {
+            return false;
+        }
+        let corners = self.frame.intersect(rect).inset(SAMPLE_MARGIN);
+        changed.any(|changed| {
+            let changed = changed.grow(1);
+            [corners.x0, corners.x1].into_iter().any(|x| {
+                [corners.y0.midpoint(corners.y1), corners.y1]
+                    .into_iter()
+                    .any(|y| changed.contains(f64::from(x), f64::from(y)))
+            })
+        })
+    }
+
     pub(crate) fn see_through_draw(self, element: &Element) -> Option<SeeThroughDraw> {
         let look = self.see_through?;
         let rect = element.rect;

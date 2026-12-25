@@ -12,6 +12,7 @@ use crate::scene::{Element, Look, Motion};
 use crate::state::State;
 
 const LONGEST_SIDE: f32 = 8192.0;
+const PIECE: u8 = 10;
 
 struct PendingPiece {
     edge: Option<crate::render::TitlebarEdge>,
@@ -111,7 +112,7 @@ impl Ghost {
             lane: None,
             board: false,
             edge: None,
-            piece: 0,
+            piece: PIECE,
             shaped: None,
             dim: 0.0,
         })

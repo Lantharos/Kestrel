@@ -79,6 +79,11 @@ impl Element {
             axis(y, m.origin.1, m.offset.1, m.scale.1),
         )
     }
+
+    pub(crate) fn live(&self) -> bool {
+        self.piece == 0 && !self.surface.is_null()
+    }
+
     pub(crate) fn origin(&self) -> (i32, i32) {
         (
             self.rect.x0 - self.crop_offset.0,

@@ -4,8 +4,8 @@ use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 use crate::gpu::dmabuf_sync;
-use crate::rect::Rect;
 use crate::state::State;
+use crate::surface::damage::Mapping;
 use crate::surface::{BufferData, Pending};
 
 pub(crate) struct Queued {
@@ -209,34 +209,33 @@ impl State {
             .timing
             .apply(pending.timing, pending.buffer.is_some());
 
-        let scale = surface.scale.max(1);
-        let viewported =
-            surface.viewport_source.is_some() || surface.viewport_destination.is_some();
-        let whole = Rect::new(0, 0, i32::MAX / 4, i32::MAX / 4);
-        let surface_damage =
-            pending
-                .damage
-                .iter()
-                .copied()
-                .chain(pending.buffer_damage.iter().map(|rect| {
-                    if viewported {
-                        whole
-                    } else {
-                        rect.scale_down(scale)
-                    }
-                }));
-        surface.damage.extend(surface_damage);
-        let buffer_damage: Vec<Rect> = pending
-            .buffer_damage
-            .iter()
-            .copied()
-            .chain(
-                pending
-                    .damage
-                    .iter()
-                    .map(|rect| if viewported { whole } else { rect.scale(scale) }),
+        let before = surface.content;
+        let size = match &pending.buffer {
+            Some(buffer) => buffer
+                .as_ref()
+                .and_then(|buffer| buffer.data::<BufferData>())
+                .map(BufferData::size),
+            None => before.map(|content| content.buffer_size),
+        };
+        let mapping = size.map(|size| {
+            Mapping::new(
+                size,
+                surface.scale.max(1),
+                surface.viewport_source,
+                surface.viewport_destination,
             )
-            .collect();
+        });
+        let mut buffer_damage = pending.buffer_damage;
+        if let Some(mapping) = &mapping {
+            surface.damage.extend(
+                buffer_damage
+                    .iter()
+                    .map(|&rect| mapping.to_surface(rect))
+                    .chain(pending.damage.iter().copied())
+                    .filter(|rect| !rect.is_empty()),
+            );
+            buffer_damage.extend(pending.damage.iter().map(|&rect| mapping.to_buffer(rect)));
+        }
 
         let detached = matches!(pending.buffer, Some(None));
         if let Some(buffer) = pending.buffer {
@@ -245,6 +244,14 @@ impl State {
             && matches!(surface.attached, Some(super::Attached::Shm(_)))
         {
             surface.queue_upload(buffer_damage);
+        }
+        if let (Some(before), Some(mapping)) = (before, mapping)
+            && let Some(surface) = self.surfaces.get_mut(id)
+            && surface.content.is_some_and(|now| {
+                (now.buffer_size, now.opaque) != (before.buffer_size, before.opaque)
+            })
+        {
+            surface.damage = vec![mapping.whole()];
         }
         self.apply_children(id);
         self.role_committed(id, detached);

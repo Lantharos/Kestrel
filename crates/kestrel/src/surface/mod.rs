@@ -1,5 +1,6 @@
 mod buffer;
 mod commit;
+mod damage;
 mod destroy;
 mod preview;
 mod recover;
@@ -50,6 +51,7 @@ pub(crate) enum Role {
 pub(crate) struct Content {
     pub(crate) texture: TextureId,
     pub(crate) buffer_size: (u32, u32),
+    pub(crate) opaque: bool,
 }
 
 pub(crate) enum Attached {

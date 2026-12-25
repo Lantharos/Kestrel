@@ -126,11 +126,17 @@ impl Output {
     pub(crate) fn to_physical(&self, rect: Rect) -> Rect {
         let scale = self.scale;
         let rect = rect.translate(-self.origin.0, -self.origin.1);
-        let x0 = (f64::from(rect.x0) * scale).floor() as i32 - 1;
-        let y0 = (f64::from(rect.y0) * scale).floor() as i32 - 1;
-        let x1 = (f64::from(rect.x1) * scale).ceil() as i32 + 1;
-        let y1 = (f64::from(rect.y1) * scale).ceil() as i32 + 1;
-        Rect::new(x0, y0, x1 - x0, y1 - y0)
+        let physical = Rect {
+            x0: (f64::from(rect.x0) * scale).floor() as i32,
+            y0: (f64::from(rect.y0) * scale).floor() as i32,
+            x1: (f64::from(rect.x1) * scale).ceil() as i32,
+            y1: (f64::from(rect.y1) * scale).ceil() as i32,
+        };
+        if scale.fract() == 0.0 {
+            physical
+        } else {
+            physical.grow(1)
+        }
     }
 
     pub(crate) fn damage_all(&mut self) {
