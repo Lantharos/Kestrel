@@ -93,6 +93,7 @@ pub(crate) struct Pipelines {
     pub(crate) set_layout: vk::DescriptorSetLayout,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) surface: vk::Pipeline,
+    pub(crate) solid: vk::Pipeline,
     pub(crate) titlebar: vk::Pipeline,
     pub(crate) finish: vk::Pipeline,
     pub(crate) finish_blend: vk::Pipeline,
@@ -186,6 +187,15 @@ impl Pipelines {
             c"fs_main",
             true,
         );
+        let solid = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_main",
+            false,
+        );
         let titlebar = stages(
             device,
             layout,
@@ -214,7 +224,8 @@ impl Pipelines {
             true,
         );
         unsafe { device.destroy_shader_module(surface_module, None) };
-        let (surface, finish, finish_blend) = (surface?, finish?, finish_blend?);
+        let (surface, solid) = (surface?, solid?);
+        let (finish, finish_blend) = (finish?, finish_blend?);
 
         let blur_module = shader_module(device, BLUR_SPIRV)?;
         let down = stages(
@@ -277,6 +288,7 @@ impl Pipelines {
 
         Ok(Self {
             surface,
+            solid,
             titlebar: titlebar?,
             finish,
             finish_blend,
@@ -299,6 +311,7 @@ impl Pipelines {
         unsafe {
             for pipeline in [
                 self.surface,
+                self.solid,
                 self.titlebar,
                 self.finish,
                 self.finish_blend,

@@ -125,6 +125,15 @@ impl DrawItem {
         }
     }
 
+    fn solid_within(&self, region: Rect) -> bool {
+        let shown = self.destination.rotated_bounds(self.spin).intersect(region);
+        self.effect.is_none()
+            && self
+                .solid
+                .iter()
+                .any(|solid| solid.intersect(shown) == shown)
+    }
+
     pub(crate) fn bounds(&self) -> Rect {
         let content = self.destination.rotated_bounds(self.spin);
         if self.bar

@@ -25,9 +25,16 @@ use crate::rect::{Area, Rect};
 use crate::render::blur::BlurImages;
 use crate::render::glass::Pane;
 use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED};
-use crate::render::texture::{Source, TextureId};
+use crate::render::texture::{ClientFormat, Source, TextureId};
 use crate::render::{DrawItem, Effect, Renderer, Shape};
 use glass::GlassCut;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Alpha {
+    Blended,
+    Ignored,
+    Solid,
+}
 
 pub(crate) struct Draw<'a> {
     pub(super) capturing: bool,
@@ -38,6 +45,16 @@ pub(crate) struct Draw<'a> {
     size: (u32, u32),
     blur: Option<&'a mut BlurImages>,
     bound_pipeline: vk::Pipeline,
+}
+
+impl Alpha {
+    fn of(format: ClientFormat) -> Self {
+        if format.opaque {
+            Self::Ignored
+        } else {
+            Self::Blended
+        }
+    }
 }
 
 impl<'a> Draw<'a> {
@@ -181,6 +198,10 @@ impl<'a> Draw<'a> {
                 .filter(|e| e.backdrop.is_some() && (!self.capturing || e.captured))
             {
                 Some(effect) => self.filtered(image, view, item, effect, region),
+                None if item.solid_within(region) => {
+                    let view = self.renderer.textures.get(item.texture).view;
+                    self.textured(item, view, &[], Alpha::Solid, None);
+                }
                 None => self.texture(item),
             }
         }
@@ -331,7 +352,7 @@ impl<'a> Draw<'a> {
             item,
             texture.view,
             &[],
-            texture.format.opaque,
+            Alpha::of(texture.format),
             item.effect
                 .as_ref()
                 .filter(|e| !self.capturing || e.captured),
@@ -342,7 +363,7 @@ impl<'a> Draw<'a> {
         item: &DrawItem,
         view: vk::ImageView,
         previous: &[vk::ImageView],
-        opaque: bool,
+        alpha: Alpha,
         effect: Option<&Effect>,
     ) {
         let (shape, see_through) = (item.shape, item.see_through);
@@ -365,13 +386,17 @@ impl<'a> Draw<'a> {
                 false,
             );
         } else {
-            let pipeline = self.renderer.pipelines.surface;
+            let pipelines = &self.renderer.pipelines;
+            let pipeline = match alpha {
+                Alpha::Solid => pipelines.solid,
+                Alpha::Blended | Alpha::Ignored => pipelines.surface,
+            };
             self.bind_sources(pipeline, view, view, item.pixelated);
         }
         self.push(bytemuck::bytes_of(&SurfaceDraw {
             output: [size.0 as f32, size.1 as f32],
             opacity: item.opacity,
-            ignore_alpha: if opaque { 1.0 } else { 0.0 },
+            ignore_alpha: if alpha == Alpha::Blended { 0.0 } else { 1.0 },
             destination: if effect.is_some() && (item.bar || size != self.size) {
                 [0., 0., size.0 as f32, size.1 as f32]
             } else {

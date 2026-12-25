@@ -1,7 +1,7 @@
 use ash::vk;
 
 use crate::rect::Rect;
-use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, glass};
+use crate::render::draw::{ATTACHMENT, Alpha, Draw, SAMPLED, glass};
 use crate::render::{DrawItem, Effect};
 
 impl Draw<'_> {
@@ -16,8 +16,8 @@ impl Draw<'_> {
         if self.blur.is_none() && (!item.bar || !effect.passes.is_empty()) {
             if item.bar {
                 let texture = self.renderer.textures.get(item.texture);
-                let (view, opaque) = (texture.view, texture.format.opaque);
-                self.textured(item, view, &[], opaque, None);
+                let (view, alpha) = (texture.view, Alpha::of(texture.format));
+                self.textured(item, view, &[], alpha, None);
             }
             return;
         }
@@ -64,7 +64,13 @@ impl Draw<'_> {
                 size.1 as i32,
             ));
             self.begin(dest, size, partial, Some([0.; 4]));
-            self.textured(item, source, &previous[..index], true, Some(stage));
+            self.textured(
+                item,
+                source,
+                &previous[..index],
+                Alpha::Ignored,
+                Some(stage),
+            );
             unsafe {
                 self.renderer.gpu.device.cmd_end_rendering(self.cmd);
             }
@@ -76,13 +82,25 @@ impl Draw<'_> {
         }
         let pass_count = effect.passes.len();
         if effect.clips.is_empty() {
-            self.textured(item, source, &previous[..pass_count], true, Some(effect));
+            self.textured(
+                item,
+                source,
+                &previous[..pass_count],
+                Alpha::Ignored,
+                Some(effect),
+            );
         } else {
             for rect in &effect.clips {
                 let clip = rect.intersect(region);
                 if !clip.is_empty() {
                     self.scissor(clip);
-                    self.textured(item, source, &previous[..pass_count], true, Some(effect));
+                    self.textured(
+                        item,
+                        source,
+                        &previous[..pass_count],
+                        Alpha::Ignored,
+                        Some(effect),
+                    );
                 }
             }
             self.scissor(region);
