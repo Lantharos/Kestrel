@@ -124,6 +124,7 @@ impl Wm {
                 atoms._NET_WM_STATE_FULLSCREEN,
                 atoms._NET_WM_STATE_HIDDEN,
                 atoms._NET_WM_STATE_FOCUSED,
+                atoms._NET_WM_STATE_MODAL,
                 atoms._NET_WM_MOVERESIZE,
                 atoms._NET_FRAME_EXTENTS,
             ],

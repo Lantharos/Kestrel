@@ -18,6 +18,7 @@ pub(crate) struct X11Window {
     pub(crate) properties: Properties,
     pub(crate) wants_maximized: bool,
     pub(crate) wants_fullscreen: bool,
+    pub(crate) wants_modal: bool,
     pub(crate) edges: Option<u32>,
     pub(crate) net_state: Vec<u32>,
 }
@@ -32,6 +33,7 @@ impl X11Window {
             properties: Properties::default(),
             wants_maximized: false,
             wants_fullscreen: false,
+            wants_modal: false,
             net_state: Vec::new(),
             edges: None,
         }
@@ -68,6 +70,7 @@ pub(crate) struct Properties {
     pub(crate) margins: [i32; 4],
     pub(crate) group: Option<u32>,
     pub(crate) startup: Option<String>,
+    pub(crate) transient_for: Option<u32>,
 }
 
 impl Properties {
@@ -146,6 +149,7 @@ impl Wm {
             AtomEnum::WM_CLASS.into(),
             AtomEnum::WM_HINTS.into(),
             AtomEnum::WM_NORMAL_HINTS.into(),
+            AtomEnum::WM_TRANSIENT_FOR.into(),
             self.atoms.WM_PROTOCOLS,
             self.atoms._MOTIF_WM_HINTS,
             self.atoms._NET_WM_WINDOW_TYPE,
@@ -208,6 +212,9 @@ impl Wm {
                             | Some((WmSizeHintsSpecification::ProgramSpecified, ..))
                     );
                 }
+            }
+            atom if atom == u32::from(AtomEnum::WM_TRANSIENT_FOR) => {
+                properties.transient_for = self.atoms_of(window, atom).first().copied();
             }
             atom if atom == atoms.WM_PROTOCOLS => {
                 let protocols = self.atoms_of(window, atom);

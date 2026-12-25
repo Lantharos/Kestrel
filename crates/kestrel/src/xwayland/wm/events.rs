@@ -70,17 +70,15 @@ impl State {
                     4096,
                 );
                 let properties = wm.read_all(event.window);
-                let fullscreen = state
+                let states: Vec<u32> = state
                     .ok()
                     .and_then(|cookie| cookie.reply().ok())
-                    .is_some_and(|reply| {
-                        reply.value32().is_some_and(|mut atoms| {
-                            atoms.any(|atom| atom == wm.atoms._NET_WM_STATE_FULLSCREEN)
-                        })
-                    });
+                    .and_then(|reply| reply.value32().map(Iterator::collect))
+                    .unwrap_or_default();
                 if let Some(window) = wm.windows.get_mut(&event.window) {
                     window.properties = properties;
-                    window.wants_fullscreen = fullscreen;
+                    window.wants_fullscreen = states.contains(&wm.atoms._NET_WM_STATE_FULLSCREEN);
+                    window.wants_modal = states.contains(&wm.atoms._NET_WM_STATE_MODAL);
                     wm.set_wm_state(event.window, NORMAL_STATE);
                     let _ = wm.connection.map_window(event.window);
                 }
@@ -106,7 +104,7 @@ impl State {
         }
     }
 
-    fn x11_surface(&self, id: u32) -> Option<ObjectId> {
+    pub(crate) fn x11_surface(&self, id: u32) -> Option<ObjectId> {
         self.xwayland.wm.as_ref()?.windows.get(&id)?.surface.clone()
     }
 
@@ -203,6 +201,8 @@ impl State {
         let startup = (window.properties.startup != properties.startup)
             .then(|| properties.startup.clone())
             .flatten();
+        let transient_for = (window.properties.transient_for != properties.transient_for)
+            .then_some(properties.transient_for);
         let framed = properties.framed();
         let logical = properties.logical(window.geometry, space);
         window.properties = properties;
@@ -228,6 +228,10 @@ impl State {
             }
         }
         self.set_decorated(&surface, decorations && framed);
+        if let Some(parent) = transient_for {
+            let parent = parent.and_then(|parent| self.x11_surface(parent));
+            self.set_parent(&surface, parent);
+        }
         if let Some(token) = startup {
             self.activate_with_token(&token, &surface, false);
         }
@@ -316,9 +320,10 @@ impl State {
         let current = surface
             .as_ref()
             .and_then(|surface| self.windows.window(surface))
-            .map_or((x11.wants_maximized, x11.wants_fullscreen), |window| {
-                (window.maximized, window.fullscreen)
-            });
+            .map_or(
+                (x11.wants_maximized, x11.wants_fullscreen, x11.wants_modal),
+                |window| (window.maximized, window.fullscreen, window.modal),
+            );
         let wanted = |current: bool| match data[0] {
             STATE_REMOVE => false,
             STATE_ADD => true,
@@ -329,6 +334,7 @@ impl State {
             name == atoms._NET_WM_STATE_MAXIMIZED_VERT || name == atoms._NET_WM_STATE_MAXIMIZED_HORZ
         });
         let fullscreen = names.contains(&atoms._NET_WM_STATE_FULLSCREEN);
+        let modal = names.contains(&atoms._NET_WM_STATE_MODAL);
         let maximized = if maximize {
             wanted(current.0)
         } else {
@@ -339,11 +345,16 @@ impl State {
         } else {
             current.1
         };
+        let blocking = if modal { wanted(current.2) } else { current.2 };
+        x11.wants_modal = blocking;
         x11.wants_maximized = maximized;
         x11.wants_fullscreen = fullscreened;
         let Some(surface) = surface else {
             return;
         };
+        if modal {
+            self.set_modal(&surface, blocking);
+        }
         if maximize {
             self.set_maximized(&surface, maximized);
         }

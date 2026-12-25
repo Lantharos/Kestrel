@@ -53,14 +53,15 @@ impl State {
         window.pid = wm.process_of(id).map(|process| process.pid);
         window.launched = wm.inputs_of(id);
         window.x11_dialog = properties.dialog;
+        window.modal = x11.wants_modal;
         let startup = properties.startup.clone();
+        let transient_for = properties.transient_for;
         let class = properties.class.clone();
-        let (maximized, fullscreen) = (
-            x11.wants_maximized,
-            x11.wants_fullscreen || (crate::confinement::kiosk() && !properties.dialog),
-        );
+        let (maximized, fullscreen) = (x11.wants_maximized, x11.wants_fullscreen);
         self.set_role(&surface, Role::Toplevel);
         self.windows.stack.insert(0, window);
+        let parent = transient_for.and_then(|parent| self.x11_surface(parent));
+        self.set_parent(&surface, parent);
         self.describe_window(&surface, None, Some(class));
         if let Some(token) = startup {
             self.activate_with_token(&token, &surface, false);
@@ -68,7 +69,7 @@ impl State {
         if maximized {
             self.set_maximized(&surface, true);
         }
-        if fullscreen {
+        if fullscreen || (crate::confinement::kiosk() && !self.opens_as_dialog(&surface)) {
             self.set_fullscreen(&surface, true, None);
         }
         if self

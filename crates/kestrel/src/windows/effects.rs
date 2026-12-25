@@ -3,14 +3,11 @@ use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
-use crate::windows::{Shell, Window};
+use crate::windows::Window;
 
 impl Window {
     pub(crate) fn dialog(&self) -> bool {
-        match self.shell {
-            Shell::Xdg { .. } => self.parent.is_some(),
-            Shell::X11(_) => self.x11_dialog,
-        }
+        self.parent.is_some() || self.x11_dialog
     }
 }
 

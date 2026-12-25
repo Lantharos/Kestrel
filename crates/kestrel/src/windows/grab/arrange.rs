@@ -28,8 +28,7 @@ impl Window {
     fn can_tile(&self) -> bool {
         self.listed()
             && !self.modal
-            && !self.x11_dialog
-            && self.parent.is_none()
+            && !self.dialog()
             && self.sheet.is_none()
             && (self.max_size.0 == 0 || self.max_size.0 > self.min_size.0)
             && (self.max_size.1 == 0 || self.max_size.1 > self.min_size.1)
