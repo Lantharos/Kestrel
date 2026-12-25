@@ -206,7 +206,7 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
     fn destroyed(state: &mut Self, _: ClientId, resource: &ExtImageCopyCaptureFrameV1, _: &()) {
         for session in &mut state.captures.sessions {
             if let Some(frame) = session.frame.take_if(|frame| frame.resource == *resource) {
-                session.damage.extend(frame.damage);
+                session.take_back(frame);
             }
         }
     }

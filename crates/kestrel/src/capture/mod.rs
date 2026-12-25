@@ -127,6 +127,11 @@ impl Session {
         self.paints_cursor
     }
 
+    pub(crate) fn take_back(&mut self, frame: Frame) {
+        self.dirty |= matches!(frame.phase, Phase::Copying(_) | Phase::Writing);
+        self.damage.extend(frame.damage);
+    }
+
     fn format(&self) -> Format {
         match (&self.source, self.kind) {
             (Source::Output(_) | Source::Area(..), Kind::Picture) => Format::Xrgb8888,

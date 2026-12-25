@@ -333,6 +333,6 @@ fn waiting(session: &Session) -> bool {
 fn fail(session: &mut Session, reason: FailureReason) {
     if let Some(frame) = session.frame.take() {
         frame.resource.failed(reason);
-        session.damage.extend(frame.damage);
+        session.take_back(frame);
     }
 }
