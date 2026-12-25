@@ -144,10 +144,6 @@ impl State {
             LISTENING => self.start_xwayland(),
             READY => self.xwayland_ready(),
             EXITED if self.xwayland.process.is_some() => Err("it stopped by itself".into()),
-            CONNECTION => {
-                self.dispatch_x11();
-                Ok(())
-            }
             SESSION => {
                 if let Some(loading) = self.xwayland.loading.take() {
                     self.xwayland.session = loading.finish();
@@ -277,7 +273,7 @@ impl State {
         }
     }
 
-    fn dispatch_x11(&mut self) {
+    pub(crate) fn dispatch_x11(&mut self) {
         while let Some(wm) = self.xwayland.wm.as_mut() {
             match wm.connection.poll_for_event() {
                 Ok(Some(event)) => self.x11_event(event),

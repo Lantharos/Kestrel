@@ -291,6 +291,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 }
             }
         }
+        state.dispatch_x11();
     }
     if let Some((mut child, _)) = session {
         if let Some(status) = child.try_wait()? {
