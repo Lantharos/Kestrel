@@ -26,6 +26,7 @@ x11rb::atom_manager! {
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_NORMAL,
         _NET_WM_WINDOW_TYPE_DIALOG,
+        _NET_WM_WINDOW_TYPE_UTILITY,
         _NET_FRAME_EXTENTS,
         _MOTIF_WM_HINTS,
         _GTK_FRAME_EXTENTS,

@@ -94,6 +94,7 @@ pub(crate) struct Window {
     pub(crate) parent: Option<ObjectId>,
     pub(crate) told: Option<(i32, u32)>,
     pub(crate) x11_dialog: bool,
+    pub(crate) x11_utility: bool,
     pub(crate) modal: bool,
 }
 
@@ -159,6 +160,7 @@ impl Window {
             parent: None,
             told: None,
             x11_dialog: false,
+            x11_utility: false,
             modal: false,
         }
     }

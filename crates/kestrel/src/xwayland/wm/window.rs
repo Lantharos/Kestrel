@@ -54,6 +54,7 @@ pub(crate) struct Properties {
     pub(crate) decorations: bool,
     pub(crate) normal: bool,
     pub(crate) dialog: bool,
+    pub(crate) utility: bool,
     pub(crate) delete: bool,
     pub(crate) take_focus: bool,
     pub(crate) ping: bool,
@@ -125,6 +126,7 @@ impl Wm {
             decorations: true,
             normal: true,
             dialog: false,
+            utility: false,
             input: true,
             ..Properties::default()
         };
@@ -218,6 +220,7 @@ impl Wm {
             atom if atom == atoms._NET_WM_WINDOW_TYPE => {
                 let kind = self.atoms_of(window, atom).first().copied();
                 properties.dialog = kind == Some(atoms._NET_WM_WINDOW_TYPE_DIALOG);
+                properties.utility = kind == Some(atoms._NET_WM_WINDOW_TYPE_UTILITY);
                 properties.normal = properties.dialog
                     || kind.is_none_or(|kind| kind == atoms._NET_WM_WINDOW_TYPE_NORMAL);
             }
