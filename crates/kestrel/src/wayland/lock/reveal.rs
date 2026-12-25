@@ -6,7 +6,7 @@ use crate::state::State;
 use crate::wayland::{ClientState, unconfined};
 
 pub(super) fn create_globals(display: &DisplayHandle) {
-    display.create_global::<State, KestrelLockManagerV1, ()>(4, ());
+    display.create_global::<State, KestrelLockManagerV1, ()>(5, ());
 }
 
 impl GlobalDispatch<KestrelLockManagerV1, ()> for State {

@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_lock_manager_v1" version="4">
+  <interface name="kestrel_lock_manager_v1" version="5">
     <description summary="animate a session lock away">
       A lock screen made with ext_session_lock_v1 can only cover the session
       until it unlocks, so it can't fade itself away to reveal it. Once it
@@ -81,6 +81,14 @@
       <description summary="the kiosk has been idle since a visitor used it">
         The guard should ask the kiosk service to start a fresh session.
       </description>
+    </event>
+    <event name="locked" since="5">
+      <description summary="whether the session is locked">
+        Sent once the manager is bound, and each time the session locks or
+        unlocks. The session stays locked while no lock screen holds the
+        lock and while it is revealed behind one.
+      </description>
+      <arg name="locked" type="uint" summary="1 while the session is locked, 0 otherwise"/>
     </event>
   </interface>
 </protocol>

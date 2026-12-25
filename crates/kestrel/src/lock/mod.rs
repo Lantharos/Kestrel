@@ -8,6 +8,7 @@ use wayland_server::backend::{ClientId, ObjectId};
 pub(crate) use surface::LockSurface;
 
 const ABANDONED: u32 = 2;
+const LOCKED: u32 = 5;
 
 use crate::backend::TouchEvent;
 use crate::state::State;
@@ -38,6 +39,18 @@ impl Lock {
             .find(|surface| surface.surface == *id)
     }
 
+    fn tell(&self, manager: &KestrelLockManagerV1) {
+        if manager.version() >= LOCKED {
+            manager.locked(u32::from(self.locked));
+        }
+    }
+
+    fn tell_managers(&self) {
+        for manager in &self.managers {
+            self.tell(manager);
+        }
+    }
+
     pub(crate) fn shown(&self) -> impl Iterator<Item = &LockSurface> {
         self.surfaces.iter().filter(|surface| surface.mapped)
     }
@@ -63,6 +76,8 @@ impl State {
         self.recovery.note_locked(true);
         if taking_over {
             self.announce_lock();
+        } else {
+            self.lock.tell_managers();
         }
         self.windows.grab = None;
         self.clear_drag_lifts();
@@ -86,6 +101,7 @@ impl State {
             managers: std::mem::take(&mut self.lock.managers),
             ..Lock::default()
         };
+        self.lock.tell_managers();
         for layer in &mut self.windows.layers {
             layer.over_lock = false;
         }
@@ -110,6 +126,7 @@ impl State {
         if manager.version() < ABANDONED {
             return;
         }
+        self.lock.tell(&manager);
         if self.lock.locked && self.lock.owner.is_none() {
             manager.abandoned();
         }
