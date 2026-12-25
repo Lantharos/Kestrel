@@ -73,6 +73,7 @@ pub(crate) struct Window {
     pub(crate) min_size: (i32, i32),
     pub(crate) max_size: (i32, i32),
     pub(crate) minimized: bool,
+    parent_minimized: bool,
     pub(crate) icon: Option<(ObjectId, Rect)>,
     pub(crate) listing: Listing,
     pub(crate) decorated: bool,
@@ -137,6 +138,7 @@ impl Window {
             min_size: (0, 0),
             max_size: (0, 0),
             minimized: false,
+            parent_minimized: false,
             icon: None,
             listing: Listing {
                 identifier,
@@ -169,7 +171,11 @@ impl Window {
     }
 
     pub(crate) fn visible(&self) -> bool {
-        self.mapped && !self.minimized && !self.away && !self.parked
+        self.mapped && !self.hidden() && !self.away && !self.parked
+    }
+
+    pub(crate) fn hidden(&self) -> bool {
+        self.minimized || self.parent_minimized
     }
 
     pub(crate) fn listed(&self) -> bool {

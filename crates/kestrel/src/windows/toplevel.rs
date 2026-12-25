@@ -119,8 +119,8 @@ impl State {
         if maximize {
             self.open_maximized(id, usable);
         }
-        let away = self.windows.window(id).is_some_and(|window| window.away);
-        if !away && self.may_focus_new(id) {
+        let shown = self.windows.window(id).is_some_and(Window::visible);
+        if shown && self.may_focus_new(id) {
             self.focus(Some(id.clone()));
         } else {
             self.open_behind_focus(id);
@@ -144,10 +144,11 @@ impl State {
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
-        let shown = !window.minimized && !window.away;
+        let shown = !window.hidden() && !window.away;
         window.mapped = false;
         window.suspended = false;
         window.minimized = false;
+        self.windows.hide_with_parents();
         self.forget_motions(id);
         if shown
             && let Some(depth) = self

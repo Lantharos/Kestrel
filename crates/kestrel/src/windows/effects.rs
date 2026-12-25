@@ -42,12 +42,10 @@ impl State {
         if window.fullscreen || frame == output {
             return None;
         }
-        Some(self.icon_rect(id).unwrap_or(Rect::new(
-            output.x0 + output.width() / 2,
-            output.y1,
-            0,
-            0,
-        )))
+        let icon = std::iter::once(window)
+            .chain(self.windows.ancestors(window))
+            .find_map(|window| self.icon_rect(&window.surface));
+        Some(icon.unwrap_or(Rect::new(output.x0 + output.width() / 2, output.y1, 0, 0)))
     }
 
     fn icon_rect(&self, id: &ObjectId) -> Option<Rect> {

@@ -171,7 +171,7 @@ impl State {
                 let owner = self.windows.root_of(&root);
                 let window = self.windows.window(&owner)?;
                 (window.mapped
-                    && !window.minimized
+                    && !window.hidden()
                     && !window.parked
                     && (window.tandem
                         || window.tandem_home.is_some()

@@ -79,7 +79,7 @@ impl State {
             );
             flags.set(
                 kestrel_toplevel_control_v1::State::Minimized,
-                window.minimized,
+                window.hidden(),
             );
             flags.set(
                 kestrel_toplevel_control_v1::State::Decorated,

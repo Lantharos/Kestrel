@@ -132,6 +132,7 @@ impl State {
                 }
             }
             WorkspaceKey::Move(target) => {
+                let window = window.map(|id| self.windows.blocked_by(&id));
                 let Some(window) = window.filter(|id| {
                     self.windows
                         .window(id)
@@ -143,10 +144,7 @@ impl State {
                     return;
                 };
                 let target = self.workspaces.ids[index];
-                self.windows
-                    .window_mut(&window)
-                    .expect("checked above")
-                    .workspace = target;
+                self.move_family(&window, target);
                 self.switch_workspace(index, true);
                 if self.workspaces.slide.is_some() {
                     self.workspaces.moving = Some(window.clone());

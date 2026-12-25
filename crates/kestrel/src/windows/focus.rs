@@ -1,8 +1,7 @@
 use wayland_server::backend::ObjectId;
 
-use crate::motion::Kind;
 use crate::state::State;
-use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Windows};
+use crate::windows::{KEYBOARD_EXCLUSIVE, LAYER_TOP, Window, Windows};
 
 impl Windows {
     pub(crate) fn exclusive_focus(&self) -> Option<&ObjectId> {
@@ -127,11 +126,7 @@ impl State {
             return;
         };
         window.parked = false;
-        let restored = std::mem::replace(&mut window.minimized, false);
-        if restored {
-            self.animate(id, Kind::Restore);
-            self.window_state_changed(id);
-        }
+        self.restore_with_parents(id);
         self.focus(Some(id.clone()));
         self.check_alive(id);
     }
@@ -140,21 +135,14 @@ impl State {
         if crate::confinement::kiosk() {
             return;
         }
-        let Some(window) = self.windows.window_mut(id) else {
-            return;
-        };
-        if window.minimized {
-            return;
-        }
-        let shown = window.visible();
-        window.minimized = true;
-        if shown {
-            self.animate(id, Kind::Minimize);
-        }
-        if self.windows.focused.as_ref() == Some(id) {
+        self.set_minimized(&self.windows.blocked_by(id), true);
+        let focused = self.windows.focused.as_ref();
+        if focused
+            .and_then(|id| self.windows.window(id))
+            .is_some_and(Window::hidden)
+        {
             self.focus(None);
         }
-        self.window_state_changed(id);
     }
 
     pub(crate) fn refocus(&mut self) {

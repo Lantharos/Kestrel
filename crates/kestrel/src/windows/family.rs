@@ -2,6 +2,7 @@ use std::iter::successors;
 
 use wayland_server::backend::ObjectId;
 
+use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::{Window, Windows};
@@ -83,6 +84,45 @@ impl Windows {
             .unwrap_or(depth)
     }
 
+    pub(crate) fn blocked_by(&self, id: &ObjectId) -> ObjectId {
+        self.lineage(id)
+            .map(|index| &self.stack[index])
+            .find(|window| !window.modal || window.parent.is_none())
+            .map_or_else(|| id.clone(), |window| window.surface.clone())
+    }
+
+    pub(crate) fn belongs_to(&self, window: &Window, ancestor: &ObjectId) -> bool {
+        window.surface == *ancestor
+            || self
+                .ancestors(window)
+                .any(|window| window.surface == *ancestor)
+    }
+
+    pub(crate) fn ancestors(&self, window: &Window) -> impl Iterator<Item = &Window> {
+        window
+            .parent
+            .iter()
+            .flat_map(|parent| self.lineage(parent))
+            .map(|index| &self.stack[index])
+    }
+
+    pub(crate) fn family(&self, id: &ObjectId) -> Vec<ObjectId> {
+        self.stack
+            .iter()
+            .filter(|window| self.belongs_to(window, id))
+            .map(|window| window.surface.clone())
+            .collect()
+    }
+
+    pub(super) fn hide_with_parents(&mut self) {
+        for index in 0..self.stack.len() {
+            let hidden = self
+                .ancestors(&self.stack[index])
+                .any(|parent| parent.minimized);
+            self.stack[index].parent_minimized = hidden;
+        }
+    }
+
     pub(crate) fn blocking_dialog(&self, id: &ObjectId) -> Option<&ObjectId> {
         self.stack
             .iter()
@@ -114,6 +154,7 @@ impl State {
             return;
         }
         window.parent_frame = None;
+        self.windows.hide_with_parents();
         if let Some(previous) = previous {
             self.dim_behind_dialogs(&previous);
         }
@@ -128,6 +169,50 @@ impl State {
             window.modal = modal;
             window.parent_frame = None;
             self.family_changed(id);
+        }
+    }
+
+    pub(crate) fn set_minimized(&mut self, id: &ObjectId, minimized: bool) {
+        if self
+            .windows
+            .window(id)
+            .is_none_or(|window| window.minimized == minimized)
+        {
+            return;
+        }
+        let shown: Vec<_> = self
+            .windows
+            .family(id)
+            .into_iter()
+            .filter_map(|member| {
+                let shown = self.windows.window(&member)?.visible();
+                Some((member, shown))
+            })
+            .collect();
+        self.windows
+            .window_mut(id)
+            .expect("checked above")
+            .minimized = minimized;
+        self.windows.hide_with_parents();
+        for (member, shown) in shown {
+            let shows = self.windows.window(&member).is_some_and(Window::visible);
+            if shows != shown {
+                self.animate(&member, if shows { Kind::Restore } else { Kind::Minimize });
+            }
+            self.window_state_changed(&member);
+        }
+    }
+
+    pub(super) fn restore_with_parents(&mut self, id: &ObjectId) {
+        let minimized: Vec<_> = self
+            .windows
+            .lineage(id)
+            .map(|index| &self.windows.stack[index])
+            .filter(|window| window.minimized)
+            .map(|window| window.surface.clone())
+            .collect();
+        for window in minimized {
+            self.set_minimized(&window, false);
         }
     }
 

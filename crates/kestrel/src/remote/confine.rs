@@ -58,7 +58,7 @@ impl State {
             return Some(Reason::Elsewhere);
         }
         if !self.windows.window(window).is_some_and(|w| {
-            (w.visible() || (w.tandem_home.is_some() && w.mapped && !w.minimized && !w.parked))
+            (w.visible() || (w.tandem_home.is_some() && w.mapped && !w.hidden() && !w.parked))
                 && !w.tandem
         }) {
             return Some(Reason::Elsewhere);

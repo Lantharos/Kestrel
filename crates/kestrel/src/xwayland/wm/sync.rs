@@ -165,7 +165,7 @@ fn net_state(atoms: &Atoms, window: &Window) -> ([u32; 7], usize) {
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_VERT),
         (window.maximized, atoms._NET_WM_STATE_MAXIMIZED_HORZ),
         (window.fullscreen, atoms._NET_WM_STATE_FULLSCREEN),
-        (window.minimized, atoms._NET_WM_STATE_HIDDEN),
+        (window.hidden(), atoms._NET_WM_STATE_HIDDEN),
         (window.activated, atoms._NET_WM_STATE_FOCUSED),
         (window.urgent, atoms._NET_WM_STATE_DEMANDS_ATTENTION),
         (window.modal, atoms._NET_WM_STATE_MODAL),

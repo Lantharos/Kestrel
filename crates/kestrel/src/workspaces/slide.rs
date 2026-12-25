@@ -144,7 +144,7 @@ impl State {
     }
 
     pub(crate) fn slide_shift(&self, window: &Window) -> Option<f32> {
-        if !window.mapped || window.minimized || window.parked {
+        if !window.mapped || window.hidden() || window.parked {
             return None;
         }
         let Some(slide) = &self.workspaces.slide else {
@@ -162,7 +162,12 @@ impl State {
     }
 
     pub(crate) fn slides_still(&self, window: &Window) -> bool {
-        self.everywhere(window) || self.workspaces.moving.as_ref() == Some(&window.surface)
+        self.everywhere(window)
+            || self
+                .workspaces
+                .moving
+                .as_ref()
+                .is_some_and(|moving| self.windows.belongs_to(window, moving))
     }
 
     pub(crate) fn slide_opacity(&self, window: &ObjectId) -> f32 {

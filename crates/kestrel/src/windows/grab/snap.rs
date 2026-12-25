@@ -250,12 +250,9 @@ impl State {
             else {
                 continue;
             };
-            let mut raised = self.windows.stack.remove(index);
-            let restored = std::mem::take(&mut raised.minimized);
+            let raised = self.windows.stack.remove(index);
             self.windows.stack.push(raised);
-            if restored {
-                self.window_state_changed(&member);
-            }
+            self.set_minimized(&member, false);
         }
     }
 }
