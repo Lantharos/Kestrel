@@ -19,6 +19,7 @@ pub(crate) use corners::Corners;
 pub(crate) use drag::{Drag, DragSource, Target};
 pub(crate) use gesture::Gestures;
 pub(crate) use idle::Idle;
+pub(crate) use keyboard::send_keymap;
 pub(crate) use pointer::AxisEvent;
 pub(crate) use sources::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
 pub(crate) use swipe::ShellSwipe;
@@ -37,8 +38,11 @@ use wayland_protocols::ext::data_control::v1::server::{
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::{
-    wl_data_device::WlDataDevice, wl_data_source::WlDataSource, wl_keyboard::WlKeyboard,
-    wl_pointer::WlPointer, wl_seat::WlSeat,
+    wl_data_device::WlDataDevice,
+    wl_data_source::WlDataSource,
+    wl_keyboard::{KeymapFormat, WlKeyboard},
+    wl_pointer::WlPointer,
+    wl_seat::WlSeat,
 };
 
 use crate::state::{CursorRequest, State};
@@ -119,6 +123,12 @@ pub(crate) struct Keymap {
     pub(crate) format: u32,
     pub(crate) fd: OwnedFd,
     pub(crate) size: u32,
+}
+
+impl Keymap {
+    pub(crate) fn known_format(&self) -> KeymapFormat {
+        KeymapFormat::try_from(self.format).unwrap_or(KeymapFormat::XkbV1)
+    }
 }
 
 pub(crate) struct Seat {

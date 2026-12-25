@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::seat::{Keymap, keyboard::send_keymap};
+use crate::seat::{Keymap, send_keymap};
 use crate::state::State;
 use std::fmt::Write;
 use std::time::Instant;

@@ -1,14 +1,12 @@
-use std::os::fd::AsFd;
-
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
     zwp_virtual_keyboard_manager_v1::{self, ZwpVirtualKeyboardManagerV1},
     zwp_virtual_keyboard_v1::{self, Error, ZwpVirtualKeyboardV1},
 };
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard};
+use wayland_server::protocol::wl_keyboard::KeyState;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
-use crate::seat::Keymap;
+use crate::seat::{Keymap, send_keymap};
 use crate::state::State;
 use crate::wayland::unconfined;
 
@@ -236,6 +234,14 @@ impl State {
                 send_keymap(keyboard, keymap);
             }
         }
+        let serial = self.next_serial();
+        let Some(focus) = &self.seat.keyboard_focus else {
+            return;
+        };
+        let [depressed, latched, locked, group] = self.seat.modifiers;
+        for keyboard in self.seat.keyboards_for(focus) {
+            keyboard.modifiers(serial, depressed, latched, locked, group);
+        }
     }
 
     fn virtual_key(&mut self, time: u32, key: u32, pressed: bool) {
@@ -262,9 +268,4 @@ impl State {
             keyboard.modifiers(serial, depressed, latched, locked, group);
         }
     }
-}
-
-fn send_keymap(keyboard: &WlKeyboard, keymap: &Keymap) {
-    let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
-    keyboard.keymap(format, keymap.fd.as_fd(), keymap.size);
 }

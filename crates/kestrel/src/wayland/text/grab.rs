@@ -4,7 +4,7 @@ use wayland_protocols_misc::zwp_input_method_v2::server::zwp_input_method_keyboa
     self, ZwpInputMethodKeyboardGrabV2,
 };
 use wayland_protocols_misc::zwp_input_method_v2::server::zwp_input_method_v2::ZwpInputMethodV2;
-use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat};
+use wayland_server::protocol::wl_keyboard::KeyState;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle};
 
 use crate::state::State;
@@ -48,8 +48,7 @@ impl State {
             return;
         };
         if let Some(keymap) = &self.seat.keymap {
-            let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
-            grab.keymap(format, keymap.fd.as_fd(), keymap.size);
+            grab.keymap(keymap.known_format(), keymap.fd.as_fd(), keymap.size);
         }
         grab.repeat_info(self.seat.repeat.0, self.seat.repeat.1);
         let [depressed, latched, locked, group] = if method.agent {
@@ -104,14 +103,13 @@ impl State {
         let Some(keymap) = &self.seat.keymap else {
             return;
         };
-        let format = KeymapFormat::try_from(keymap.format).unwrap_or(KeymapFormat::XkbV1);
         for grab in self
             .text
             .methods
             .iter()
             .filter_map(|method| method.grab.as_ref())
         {
-            grab.keymap(format, keymap.fd.as_fd(), keymap.size);
+            grab.keymap(keymap.known_format(), keymap.fd.as_fd(), keymap.size);
         }
     }
 }
