@@ -4,6 +4,7 @@ mod foreign;
 mod layer;
 mod popup;
 mod swipes;
+mod tag;
 mod toplevel;
 
 use std::sync::Mutex;
@@ -30,6 +31,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, ZxdgDecorationManagerV1, ()>(1, ());
     swipes::create_global(display);
     foreign::create_globals(display);
+    tag::create_global(display);
     display.create_global::<State, wayland_protocols::xdg::dialog::v1::server::xdg_wm_dialog_v1::XdgWmDialogV1, ()>(1, ());
 }
 

@@ -1,12 +1,14 @@
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
 
+use super::lost::{LostApp, lost_apps};
 use super::note::SavedWindow;
 use super::processes::Processes;
+use super::session::Recorded;
 use crate::poller::Poller;
 use crate::state::State;
+use crate::wayland::toplevels::Listing;
 use crate::windows::Window;
 
 const RETURN_WITHIN: Duration = Duration::from_secs(60);
@@ -14,32 +16,46 @@ const RETURN_WITHIN: Duration = Duration::from_secs(60);
 pub(crate) struct Returning {
     awaited: Vec<SavedWindow>,
     claimed: Vec<Option<ObjectId>>,
+    gone: Vec<SavedWindow>,
     until: Instant,
     processes: Processes,
 }
 
 impl Returning {
-    pub(super) fn after_crash(saved: Vec<SavedWindow>, poller: &mut Poller) -> (Self, Vec<String>) {
+    pub(super) fn after_crash(
+        saved: Vec<SavedWindow>,
+        poller: &mut Poller,
+    ) -> (Self, Vec<LostApp>) {
         let mut processes = Processes::default();
         let (awaited, gone): (Vec<_>, Vec<_>) = saved
             .into_iter()
             .partition(|saved| processes.watch(saved.pid, poller));
-        let lost = lost_apps(gone, &awaited);
-        let returning = Self {
+        let mut returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
+            gone,
             until: Instant::now() + RETURN_WITHIN,
             processes,
         };
+        let lost = returning.lost();
         (returning, lost)
     }
 
-    pub(super) fn at_login(awaited: Vec<SavedWindow>) -> (Self, Vec<String>) {
-        let mut lost = lost_apps(awaited.clone(), &[]);
-        lost.retain(|id| !super::session::autostarts(id));
+    pub(super) fn at_login(recorded: Vec<Recorded>) -> (Self, Vec<LostApp>) {
+        let gone: Vec<_> = recorded
+            .iter()
+            .map(|window| (window.copy, &window.placement))
+            .collect();
+        let mut lost = lost_apps(&gone);
+        lost.retain(|app| !super::session::autostarts(&app.app_id));
+        let awaited: Vec<SavedWindow> = recorded
+            .into_iter()
+            .map(|window| SavedWindow::at_login(window.placement))
+            .collect();
         let returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
+            gone: Vec::new(),
             until: Instant::now() + RETURN_WITHIN,
             processes: Processes::default(),
         };
@@ -50,6 +66,7 @@ impl Returning {
         Self {
             awaited: Vec::new(),
             claimed: Vec::new(),
+            gone: Vec::new(),
             until: Instant::now(),
             processes: Processes::default(),
         }
@@ -60,19 +77,35 @@ impl Returning {
         *self = Self::none();
     }
 
-    fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<String>> {
+    fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<LostApp>> {
         let pid = self.processes.ended(token, poller)?;
-        let mut gone = Vec::new();
         let mut index = 0;
         while index < self.awaited.len() {
             if self.claimed[index].is_none() && self.awaited[index].pid == pid {
-                gone.push(self.awaited.remove(index));
+                self.gone.push(self.awaited.remove(index));
                 self.claimed.remove(index);
             } else {
                 index += 1;
             }
         }
-        Some(lost_apps(gone, &self.awaited))
+        Some(self.lost())
+    }
+
+    fn lost(&mut self) -> Vec<LostApp> {
+        let awaited = &self.awaited;
+        let lost: Vec<SavedWindow> = self
+            .gone
+            .extract_if(.., |gone| {
+                !awaited
+                    .iter()
+                    .any(|saved| saved.placement.app_id == gone.placement.app_id)
+            })
+            .collect();
+        let windows: Vec<_> = lost
+            .iter()
+            .map(|saved| (saved.pid, &saved.placement))
+            .collect();
+        lost_apps(&windows)
     }
 
     fn awaits_process(&self, pid: i32) -> bool {
@@ -95,25 +128,13 @@ impl Returning {
         &mut self,
         id: &ObjectId,
         pid: i32,
-        app_id: &str,
-        title: &str,
+        listing: &Listing,
         poller: &mut Poller,
     ) -> Option<usize> {
         if !self.awaiting() {
             return None;
         }
-        let open = |index: &usize| {
-            let saved = &self.awaited[*index];
-            self.claimed[*index].is_none()
-                && (saved.pid == 0 || saved.pid == pid)
-                && saved.placement.app_id == app_id
-        };
-        let candidates: Vec<usize> = (0..self.awaited.len()).filter(open).collect();
-        let index = candidates
-            .iter()
-            .copied()
-            .find(|index| self.awaited[*index].title == title)
-            .or(candidates.first().copied())?;
+        let index = self.place_for(pid, listing)?;
         self.claimed[index] = Some(id.clone());
         if !self.awaits_process(pid) {
             self.processes.forget(pid, poller);
@@ -121,28 +142,30 @@ impl Returning {
         Some(index)
     }
 
+    fn place_for(&self, pid: i32, listing: &Listing) -> Option<usize> {
+        (0..self.awaited.len())
+            .filter(|index| {
+                let saved = &self.awaited[*index];
+                self.claimed[*index].is_none()
+                    && (saved.pid == 0 || saved.pid == pid)
+                    && saved.placement.app_id == listing.app_id
+            })
+            .min_by_key(|index| {
+                let saved = &self.awaited[*index];
+                let key = &saved.placement.key;
+                (
+                    *key != listing.key,
+                    key.is_some(),
+                    saved.title != listing.title,
+                )
+            })
+    }
+
     fn index_of(&self, id: &ObjectId) -> Option<usize> {
         self.claimed
             .iter()
             .position(|claimed| claimed.as_ref() == Some(id))
     }
-}
-
-fn lost_apps(gone: Vec<SavedWindow>, remaining: &[SavedWindow]) -> Vec<String> {
-    let returning: HashSet<&str> = remaining
-        .iter()
-        .map(|saved| saved.placement.app_id.as_str())
-        .collect();
-    let mut lost: Vec<String> = Vec::new();
-    for saved in gone {
-        if !saved.placement.app_id.is_empty()
-            && !returning.contains(saved.placement.app_id.as_str())
-            && !lost.contains(&saved.placement.app_id)
-        {
-            lost.push(saved.placement.app_id);
-        }
-    }
-    lost
 }
 
 impl State {
@@ -154,8 +177,8 @@ impl State {
         else {
             return false;
         };
-        for app_id in lost {
-            self.recovery.reopen(app_id);
+        for app in lost {
+            self.recovery.reopen(app);
         }
         self.finish_returning();
         true
@@ -168,11 +191,10 @@ impl State {
         let Some(pid) = window.pid else {
             return;
         };
-        let (app_id, title) = (window.listing.app_id.clone(), window.listing.title.clone());
         let Some(index) = self
             .recovery
             .returning
-            .claim(id, pid, &app_id, &title, &mut self.poller)
+            .claim(id, pid, &window.listing, &mut self.poller)
         else {
             return;
         };
@@ -229,7 +251,13 @@ impl State {
     }
 
     fn finish_returning(&mut self) {
-        if !self.recovery.returning.awaiting() {
+        let returning = &self.recovery.returning;
+        let opening = returning.claimed.iter().flatten().any(|claimed| {
+            self.windows
+                .window(claimed)
+                .is_some_and(|window| !window.mapped)
+        });
+        if !opening && !returning.awaiting() {
             self.recovery.returning.end(&mut self.poller);
             self.recovery.windows_changed();
             self.recovery.arm(super::NOTE_AFTER);
@@ -260,5 +288,71 @@ impl State {
         self.windows.stack = taken.into_iter().flatten().collect();
         self.windows.restack();
         self.damaged = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::lost::tests::window;
+    use super::*;
+
+    const NOTES: &str = "org.example.Notes";
+
+    fn saved(pid: i32, key: Option<&str>, title: &str) -> SavedWindow {
+        SavedWindow {
+            pid,
+            title: title.to_owned(),
+            ..SavedWindow::at_login(window(NOTES, key, 0))
+        }
+    }
+
+    fn returning(awaited: Vec<SavedWindow>, gone: Vec<SavedWindow>) -> Returning {
+        Returning {
+            claimed: vec![None; awaited.len()],
+            awaited,
+            gone,
+            ..Returning::none()
+        }
+    }
+
+    fn listing(key: Option<&str>, title: &str) -> Listing {
+        Listing {
+            app_id: NOTES.to_owned(),
+            key: key.map(str::to_owned),
+            title: title.to_owned(),
+            ..Listing::default()
+        }
+    }
+
+    #[test]
+    fn a_window_leaves_places_of_other_keys_for_last() {
+        let places = returning(vec![saved(0, Some("a"), ""), saved(0, None, "")], vec![]);
+        assert_eq!(places.place_for(9, &listing(None, "Import")), Some(1));
+        assert_eq!(places.place_for(9, &listing(Some("new"), "Notes")), Some(1));
+        let keyed = returning(vec![saved(0, Some("a"), "")], vec![]);
+        assert_eq!(keyed.place_for(9, &listing(Some("new"), "Notes")), Some(0));
+    }
+
+    #[test]
+    fn windows_sharing_a_key_return_by_title() {
+        let places = returning(
+            vec![
+                saved(4, Some("main"), "Tides"),
+                saved(4, Some("main"), "Garden"),
+            ],
+            vec![],
+        );
+        assert_eq!(
+            places.place_for(4, &listing(Some("main"), "Garden")),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn processes_that_end_one_after_another_are_all_lost() {
+        let mut returning = returning(vec![saved(7, Some("b"), "")], vec![saved(4, Some("a"), "")]);
+        assert!(returning.lost().is_empty());
+        returning.gone.append(&mut returning.awaited);
+        assert_eq!(returning.lost().len(), 2);
     }
 }

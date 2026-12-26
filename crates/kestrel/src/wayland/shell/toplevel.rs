@@ -50,7 +50,7 @@ impl State {
                     .collect(),
             );
         }
-        let identifier = format!("kestrel-{}", self.next_serial());
+        let opened = self.next_serial();
         let pid = toplevel
             .client()
             .and_then(|client| client.get_credentials(&self.display).ok())
@@ -61,7 +61,7 @@ impl State {
                 xdg_surface: xdg_surface.clone(),
                 toplevel,
             },
-            identifier,
+            opened,
         );
         window.pid = pid;
         self.windows.stack.insert(0, window);

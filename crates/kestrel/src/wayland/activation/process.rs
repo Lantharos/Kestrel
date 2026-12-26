@@ -8,10 +8,10 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::state::State;
 use crate::wayland::unconfined;
 
-const REOPEN: u32 = 3;
+const REOPEN: u32 = 4;
 
 pub(super) fn create_global(display: &DisplayHandle) {
-    display.create_global::<State, KestrelActivationV1, ()>(3, ());
+    display.create_global::<State, KestrelActivationV1, ()>(REOPEN, ());
 }
 
 impl GlobalDispatch<KestrelActivationV1, ()> for State {

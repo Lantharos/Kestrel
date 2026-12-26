@@ -7,7 +7,7 @@ use crate::xwayland::wm::Wants;
 
 impl State {
     pub(crate) fn associate(&mut self, id: u32) {
-        let identifier = format!("kestrel-{}", self.next_serial());
+        let opened = self.next_serial();
         let decorations = self.decoration_managers > 0;
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
@@ -45,7 +45,7 @@ impl State {
         let properties = &x11.properties;
         let logical = properties.logical(geometry, space);
         let inner = logical.inner;
-        let mut window = Window::new(surface.clone(), Shell::X11(id), identifier);
+        let mut window = Window::new(surface.clone(), Shell::X11(id), opened);
         window.configured = true;
         window.geometry = logical.geometry;
         window.size = (inner.width(), inner.height());

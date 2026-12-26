@@ -1,8 +1,11 @@
+mod key;
+mod lost;
 mod note;
 mod processes;
 mod returning;
 mod session;
 
+pub(crate) use key::window_key;
 pub(crate) use note::{SavedWindow, Writer};
 
 use std::cell::Cell;
@@ -22,6 +25,7 @@ use crate::Error;
 use crate::poller::Poller;
 use crate::state::State;
 use crate::timer::Timer;
+use lost::LostApp;
 use returning::Returning;
 
 const RESTARTED: &str = "KESTREL_RESTARTED";
@@ -37,7 +41,7 @@ pub(crate) struct Recovery {
     timer: Timer,
     token: u64,
     returning: Returning,
-    lost: Vec<String>,
+    lost: Vec<LostApp>,
     reopener: Option<KestrelActivationV1>,
     pub(crate) locked_before: bool,
     pub(crate) restarted: bool,
@@ -101,14 +105,14 @@ impl Recovery {
         Ok(recovery)
     }
 
-    pub(crate) fn reopen(&mut self, app_id: String) {
+    fn reopen(&mut self, app: LostApp) {
         match self
             .reopener
             .as_ref()
             .filter(|reopener| reopener.is_alive())
         {
-            Some(reopener) => reopener.reopen(app_id),
-            None => self.lost.push(app_id),
+            Some(reopener) => app.offer(reopener),
+            None => self.lost.push(app),
         }
     }
 
@@ -116,8 +120,8 @@ impl Recovery {
         if self.reopener.as_ref().is_some_and(Resource::is_alive) {
             return;
         }
-        for app_id in std::mem::take(&mut self.lost) {
-            listener.reopen(app_id);
+        for app in std::mem::take(&mut self.lost) {
+            app.offer(listener);
         }
         self.reopener = Some(listener.clone());
     }

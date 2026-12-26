@@ -8,6 +8,7 @@ use std::thread;
 use futures_channel::oneshot;
 use serde::{Deserialize, Serialize};
 
+use super::key::read_key;
 use super::session::{Ending, Session};
 use crate::rect::Rect;
 use crate::state::State;
@@ -63,6 +64,9 @@ pub(super) struct Placement {
     pub(crate) workspace: usize,
     pub(crate) sticky: bool,
     pub(crate) app_id: String,
+    #[serde(default, deserialize_with = "read_key")]
+    pub(crate) key: Option<String>,
+    pub(crate) opened: u32,
     pub(crate) position: (i32, i32),
     pub(crate) size: (i32, i32),
     pub(crate) maximized: bool,
@@ -102,6 +106,8 @@ impl SavedWindow {
                 workspace,
                 sticky: window.sticky,
                 app_id: window.listing.app_id.clone(),
+                key: window.listing.key.clone(),
+                opened: window.opened,
                 position,
                 size,
                 maximized: window.maximized,
