@@ -69,6 +69,7 @@ impl State {
         self.windows.stack.insert(0, window);
         let parent = transient_for.and_then(|parent| self.x11_surface(parent));
         self.set_parent(&surface, parent);
+        self.adopt_x11_dialogs(id, &surface);
         self.describe_window(&surface, None, Some(class));
         if let Some(token) = startup {
             self.activate_with_token(&token, &surface, false);
@@ -83,6 +84,21 @@ impl State {
             .is_some_and(|surface| surface.content.is_some())
         {
             self.toplevel_committed(&surface, RoleChange::default());
+        }
+    }
+
+    fn adopt_x11_dialogs(&mut self, id: u32, parent: &ObjectId) {
+        let Some(wm) = &self.xwayland.wm else {
+            return;
+        };
+        let dialogs: Vec<_> = wm
+            .windows
+            .values()
+            .filter(|window| window.properties.transient_for == Some(id))
+            .filter_map(|window| window.surface.clone())
+            .collect();
+        for dialog in dialogs {
+            self.set_parent(&dialog, Some(parent.clone()));
         }
     }
 
