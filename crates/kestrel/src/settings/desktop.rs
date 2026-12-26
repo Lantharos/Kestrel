@@ -1,4 +1,4 @@
-use zvariant::Value;
+use zgvariant::Variant;
 
 use crate::settings::Settings;
 
@@ -22,7 +22,7 @@ impl Settings {
     pub(crate) fn desktop(&self) -> Desktop {
         let value = |key: &str| self.value(INTERFACE, key);
         let text = |key: &str, fallback: &str| match value(key) {
-            Some(Value::Str(text)) => text.to_string(),
+            Some(Variant::Str(text)) => text.to_string(),
             _ => fallback.to_owned(),
         };
         Desktop {
@@ -31,17 +31,17 @@ impl Settings {
             icon_theme: text("icon-theme", "hicolor"),
             cursor_theme: text("cursor-theme", "default"),
             cursor_size: match value("cursor-size") {
-                Some(Value::I32(size)) if size > 0 => size,
+                Some(Variant::I32(size)) if size > 0 => size,
                 _ => 24,
             },
             text_scaling: match value("text-scaling-factor") {
-                Some(Value::F64(factor)) if factor > 0.0 => factor,
+                Some(Variant::F64(factor)) if factor > 0.0 => factor,
                 _ => 1.0,
             },
             antialiasing: text("font-antialiasing", "grayscale"),
             hinting: text("font-hinting", "slight"),
             rgba_order: text("font-rgba-order", "rgb"),
-            animations: !matches!(value("enable-animations"), Some(Value::Bool(false))),
+            animations: !matches!(value("enable-animations"), Some(Variant::Bool(false))),
         }
     }
 }

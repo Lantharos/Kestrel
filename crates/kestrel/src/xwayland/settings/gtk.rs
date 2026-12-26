@@ -83,9 +83,9 @@ pub(super) fn append(
     values.extend(FIXED_STRINGS.map(|(name, value)| (name, Value::Text(value.to_owned()))));
     for (schema, key, name) in TRANSLATIONS {
         let value = match settings.value(schema, key) {
-            Some(zvariant::Value::Bool(enabled)) => Value::Integer(enabled.into()),
-            Some(zvariant::Value::I32(number)) => Value::Integer(number),
-            Some(zvariant::Value::Str(text)) => Value::Text(text.to_string()),
+            Some(zgvariant::Variant::Bool(enabled)) => Value::Integer(enabled.into()),
+            Some(zgvariant::Variant::I32(number)) => Value::Integer(number),
+            Some(zgvariant::Variant::Str(text)) => Value::Text(text.to_string()),
             _ => continue,
         };
         values.push((name, value));

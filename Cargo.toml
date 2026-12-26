@@ -16,15 +16,15 @@ bytemuck = { version = "1.25", features = ["derive"] }
 drm = "0.15"
 drm-ffi = "0.9"
 futures-lite = "2"
-gvdb = "0.10"
+gvdb = { git = "https://github.com/felinira/gvdb-rs" }
 input = { version = "0.10", features = ["libinput_1_30"] }
-libc = "0.2.191"
+libc = "0.2.192"
 libseat = "0.2"
 luft-dbus = { path = "../luft/packages/dbus" }
 luft-dbus-macros = { path = "../luft/packages/dbus/macros" }
 luft-i18n = { path = "../luft/packages/i18n" }
 luft-identity = { path = "../luft/packages/identity" }
-naga = { version = "31", features = ["wgsl-in", "spv-out"] }
+naga = { version = "31", features = ["spv-out"] }
 pipewire = "0.10"
 png = "0.18"
 reis = "0.7"
@@ -41,8 +41,7 @@ wayland-protocols-misc = { version = "0.3", features = ["server"] }
 wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "cursor", "res", "xfixes", "xkb"] }
-zbus = { version = "6.6", default-features = false, features = ["default-rt", "service"] }
-zvariant = "5.15"
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "service"] }
 zgvariant = "2.0"
 xkbcommon = "0.9"
 

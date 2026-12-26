@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gvdb::read::File;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use rustix::io::Errno;
-use zvariant::Value;
+use zgvariant::Variant;
 
 use crate::Error;
 use schemas::Schemas;
@@ -164,7 +164,7 @@ impl Settings {
         self.user = File::from_file(&self.database).ok();
     }
 
-    fn value_at(&self, schema: &str, path: &str, key: &str) -> Option<Value<'static>> {
+    fn value_at(&self, schema: &str, path: &str, key: &str) -> Option<Variant<'static>> {
         self.policy
             .iter()
             .chain(&self.user)
@@ -172,15 +172,15 @@ impl Settings {
                 let table = file.hash_table().ok()?;
                 table.get_value(path).ok()?.try_into_owned().ok()
             })
-            .map(Value::from)
+            .map(Variant::from)
             .or_else(|| self.schemas.default(schema, key))
     }
 
-    pub(crate) fn value(&self, schema: &str, key: &str) -> Option<Value<'static>> {
+    pub(crate) fn value(&self, schema: &str, key: &str) -> Option<Variant<'static>> {
         self.value_at(schema, &format!("/{}/{key}", schema.replace('.', "/")), key)
     }
 
-    pub(crate) fn get<T: TryFrom<Value<'static>>>(&self, schema: &str, key: &str) -> Option<T> {
+    pub(crate) fn get<T: TryFrom<Variant<'static>>>(&self, schema: &str, key: &str) -> Option<T> {
         self.value(schema, key)?.try_into().ok()
     }
 

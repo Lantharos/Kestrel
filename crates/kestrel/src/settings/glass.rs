@@ -1,4 +1,4 @@
-use zvariant::Value;
+use zgvariant::Variant;
 
 use crate::Error;
 use crate::follow::{Bus, Followed, Properties, Service};
@@ -47,18 +47,18 @@ impl Settings {
         let value = |key: &str| self.value(SCHEMA, key);
         GlassChoice {
             material: match value("material") {
-                Some(Value::Str(nick)) if nick == "maris" => Material::Maris,
-                Some(Value::Str(nick)) if nick == "rina" => Material::Rina,
+                Some(Variant::Str(nick)) if nick == "maris" => Material::Maris,
+                Some(Variant::Str(nick)) if nick == "rina" => Material::Rina,
                 _ => Material::Luca,
             },
             rina_frost: match value("rina-frost") {
-                Some(Value::F64(frost)) => frost.clamp(0.0, 1.0) as f32,
+                Some(Variant::F64(frost)) => frost.clamp(0.0, 1.0) as f32,
                 _ => 0.0,
             },
-            blurs_wallpaper: !matches!(value("blurs"), Some(Value::Str(nick)) if nick == "everything"),
+            blurs_wallpaper: !matches!(value("blurs"), Some(Variant::Str(nick)) if nick == "everything"),
             wallpaper_on_power_saver: !matches!(
                 value("wallpaper-on-power-saver"),
-                Some(Value::Bool(false))
+                Some(Variant::Bool(false))
             ),
         }
     }

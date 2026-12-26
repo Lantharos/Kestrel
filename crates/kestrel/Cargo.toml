@@ -24,7 +24,7 @@ libseat.workspace = true
 luft-dbus.workspace = true
 luft-identity.workspace = true
 luft-i18n.workspace = true
-cosmic-text = "0.19"
+cosmic-text = { git = "https://github.com/pop-os/cosmic-text" }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 reis.workspace = true
 rustix.workspace = true
@@ -41,12 +41,11 @@ wayland-protocols-wlr.workspace = true
 xcursor.workspace = true
 x11rb.workspace = true
 zbus.workspace = true
-zvariant.workspace = true
 zgvariant.workspace = true
 xkbcommon.workspace = true
 
 [build-dependencies]
-naga.workspace = true
+naga = { workspace = true, features = ["wgsl-in"] }
 
 [dev-dependencies]
 luft-dbus-macros.workspace = true

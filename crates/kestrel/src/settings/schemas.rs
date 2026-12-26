@@ -2,7 +2,7 @@ use std::env;
 use std::path::PathBuf;
 
 use gvdb::read::File;
-use zvariant::Value;
+use zgvariant::Variant;
 
 pub(super) struct Schemas {
     files: Vec<File<'static>>,
@@ -24,7 +24,7 @@ impl Schemas {
         }
     }
 
-    pub(super) fn default(&self, schema: &str, key: &str) -> Option<Value<'static>> {
+    pub(super) fn default(&self, schema: &str, key: &str) -> Option<Variant<'static>> {
         for file in &self.files {
             let Ok(table) = file.hash_table() else {
                 continue;
@@ -32,27 +32,27 @@ impl Schemas {
             let Ok(keys) = table.get_hash_table(schema) else {
                 continue;
             };
-            let Value::Structure(info) = keys.get_value(key).ok()? else {
+            let Variant::Structure(info) = keys.get_value(key).ok()? else {
                 return None;
             };
             let (default, metadata) = info.fields().split_first()?;
             let value = self.desktop_override(metadata).unwrap_or(default);
-            return value.try_to_owned().ok().map(Value::from);
+            return value.try_to_owned().ok().map(Variant::from);
         }
         None
     }
 
-    fn desktop_override<'a>(&self, metadata: &'a [Value<'a>]) -> Option<&'a Value<'a>> {
+    fn desktop_override<'a>(&self, metadata: &'a [Variant<'a>]) -> Option<&'a Variant<'a>> {
         for field in metadata {
-            let Value::Structure(entry) = field else {
+            let Variant::Structure(entry) = field else {
                 continue;
             };
-            let [Value::U8(b'd'), Value::Dict(overrides)] = entry.fields() else {
+            let [Variant::U8(b'd'), Variant::Dict(overrides)] = entry.fields() else {
                 continue;
             };
             for desktop in &self.desktops {
                 for (name, value) in overrides.iter() {
-                    if let (Value::Str(name), Value::Value(value)) = (name, value)
+                    if let (Variant::Str(name), Variant::Variant(value)) = (name, value)
                         && name.as_str() == desktop
                     {
                         return Some(value);

@@ -1,4 +1,4 @@
-use zvariant::Value;
+use zgvariant::Variant;
 
 use crate::settings::Settings;
 
@@ -28,10 +28,10 @@ impl Settings {
                 .string_list(SCHEMA, "see-through-apps")
                 .unwrap_or_default(),
             opacity: match value("see-through-opacity") {
-                Some(Value::F64(opacity)) => (opacity as f32).clamp(0.2, 0.95),
+                Some(Variant::F64(opacity)) => (opacity as f32).clamp(0.2, 0.95),
                 _ => DEFAULT_OPACITY,
             },
-            keep_text: !matches!(value("see-through-keep-text"), Some(Value::Bool(false))),
+            keep_text: !matches!(value("see-through-keep-text"), Some(Variant::Bool(false))),
         }
     }
 }

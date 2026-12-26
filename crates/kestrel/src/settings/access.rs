@@ -1,5 +1,5 @@
 use std::time::Duration;
-use zvariant::Value;
+use zgvariant::Variant;
 
 use crate::settings::Settings;
 
@@ -68,16 +68,16 @@ pub(crate) struct Access {
 impl Settings {
     pub(crate) fn access(&self) -> Access {
         let flag = |schema: &str, key: &str, fallback: bool| match self.value(schema, key) {
-            Some(Value::Bool(flag)) => flag,
+            Some(Variant::Bool(flag)) => flag,
             _ => fallback,
         };
         let millis = |key: &str, fallback: u32| match self.value(KEYBOARD, key) {
-            Some(Value::I32(millis)) => millis.max(0) as u32,
+            Some(Variant::I32(millis)) => millis.max(0) as u32,
             _ => fallback,
         };
         let keys = |key: &str| flag(KEYBOARD, key, false);
         let tracking = match self.value(MAGNIFIER, "mouse-tracking") {
-            Some(Value::Str(mode)) => match mode.as_str() {
+            Some(Variant::Str(mode)) => match mode.as_str() {
                 "none" => Tracking::None,
                 "centered" => Tracking::Centered,
                 "push" => Tracking::Push,
@@ -107,7 +107,7 @@ impl Settings {
             magnifier: Magnifier {
                 enabled: flag(APPLICATIONS, "screen-magnifier-enabled", false),
                 factor: match self.value(MAGNIFIER, "mag-factor") {
-                    Some(Value::F64(factor)) => factor.clamp(1.0, 32.0),
+                    Some(Variant::F64(factor)) => factor.clamp(1.0, 32.0),
                     _ => 2.0,
                 },
                 tracking,

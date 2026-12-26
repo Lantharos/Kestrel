@@ -1,5 +1,4 @@
 use zgvariant::Variant;
-use zvariant::Value;
 
 use crate::settings::{Settings, write_setting};
 
@@ -82,11 +81,11 @@ impl Settings {
         let read = |key: &str| self.value(PEN, key);
         let button = |prefix: &str, fallback: PenAction| PenButton {
             action: match read(&format!("{prefix}-action")) {
-                Some(Value::Str(name)) => PenAction::named(&name).unwrap_or(fallback),
+                Some(Variant::Str(name)) => PenAction::named(&name).unwrap_or(fallback),
                 _ => fallback,
             },
             keys: match read(&format!("{prefix}-keybinding")) {
-                Some(Value::Str(keys)) => keys.to_string(),
+                Some(Variant::Str(keys)) => keys.to_string(),
                 _ => String::new(),
             },
         };
@@ -106,7 +105,7 @@ impl Settings {
             },
         };
         PenSettings {
-            left_hand: matches!(read("hand"), Some(Value::Str(hand)) if hand.as_str() == "left"),
+            left_hand: matches!(read("hand"), Some(Variant::Str(hand)) if hand.as_str() == "left"),
             pen: feel("pressure-curve", "pressure-range"),
             eraser: feel("eraser-pressure-curve", "eraser-pressure-range"),
             lower: button("button", PenAction::Right),
@@ -114,7 +113,7 @@ impl Settings {
             third: button("tertiary-button", PenAction::Middle),
             eraser_is_button: matches!(
                 read("eraser-button-mode"),
-                Some(Value::Str(mode)) if mode.as_str() == "button"
+                Some(Variant::Str(mode)) if mode.as_str() == "button"
             ),
             eraser_button: button("eraser-button", PenAction::Right),
         }
@@ -134,13 +133,13 @@ impl Settings {
             .map(|output| [output[0].clone(), output[1].clone(), output[2].clone()]);
         TabletSettings {
             output,
-            keep_aspect: matches!(read("keep-aspect"), Some(Value::Bool(true))),
+            keep_aspect: matches!(read("keep-aspect"), Some(Variant::Bool(true))),
             area: match read("area").and_then(|value| Vec::<f64>::try_from(value).ok()) {
                 Some(area) if area.len() == 4 => [area[0], area[1], area[2], area[3]],
                 _ => [0.0; 4],
             },
-            left_handed: matches!(read("left-handed"), Some(Value::Bool(true))),
-            relative: matches!(read("mapping"), Some(Value::Str(mapping)) if mapping.as_str() == "relative"),
+            left_handed: matches!(read("left-handed"), Some(Variant::Bool(true))),
+            relative: matches!(read("mapping"), Some(Variant::Str(mapping)) if mapping.as_str() == "relative"),
         }
     }
 }
