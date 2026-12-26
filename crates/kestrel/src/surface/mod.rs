@@ -11,6 +11,7 @@ mod timing;
 
 use std::collections::VecDeque;
 
+use wayland_protocols::wp::color_representation::v1::server::wp_color_representation_surface_v1::WpColorRepresentationSurfaceV1;
 use wayland_protocols::wp::fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1;
 use wayland_protocols::wp::viewporter::server::wp_viewport::WpViewport;
 use wayland_server::Resource;
@@ -27,13 +28,15 @@ pub(crate) use preview::WindowPreview;
 pub(crate) use queue::Commit;
 pub(crate) use region::Region;
 pub(crate) use state::{
-    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, RoleChange, SyncPoint, ViewportSource,
+    Corner, DropSpec, Lens, Outline, Pending, PreviewChange, RoleChange, StatedColor, SyncPoint,
+    ViewportSource,
 };
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
-use crate::output::oriented;
+use crate::output::{bottom_up, oriented};
 use crate::rect::Rect;
 use crate::render::TextureId;
+use crate::render::texture::Video;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Role {
@@ -57,6 +60,17 @@ pub(crate) struct Content {
     pub(crate) texture: TextureId,
     pub(crate) buffer_size: (u32, u32),
     pub(crate) opaque: bool,
+    pub(crate) bottom_up: bool,
+}
+
+impl Content {
+    pub(super) fn laid(&self, transform: Transform) -> Transform {
+        if self.bottom_up {
+            bottom_up(transform)
+        } else {
+            transform
+        }
+    }
 }
 
 pub(crate) enum Attached {
@@ -112,6 +126,9 @@ pub(crate) struct Surface {
     pub(crate) stalled: bool,
     pub(crate) scale: i32,
     pub(crate) transform: Transform,
+    pub(crate) representation: Option<WpColorRepresentationSurfaceV1>,
+    pub(crate) color: Option<StatedColor>,
+    pub(crate) chroma_offset: Option<[f32; 2]>,
     pub(crate) viewport_source: Option<ViewportSource>,
     pub(crate) changed_beyond_crop: bool,
     pub(crate) viewport_destination: Option<(i32, i32)>,
@@ -165,6 +182,9 @@ impl Surface {
             stalled: false,
             scale: 1,
             transform: Transform::Normal,
+            representation: None,
+            color: None,
+            chroma_offset: None,
             viewport_source: None,
             changed_beyond_crop: false,
             viewport_destination: None,
@@ -199,6 +219,14 @@ impl Surface {
             xwayland,
             upscaled: false,
         }
+    }
+
+    fn video(&self, content: &Content) -> Video {
+        Video::new(
+            content.buffer_size.1,
+            self.color.and_then(StatedColor::coding),
+            self.chroma_offset,
+        )
     }
 
     pub(crate) fn size(&self) -> Option<(i32, i32)> {

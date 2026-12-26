@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use crate::Error;
 use crate::color::Correction;
+use crate::gpu::ScreenMemory;
 use crate::poller::{BACKEND, KEYS, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
@@ -111,6 +112,13 @@ impl Backend {
         match self {
             Self::Host(_) | Self::Headless(_) => Ok(None),
             Self::Native(native) => native.main_device().map(Some),
+        }
+    }
+
+    pub(crate) fn screen_memory(&self) -> Result<Option<ScreenMemory>, Error> {
+        match self {
+            Self::Host(_) | Self::Headless(_) => Ok(None),
+            Self::Native(native) => native.screen_memory().map(Some),
         }
     }
 

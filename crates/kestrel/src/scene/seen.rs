@@ -8,14 +8,18 @@ use crate::surface::Region;
 
 const CORNER_REACH: f32 = 28.0 / 15.0;
 const SAME_SIZE: f32 = 1.01;
+const CHROMA_TEXELS: f32 = 2.0;
 
-pub(super) fn blend_reach(
-    shown: Area,
-    [_, _, u, v]: [f32; 4],
-    (width, height): (u32, u32),
-    pixel: f32,
-) -> f32 {
-    let texel = (shown.width / (u * width as f32)).max(shown.height / (v * height as f32));
+pub(super) fn chroma_reach(shown: Area, source: [f32; 4], size: (u32, u32)) -> f32 {
+    CHROMA_TEXELS * texel(shown, source, size)
+}
+
+fn texel(shown: Area, [_, _, u, v]: [f32; 4], (width, height): (u32, u32)) -> f32 {
+    (shown.width / (u * width as f32)).max(shown.height / (v * height as f32))
+}
+
+pub(super) fn blend_reach(shown: Area, source: [f32; 4], size: (u32, u32), pixel: f32) -> f32 {
+    let texel = texel(shown, source, size);
     if texel <= pixel * SAME_SIZE {
         0.0
     } else {

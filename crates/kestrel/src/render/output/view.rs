@@ -1,9 +1,11 @@
 use wayland_server::protocol::wl_output::Transform;
 
 use super::release::Releases;
+use crate::Error;
 use crate::gpu::Gpu;
 use crate::output::oriented;
-use crate::render::blur::{BlurImages, Level};
+use crate::render::Renderer;
+use crate::render::glass::{BlurImages, Level};
 use crate::render::output::{DamageHistory, OutputFormat, Target};
 use crate::render::texture::TextureId;
 
@@ -73,5 +75,79 @@ impl View {
         self.history = DamageHistory::default();
         self.last_recolor = 0;
         self.resized = true;
+    }
+}
+
+impl Renderer {
+    pub(crate) fn create_view(
+        &mut self,
+        fourcc: u32,
+        formats: &[(u32, u64)],
+        size: (u32, u32),
+    ) -> Result<u32, Error> {
+        let format = OutputFormat::choose(&self.gpu, fourcc, formats)?;
+        let id = self.next_view;
+        self.next_view += 1;
+        self.views.insert(id, View::new(format, size));
+        Ok(id)
+    }
+
+    pub(crate) fn reshape_view(
+        &mut self,
+        id: u32,
+        size: (u32, u32),
+        transform: Transform,
+    ) -> Result<(), Error> {
+        let view = &self.views[&id];
+        if view.size == size && view.transform == transform {
+            return Ok(());
+        }
+        self.gpu.wait_idle()?;
+        let view = self.views.get_mut(&id).expect("outputs keep their view");
+        view.clear(&self.gpu, &mut self.retired);
+        view.size = size;
+        view.transform = transform;
+        Ok(())
+    }
+
+    pub(crate) fn invalidate_view(&mut self, id: u32) {
+        if let Some(view) = self.views.get_mut(&id) {
+            view.resized = true;
+        }
+    }
+
+    pub(crate) fn destroy_view(&mut self, id: u32) -> Result<(), Error> {
+        self.gpu.wait_idle()?;
+        if let Some(mut view) = self.views.remove(&id) {
+            view.clear(&self.gpu, &mut self.retired);
+            if let Some(tone) = view.tone {
+                self.textures.remove(tone);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn release(&self, target: u32, point: u64) -> Result<(), Error> {
+        let Some(target) = self
+            .views
+            .values()
+            .flat_map(|view| &view.targets)
+            .find(|candidate| candidate.id == target)
+        else {
+            return Ok(());
+        };
+        target.release(&self.gpu, point)
+    }
+
+    pub(crate) fn settle_view(&mut self, id: u32) -> Result<(), Error> {
+        let view = self.views.get_mut(&id).expect("outputs keep their view");
+        if view.transform != Transform::Normal || view.canvas.is_none() {
+            return Ok(());
+        }
+        if let Some(canvas) = view.canvas.take() {
+            self.retired_levels.push((self.serial, canvas));
+        }
+        view.resized = true;
+        Ok(())
     }
 }

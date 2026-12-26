@@ -80,6 +80,7 @@ impl State {
         let session = &self.captures.sessions[index];
         let params = &dmabuf.params;
         let fits = params.size == session.size
+            && !params.bottom_up
             && params.fourcc == fourcc(session.format())
             && self.renderer.capture_modifiers().contains(&params.modifier);
         if !fits {

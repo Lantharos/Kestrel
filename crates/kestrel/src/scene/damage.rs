@@ -5,7 +5,7 @@ use wayland_server::backend::ObjectId;
 use crate::rect::{Area, Rect};
 use crate::render::TextureId;
 use crate::scene::Element;
-use crate::scene::seen::blend_reach;
+use crate::scene::seen::{blend_reach, chroma_reach};
 use crate::state::State;
 use crate::surface::Standing;
 
@@ -40,8 +40,12 @@ impl State {
             let (x, y) = element.origin();
             let shown = element.shown();
             let pixel = 1.0 / (self.largest_scale() * self.zoom_factor()) as f32;
-            let size = self.renderer.textures.get(element.texture).upright_size();
-            let blend = blend_reach(shown, element.source, size, pixel);
+            let texture = self.renderer.textures.get(element.texture);
+            let size = texture.upright_size();
+            let mut blend = blend_reach(shown, element.source, size, pixel);
+            if texture.format.video {
+                blend += chroma_reach(shown, element.source, size);
+            }
             let changed = surface
                 .damage
                 .iter()

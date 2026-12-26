@@ -8,6 +8,7 @@ use wayland_server::protocol::{
 
 use crate::gpu::Timeline;
 use crate::rect::Rect;
+use crate::render::texture::Coding;
 use crate::surface::damage;
 use crate::surface::queue::Unshown;
 use crate::surface::{PendingTiming, Region, Shows};
@@ -17,6 +18,25 @@ use crate::windows::LayerState;
 pub(crate) struct SyncPoint {
     pub(crate) timeline: Arc<Timeline>,
     pub(crate) point: u64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum StatedColor {
+    Rgb,
+    Video(Coding),
+}
+
+impl StatedColor {
+    pub(super) fn fits(self, video: bool) -> bool {
+        matches!(self, Self::Video(_)) == video
+    }
+
+    pub(super) fn coding(self) -> Option<Coding> {
+        match self {
+            Self::Rgb => None,
+            Self::Video(coding) => Some(coding),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -99,6 +119,8 @@ pub(crate) struct Pending {
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
     pub(crate) transform: Option<Transform>,
+    pub(crate) color: Option<Option<StatedColor>>,
+    pub(crate) chroma_offset: Option<Option<[f32; 2]>>,
     pub(crate) callbacks: Vec<WlCallback>,
     pub(crate) viewport_source: Option<Option<ViewportSource>>,
     pub(crate) viewport_destination: Option<Option<(i32, i32)>>,
@@ -173,6 +195,8 @@ impl Pending {
             self.scale = newer.scale;
         }
         self.transform = newer.transform.or(self.transform);
+        self.color = newer.color.or(self.color);
+        self.chroma_offset = newer.chroma_offset.or(self.chroma_offset);
         self.callbacks.extend(newer.callbacks);
         if newer.viewport_source.is_some() {
             self.viewport_source = newer.viewport_source;

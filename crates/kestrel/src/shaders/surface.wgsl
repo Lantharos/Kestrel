@@ -13,7 +13,7 @@ struct Draw {
     clip: vec2<f32>,
     see_through: vec2<f32>,
     dim: f32,
-    padding: f32,
+    black: f32,
     sample: vec4<f32>,
 }
 
@@ -132,6 +132,28 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
         color = see_through(color, surface_in.background);
     }
     return finish_surface(surface_in, color);
+}
+
+const LIMITED_RANGE: vec2<f32> = vec2<f32>(255.0 / 219.0, 255.0 / 224.0);
+const NEUTRAL_CHROMA: f32 = 128.0 / 255.0;
+
+fn video_color(uv: vec2<f32>) -> vec3<f32> {
+    let weights = draw.sample.xy;
+    let luma = textureSampleLevel(surface, surface_sampler, uv, 0.0).r;
+    let chroma = textureSampleLevel(auxiliary, surface_sampler, uv + draw.sample.zw, 0.0).rg;
+    let range = select(vec2<f32>(1.0), LIMITED_RANGE, draw.black > 0.0);
+    let light = (luma - draw.black) * range.x;
+    let difference = (chroma - NEUTRAL_CHROMA) * range.y * 2.0;
+    let red = light + difference.y * (1.0 - weights.x);
+    let blue = light + difference.x * (1.0 - weights.y);
+    let green = (light - weights.x * red - weights.y * blue) / (1.0 - weights.x - weights.y);
+    return clamp(vec3<f32>(red, green, blue), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+@fragment
+fn fs_video(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+    let opacity = select(1.0, draw.see_through.x, draw.see_through.x > 0.0);
+    return finish_surface(surface_in, vec4<f32>(video_color(surface_in.uv), 1.0) * opacity);
 }
 
 fn edge_color(x: f32) -> vec3<f32> {

@@ -6,8 +6,11 @@ use ash::vk;
 use ash::vk::TaggedStructure;
 
 use crate::Error;
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, ScreenBuffer, ScreenMemory};
 use crate::render::output::OutputFormat;
+use crate::render::texture::{self, DmabufParams, DmabufPlane};
+
+const LINEAR: u64 = 0;
 
 const PLANE_ASPECTS: [vk::ImageAspectFlags; 4] = [
     vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
@@ -60,7 +63,11 @@ impl Target {
             point: 0,
             rendered: None,
         };
-        match target.build(gpu, size, format) {
+        let built = match &gpu.screen_memory {
+            Some(screen_memory) => target.borrow(gpu, screen_memory, size, format),
+            None => target.build(gpu, size, format),
+        };
+        match built {
             Ok((modifier, planes, memory)) => Ok((
                 target,
                 NewTarget {
@@ -79,6 +86,32 @@ impl Target {
                 Err(error)
             }
         }
+    }
+
+    fn borrow(
+        &mut self,
+        gpu: &Gpu,
+        screen_memory: &ScreenMemory,
+        size: (u32, u32),
+        format: &OutputFormat,
+    ) -> Result<(u64, Vec<TargetPlane>, OwnedFd), Error> {
+        let ScreenBuffer { fd, stride } = screen_memory.allocate(size)?;
+        let params = DmabufParams {
+            size,
+            fourcc: format.fourcc,
+            modifier: LINEAR,
+            bottom_up: false,
+            planes: vec![DmabufPlane {
+                fd: fd.try_clone()?,
+                offset: 0,
+                stride,
+            }],
+        };
+        let texture = texture::import(gpu, &params, format.usage)?;
+        self.image = texture.image;
+        self.view = Some(texture.view);
+        self.memory = texture.memory;
+        Ok((LINEAR, vec![TargetPlane { offset: 0, stride }], fd))
     }
 
     fn build(

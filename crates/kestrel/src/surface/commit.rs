@@ -1,3 +1,4 @@
+use wayland_protocols::wp::color_representation::v1::server::wp_color_representation_surface_v1;
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
@@ -132,6 +133,12 @@ impl State {
         let turned = pending.transform.is_some_and(|transform| {
             transform != std::mem::replace(&mut surface.transform, transform)
         });
+        let recolored = pending
+            .color
+            .is_some_and(|color| color != std::mem::replace(&mut surface.color, color))
+            | pending.chroma_offset.is_some_and(|offset| {
+                offset != std::mem::replace(&mut surface.chroma_offset, offset)
+            });
         let mut buffer_damage = pending.buffer_damage;
         if let Some(source) = pending.viewport_source
             && source != std::mem::replace(&mut surface.viewport_source, source)
@@ -226,13 +233,13 @@ impl State {
         {
             surface.queue_upload(buffer_damage);
         }
-        if let Some(content) = self.surfaces.get(id).and_then(|surface| surface.content) {
-            self.renderer.textures.orient(content.texture, transform);
-        }
+        self.describe_picture(id);
         if let (Some(before), Some(mapping)) = (before, mapping)
             && let Some(surface) = self.surfaces.get_mut(id)
             && surface.content.is_some_and(|now| {
-                turned || (now.buffer_size, now.opaque) != (before.buffer_size, before.opaque)
+                turned
+                    || recolored
+                    || (now.buffer_size, now.opaque) != (before.buffer_size, before.opaque)
             })
         {
             surface.damage = vec![mapping.whole()];
@@ -254,6 +261,27 @@ impl State {
         }
         self.unsettle(id);
         self.damaged = true;
+    }
+
+    pub(super) fn describe_picture(&mut self, id: &ObjectId) {
+        let Some(surface) = self.surfaces.get(id) else {
+            return;
+        };
+        let Some(content) = &surface.content else {
+            return;
+        };
+        let textures = &mut self.renderer.textures;
+        let holds_video = textures.get(content.texture).format.video;
+        if let Some(representation) = &surface.representation
+            && surface.color.is_some_and(|color| !color.fits(holds_video))
+        {
+            representation.post_error(
+                wp_color_representation_surface_v1::Error::PixelFormat,
+                "the matrix coefficients don't fit the buffer's format",
+            );
+        }
+        textures.orient(content.texture, content.laid(surface.transform));
+        textures.code(content.texture, surface.video(content));
     }
 
     fn unsettle(&mut self, id: &ObjectId) {

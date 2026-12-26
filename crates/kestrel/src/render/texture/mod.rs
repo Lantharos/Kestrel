@@ -1,3 +1,4 @@
+mod coding;
 mod dmabuf;
 mod format;
 mod shm;
@@ -7,10 +8,11 @@ use std::collections::HashSet;
 use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
-pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import_capture_target};
+pub(crate) use coding::{Coding, Matrix, Video};
+pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import, import_capture_target};
 use format::CAPTURE_USAGE;
 pub(crate) use format::{
-    ClientFormat, ImportableModifier, capture_modifiers, importable_modifiers,
+    ClientFormat, ImportableModifier, Plane, capture_modifiers, importable_modifiers,
 };
 pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
 
@@ -43,11 +45,13 @@ pub(crate) enum Layout {
 pub(crate) struct Texture {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
-    memory: vk::DeviceMemory,
+    pub(crate) chroma: Option<vk::ImageView>,
+    pub(crate) memory: vk::DeviceMemory,
     pub(crate) size: (u32, u32),
     pub(crate) format: ClientFormat,
     pub(crate) source: Source,
     pub(crate) transform: Transform,
+    pub(crate) video: Video,
     pub(crate) layout: Layout,
     pub(crate) last_used: u64,
     pub(super) revision: u64,
@@ -59,11 +63,11 @@ impl Texture {
     }
 
     pub(crate) fn destroy(&self, gpu: &Gpu) {
+        gpu.destroy_views((self.view, self.chroma));
         unsafe {
-            gpu.device.destroy_image_view(self.view, None);
             gpu.device.destroy_image(self.image, None);
-            gpu.free(self.memory);
         }
+        gpu.free(self.memory);
     }
 }
 
@@ -87,6 +91,18 @@ impl Textures {
     pub(crate) fn changed(&mut self, id: TextureId) {
         self.revision += 1;
         self.get_mut(id).revision = self.revision;
+    }
+
+    pub(crate) fn is_plain(&self, id: TextureId) -> bool {
+        let texture = self.get(id);
+        texture.transform == Transform::Normal && !texture.format.video
+    }
+
+    pub(crate) fn code(&mut self, id: TextureId, video: Video) {
+        if self.get(id).format.video && self.get(id).video != video {
+            self.get_mut(id).video = video;
+            self.changed(id);
+        }
     }
 
     pub(crate) fn orient(&mut self, id: TextureId, transform: Transform) {
