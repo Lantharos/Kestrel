@@ -134,6 +134,7 @@ impl Keymap {
 pub(crate) struct Seat {
     pub(crate) borrowed: Option<ObjectId>,
     insertion: Option<insert::Insertion>,
+    inserted: Vec<char>,
     pub(crate) strikes: strikes::Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
@@ -182,6 +183,7 @@ impl Seat {
             buttons: 0,
             keyboard_focus: None,
             insertion: None,
+            inserted: Vec::new(),
             keymap: None,
             modifiers: [0; 4],
             pressed: Vec::new(),

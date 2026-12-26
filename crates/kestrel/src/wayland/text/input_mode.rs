@@ -107,6 +107,7 @@ impl Dispatch<KestrelInputModeV1, ()> for State {
                 state.text.input_modes.retain(|mode| mode != resource)
             }
             kestrel_input_mode_v1::Request::Locate => state.locate_picker(resource),
+            kestrel_input_mode_v1::Request::InsertText { text } => state.insert_text(text),
             _ => {}
         }
     }

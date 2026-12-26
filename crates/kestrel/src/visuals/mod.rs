@@ -341,7 +341,7 @@ impl State {
                 continue;
             };
             if let Some(text) = batch.insert {
-                self.insert_extension_text(text);
+                self.insert_text(text);
             }
             if batch.reset {
                 batch.unload.extend(self.visuals.layers.keys());
