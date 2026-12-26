@@ -229,7 +229,13 @@ impl State {
     }
 
     fn finish_returning(&mut self) {
-        if !self.recovery.returning.awaiting() {
+        let returning = &self.recovery.returning;
+        let opening = returning.claimed.iter().flatten().any(|claimed| {
+            self.windows
+                .window(claimed)
+                .is_some_and(|window| !window.mapped)
+        });
+        if !opening && !returning.awaiting() {
             self.recovery.returning.end(&mut self.poller);
             self.recovery.windows_changed();
             self.recovery.arm(super::NOTE_AFTER);
