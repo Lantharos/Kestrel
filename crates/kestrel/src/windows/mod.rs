@@ -43,6 +43,7 @@ pub(crate) enum Shell {
 
 pub(crate) struct Window {
     pub(crate) surface: ObjectId,
+    pub(crate) opened: u32,
     pub(crate) shell: Shell,
     pub(crate) position: (i32, i32),
     pub(crate) geometry: Option<Rect>,
@@ -107,9 +108,10 @@ pub(crate) struct Placement {
 }
 
 impl Window {
-    pub(crate) fn new(surface: ObjectId, shell: Shell, identifier: String) -> Self {
+    pub(crate) fn new(surface: ObjectId, shell: Shell, opened: u32) -> Self {
         Self {
             surface,
+            opened,
             shell,
             position: (0, 0),
             geometry: None,
@@ -141,7 +143,7 @@ impl Window {
             parent_minimized: false,
             icon: None,
             listing: Listing {
-                identifier,
+                identifier: format!("kestrel-{opened}"),
                 ..Listing::default()
             },
             decorated: false,

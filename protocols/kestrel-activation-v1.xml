@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_activation_v1" version="3">
+  <interface name="kestrel_activation_v1" version="4">
     <description summary="activation tokens for processes">
       A shell hands activation tokens to programs that can't ask for one
       through xdg_activation_v1, such as a service that opens a window on
@@ -61,19 +61,28 @@
       <arg name="token" type="string"/>
     </event>
 
-    <event name="reopen" since="3">
+    <event name="reopen" since="4">
       <description summary="open an app whose windows the compositor lost">
         Every process of the app ended when the compositor stopped, or
-        ended before its windows came back, so its windows are gone. The
-        shell opens the app again. One manager of version 3 hears this,
-        once for each such app: the first bound after the compositor
-        restarts, or the next one bound once that one is gone.
+        ended before its windows came back, so its windows are gone, or
+        the app was open when the session ended. The shell opens the app
+        again. One manager of version 4 hears this: the first bound after
+        the compositor starts, or the next one bound once that one is
+        gone.
+
+        An app that tells its windows apart gave them tags through
+        xdg_toplevel_tag_v1. The shell starts such an app with the tags of
+        the windows it had in SABINE_RESTORE_WINDOWS, so it can show in
+        each what it showed before. An app that was running more than once
+        is reopened once for each of its processes that had such a window,
+        each time with the windows of that process first.
       </description>
       <arg name="app_id" type="string" summary="the desktop entry of the app"/>
+      <arg name="windows" type="string" allow-null="true" summary="the tags of the app's windows, separated by spaces"/>
     </event>
   </interface>
 
-  <interface name="kestrel_activation_token_v1" version="3">
+  <interface name="kestrel_activation_token_v1" version="4">
     <description summary="the answer to a token request">
       Exactly one of done and refused is sent.
     </description>

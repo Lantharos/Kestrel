@@ -49,6 +49,7 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
 pub(crate) struct Listing {
     pub(crate) semantics: Option<semantics::AdlerSemanticsV1>,
     pub(crate) identifier: String,
+    pub(crate) key: Option<String>,
     pub(crate) title: String,
     pub(crate) app_id: String,
     pub(crate) handles: Vec<ExtForeignToplevelHandleV1>,

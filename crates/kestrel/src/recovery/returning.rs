@@ -3,10 +3,13 @@ use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
 
+use super::lost::{LostApp, lost_apps};
 use super::note::SavedWindow;
 use super::processes::Processes;
+use super::session::Recorded;
 use crate::poller::Poller;
 use crate::state::State;
+use crate::wayland::toplevels::Listing;
 use crate::windows::Window;
 
 const RETURN_WITHIN: Duration = Duration::from_secs(60);
@@ -19,12 +22,15 @@ pub(crate) struct Returning {
 }
 
 impl Returning {
-    pub(super) fn after_crash(saved: Vec<SavedWindow>, poller: &mut Poller) -> (Self, Vec<String>) {
+    pub(super) fn after_crash(
+        saved: Vec<SavedWindow>,
+        poller: &mut Poller,
+    ) -> (Self, Vec<LostApp>) {
         let mut processes = Processes::default();
         let (awaited, gone): (Vec<_>, Vec<_>) = saved
             .into_iter()
             .partition(|saved| processes.watch(saved.pid, poller));
-        let lost = lost_apps(gone, &awaited);
+        let lost = lost_with(&gone, &awaited);
         let returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
@@ -34,9 +40,17 @@ impl Returning {
         (returning, lost)
     }
 
-    pub(super) fn at_login(awaited: Vec<SavedWindow>) -> (Self, Vec<String>) {
-        let mut lost = lost_apps(awaited.clone(), &[]);
-        lost.retain(|id| !super::session::autostarts(id));
+    pub(super) fn at_login(recorded: Vec<Recorded>) -> (Self, Vec<LostApp>) {
+        let gone: Vec<_> = recorded
+            .iter()
+            .map(|window| (window.copy, &window.placement))
+            .collect();
+        let mut lost = lost_apps(&gone, &HashSet::new());
+        lost.retain(|app| !super::session::autostarts(&app.app_id));
+        let awaited: Vec<SavedWindow> = recorded
+            .into_iter()
+            .map(|window| SavedWindow::at_login(window.placement))
+            .collect();
         let returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
@@ -60,7 +74,7 @@ impl Returning {
         *self = Self::none();
     }
 
-    fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<String>> {
+    fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<LostApp>> {
         let pid = self.processes.ended(token, poller)?;
         let mut gone = Vec::new();
         let mut index = 0;
@@ -72,7 +86,7 @@ impl Returning {
                 index += 1;
             }
         }
-        Some(lost_apps(gone, &self.awaited))
+        Some(lost_with(&gone, &self.awaited))
     }
 
     fn awaits_process(&self, pid: i32) -> bool {
@@ -95,8 +109,7 @@ impl Returning {
         &mut self,
         id: &ObjectId,
         pid: i32,
-        app_id: &str,
-        title: &str,
+        listing: &Listing,
         poller: &mut Poller,
     ) -> Option<usize> {
         if !self.awaiting() {
@@ -106,13 +119,21 @@ impl Returning {
             let saved = &self.awaited[*index];
             self.claimed[*index].is_none()
                 && (saved.pid == 0 || saved.pid == pid)
-                && saved.placement.app_id == app_id
+                && saved.placement.app_id == listing.app_id
         };
         let candidates: Vec<usize> = (0..self.awaited.len()).filter(open).collect();
         let index = candidates
             .iter()
             .copied()
-            .find(|index| self.awaited[*index].title == title)
+            .find(|index| {
+                listing.key.is_some() && self.awaited[*index].placement.key == listing.key
+            })
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .copied()
+                    .find(|index| self.awaited[*index].title == listing.title)
+            })
             .or(candidates.first().copied())?;
         self.claimed[index] = Some(id.clone());
         if !self.awaits_process(pid) {
@@ -128,21 +149,16 @@ impl Returning {
     }
 }
 
-fn lost_apps(gone: Vec<SavedWindow>, remaining: &[SavedWindow]) -> Vec<String> {
-    let returning: HashSet<&str> = remaining
+fn lost_with(gone: &[SavedWindow], remaining: &[SavedWindow]) -> Vec<LostApp> {
+    let gone: Vec<_> = gone
+        .iter()
+        .map(|saved| (saved.pid, &saved.placement))
+        .collect();
+    let returning = remaining
         .iter()
         .map(|saved| saved.placement.app_id.as_str())
         .collect();
-    let mut lost: Vec<String> = Vec::new();
-    for saved in gone {
-        if !saved.placement.app_id.is_empty()
-            && !returning.contains(saved.placement.app_id.as_str())
-            && !lost.contains(&saved.placement.app_id)
-        {
-            lost.push(saved.placement.app_id);
-        }
-    }
-    lost
+    lost_apps(&gone, &returning)
 }
 
 impl State {
@@ -154,8 +170,8 @@ impl State {
         else {
             return false;
         };
-        for app_id in lost {
-            self.recovery.reopen(app_id);
+        for app in lost {
+            self.recovery.reopen(app);
         }
         self.finish_returning();
         true
@@ -168,11 +184,10 @@ impl State {
         let Some(pid) = window.pid else {
             return;
         };
-        let (app_id, title) = (window.listing.app_id.clone(), window.listing.title.clone());
         let Some(index) = self
             .recovery
             .returning
-            .claim(id, pid, &app_id, &title, &mut self.poller)
+            .claim(id, pid, &window.listing, &mut self.poller)
         else {
             return;
         };

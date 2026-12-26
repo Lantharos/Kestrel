@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::lost::names_an_app;
 use super::note::{Placement, SavedWindow};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -19,7 +20,14 @@ pub(super) enum Ending {
 #[derive(Serialize, Deserialize)]
 struct Record {
     ending: Ending,
-    windows: Vec<Placement>,
+    windows: Vec<Recorded>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Recorded {
+    pub(super) copy: i32,
+    #[serde(flatten)]
+    pub(super) placement: Placement,
 }
 
 #[derive(Default)]
@@ -61,11 +69,21 @@ impl Session {
     }
 
     fn save(&mut self, windows: Vec<SavedWindow>, ending: Ending) -> io::Result<()> {
+        let mut processes: Vec<i32> = Vec::new();
         let windows = windows
             .into_iter()
-            .filter(|window| window.primary)
-            .map(|window| window.placement)
-            .filter(|placement| !placement.app_id.is_empty() && !placement.app_id.contains('/'))
+            .filter(|window| window.primary && names_an_app(&window.placement.app_id))
+            .map(|window| {
+                let known = processes.iter().position(|pid| *pid == window.pid);
+                let copy = known.unwrap_or_else(|| {
+                    processes.push(window.pid);
+                    processes.len() - 1
+                });
+                Recorded {
+                    copy: copy as i32,
+                    placement: window.placement,
+                }
+            })
             .collect();
         let page = serde_json::to_string(&Record { ending, windows })?;
         if page == self.written {
@@ -82,7 +100,7 @@ impl Session {
     }
 }
 
-pub(super) fn read(reopen: bool) -> Vec<SavedWindow> {
+pub(super) fn read(reopen: bool) -> Vec<Recorded> {
     let Some(folder) = folder() else {
         return Vec::new();
     };
@@ -90,11 +108,7 @@ pub(super) fn read(reopen: bool) -> Vec<SavedWindow> {
         return Vec::new();
     };
     match serde_json::from_slice::<Record>(&data) {
-        Ok(record) if record.ending != Ending::Ordinary || reopen => record
-            .windows
-            .into_iter()
-            .map(SavedWindow::at_login)
-            .collect(),
+        Ok(record) if record.ending != Ending::Ordinary || reopen => record.windows,
         _ => Vec::new(),
     }
 }
