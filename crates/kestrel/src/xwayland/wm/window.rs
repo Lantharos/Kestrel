@@ -3,13 +3,13 @@ use x11rb::properties::{WmClass, WmHints, WmSizeHints, WmSizeHintsSpecification}
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply};
 
 use crate::rect::Rect;
+use crate::wayland::strings::{LONGEST_NAME, shortened};
 use crate::windows::{Class, Identity};
 use crate::xwayland::scale::Space;
 use crate::xwayland::wm::Wm;
 use crate::xwayland::wm::atoms::Atoms;
 
 const MOTIF_DECORATIONS: u32 = 2;
-const TEXT_LIMIT: usize = 512;
 
 pub(crate) struct X11Window {
     pub(crate) override_redirect: bool,
@@ -154,9 +154,10 @@ fn text(value: &[u8]) -> String {
         .iter()
         .position(|&byte| byte == 0)
         .unwrap_or(value.len());
-    let mut text = String::from_utf8_lossy(&value[..ended]).into_owned();
-    text.truncate(text.floor_char_boundary(TEXT_LIMIT));
-    text
+    shortened(
+        String::from_utf8_lossy(&value[..ended]).into_owned(),
+        LONGEST_NAME,
+    )
 }
 
 impl Wm {
