@@ -18,7 +18,7 @@ impl State {
     fn hold_layout(&mut self, resource: KestrelDisplayHoldV1) {
         let before = match self.layouts.hold.take() {
             Some(hold) => hold.before,
-            None => self.layouts.saved.clone(),
+            None => self.trials.before().unwrap_or(&self.layouts.saved).clone(),
         };
         self.layouts.hold = Some(Hold { resource, before });
     }
@@ -79,10 +79,10 @@ impl Dispatch<KestrelDisplayHoldV1, ()> for State {
     }
 
     fn destroyed(state: &mut Self, _: ClientId, resource: &KestrelDisplayHoldV1, _: &()) {
-        if let Some(hold) = state.release_layout(resource)
-            && state.layouts.saved != hold.before
-        {
-            state.cancel_trial();
+        let Some(hold) = state.release_layout(resource) else {
+            return;
+        };
+        if state.cancel_trial() || state.layouts.saved != hold.before {
             state.layouts.saved = hold.before;
             state.layout_changed();
         }

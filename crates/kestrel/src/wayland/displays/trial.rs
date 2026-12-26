@@ -29,6 +29,10 @@ impl Trials {
         })
     }
 
+    pub(super) fn before(&self) -> Option<&Vec<Saved>> {
+        self.current.as_ref().map(|trial| &trial.before)
+    }
+
     fn take(&mut self) -> Option<Trial> {
         self.timer.arm(None);
         self.current.take()
@@ -99,14 +103,17 @@ impl State {
         if let Some(trial) = self.trials.take() {
             trial.configuration.failed();
             self.layouts.saved = trial.before;
+            self.layouts.save();
             self.layout_changed();
         }
     }
 
-    pub(super) fn cancel_trial(&mut self) {
-        if let Some(trial) = self.trials.take() {
+    pub(super) fn cancel_trial(&mut self) -> bool {
+        let trial = self.trials.take();
+        if let Some(trial) = &trial {
             trial.configuration.cancelled();
         }
+        trial.is_some()
     }
 
     fn finish_trial(&mut self) {
