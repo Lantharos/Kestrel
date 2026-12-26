@@ -6,6 +6,7 @@ use ash::vk::{self, TaggedStructure};
 use crate::Error;
 
 const ENTRY_POINT: &CStr = c"vk_icdGetInstanceProcAddr";
+const CHOSEN_DRIVERS: [&str; 2] = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Driver {
@@ -27,6 +28,12 @@ fn card_library(kernel_driver: &str) -> Option<&'static CStr> {
 fn library(driver: Driver, main_device: u64) -> Option<&'static CStr> {
     if driver == Driver::Processor {
         return Some(c"libvulkan_lvp.so");
+    }
+    if CHOSEN_DRIVERS
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        return None;
     }
     let (major, minor) = (
         rustix::fs::major(main_device),
