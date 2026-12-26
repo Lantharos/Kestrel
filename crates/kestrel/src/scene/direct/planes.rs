@@ -106,15 +106,15 @@ impl State {
     }
 
     fn candidate<'a>(&'a self, output: &Output, element: &Element) -> Option<Candidate<'a>> {
-        let surface = self
-            .surfaces
-            .get(&element.surface)
-            .filter(|surface| surface.transform == Transform::Normal)?;
+        let surface = self.surfaces.get(&element.surface)?;
         let (Some(content), Some(Attached::Dmabuf { buffer, .. })) =
             (surface.content, &surface.attached)
         else {
             return None;
         };
+        if !self.renderer.textures.lies_upright(content.texture) {
+            return None;
+        }
         let Some(BufferData::Dmabuf(dmabuf)) = buffer.data::<BufferData>() else {
             return None;
         };

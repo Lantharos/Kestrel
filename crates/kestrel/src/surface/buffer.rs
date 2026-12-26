@@ -386,6 +386,7 @@ impl State {
                     texture,
                     buffer_size: shm.size,
                     opaque: shm.format.opaque,
+                    bottom_up: false,
                 })
             }
             BufferData::Dmabuf(dmabuf) => {
@@ -394,6 +395,7 @@ impl State {
                     texture,
                     buffer_size: dmabuf.params.size,
                     opaque: self.renderer.textures.get(texture).format.opaque,
+                    bottom_up: dmabuf.params.bottom_up,
                 })
             }
         }

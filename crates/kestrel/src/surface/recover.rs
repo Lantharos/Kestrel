@@ -51,7 +51,7 @@ impl State {
             if let Some(content) = surface.content {
                 self.renderer
                     .textures
-                    .orient(content.texture, surface.transform);
+                    .orient(content.texture, content.laid(surface.transform));
             }
         }
         self.scene.forget(&gone);

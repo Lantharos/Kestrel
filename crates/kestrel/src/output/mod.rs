@@ -26,7 +26,7 @@ pub(crate) use global::{VERSION, Withdrawn};
 pub(crate) use layout::{Layouts, Placement, Saved, identity, monitor_set};
 pub(crate) use orientation::Orientation;
 pub(crate) use scale::default_scale;
-pub(crate) use transform::{from_wire, inverse, map_point, map_rect, oriented};
+pub(crate) use transform::{bottom_up, from_wire, inverse, map_point, map_rect, oriented};
 pub(crate) use xdg::create_global as create_xdg_global;
 
 use crate::Error;

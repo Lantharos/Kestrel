@@ -31,7 +31,7 @@ pub(crate) use state::{
 };
 pub(crate) use timing::{PendingTiming, Shown, Timing};
 
-use crate::output::oriented;
+use crate::output::{bottom_up, oriented};
 use crate::rect::Rect;
 use crate::render::TextureId;
 
@@ -57,6 +57,17 @@ pub(crate) struct Content {
     pub(crate) texture: TextureId,
     pub(crate) buffer_size: (u32, u32),
     pub(crate) opaque: bool,
+    pub(crate) bottom_up: bool,
+}
+
+impl Content {
+    pub(super) fn laid(&self, transform: Transform) -> Transform {
+        if self.bottom_up {
+            bottom_up(transform)
+        } else {
+            transform
+        }
+    }
 }
 
 pub(crate) enum Attached {

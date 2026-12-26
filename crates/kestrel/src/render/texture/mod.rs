@@ -89,6 +89,10 @@ impl Textures {
         self.get_mut(id).revision = self.revision;
     }
 
+    pub(crate) fn lies_upright(&self, id: TextureId) -> bool {
+        self.get(id).transform == Transform::Normal
+    }
+
     pub(crate) fn orient(&mut self, id: TextureId, transform: Transform) {
         if self.get(id).transform != transform {
             self.get_mut(id).transform = transform;

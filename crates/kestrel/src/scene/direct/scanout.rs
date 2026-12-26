@@ -79,7 +79,9 @@ impl State {
         let Some(BufferData::Dmabuf(dmabuf)) = buffer.data::<BufferData>() else {
             return Ok(false);
         };
-        if content.buffer_size != output.info.mode || surface.transform != Transform::Normal {
+        if content.buffer_size != output.info.mode
+            || !self.renderer.textures.lies_upright(content.texture)
+        {
             return Ok(false);
         }
         let (key, view) = (output.key(), output.view);

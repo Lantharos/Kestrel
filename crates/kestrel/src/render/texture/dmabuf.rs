@@ -24,6 +24,7 @@ pub(crate) struct DmabufParams {
     pub(crate) size: (u32, u32),
     pub(crate) fourcc: u32,
     pub(crate) modifier: u64,
+    pub(crate) bottom_up: bool,
     pub(crate) planes: Vec<DmabufPlane>,
 }
 

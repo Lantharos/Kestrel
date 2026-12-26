@@ -227,7 +227,9 @@ impl State {
             surface.queue_upload(buffer_damage);
         }
         if let Some(content) = self.surfaces.get(id).and_then(|surface| surface.content) {
-            self.renderer.textures.orient(content.texture, transform);
+            self.renderer
+                .textures
+                .orient(content.texture, content.laid(transform));
         }
         if let (Some(before), Some(mapping)) = (before, mapping)
             && let Some(surface) = self.surfaces.get_mut(id)

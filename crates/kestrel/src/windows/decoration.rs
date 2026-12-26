@@ -1,7 +1,6 @@
 use kestrel_protocols::decoration::server::kestrel_decoration_v1::{self, KestrelDecorationV1};
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::wl_output::Transform;
 
 use crate::rect::Rect;
 use crate::state::State;
@@ -68,11 +67,10 @@ impl State {
         window: &Window,
         bar: Rect,
     ) -> Option<crate::render::TitlebarEdge> {
-        let surface = self
-            .surfaces
-            .get(&window.surface)
-            .filter(|surface| surface.transform == Transform::Normal)?;
-        let content = surface.content?;
+        let surface = self.surfaces.get(&window.surface)?;
+        let content = surface
+            .content
+            .filter(|content| self.renderer.textures.lies_upright(content.texture))?;
         let (width, height) = surface.size()?;
         let offset = window.geometry.map_or((0, 0), |rect| (rect.x0, rect.y0));
         let [x, y, w, h] = surface.source();

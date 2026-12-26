@@ -17,6 +17,19 @@ pub(crate) fn inverse(transform: Transform) -> Transform {
     }
 }
 
+pub(crate) fn bottom_up(transform: Transform) -> Transform {
+    match transform {
+        Transform::_90 => Transform::Flipped90,
+        Transform::_180 => Transform::Flipped,
+        Transform::_270 => Transform::Flipped270,
+        Transform::Flipped => Transform::_180,
+        Transform::Flipped90 => Transform::_90,
+        Transform::Flipped180 => Transform::Normal,
+        Transform::Flipped270 => Transform::_270,
+        _ => Transform::Flipped180,
+    }
+}
+
 pub(crate) fn oriented<T>(transform: Transform, (width, height): (T, T)) -> (T, T) {
     if swaps_axes(transform) {
         (height, width)
