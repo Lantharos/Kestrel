@@ -1,6 +1,6 @@
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Weak};
 use std::thread;
 
@@ -85,8 +85,11 @@ impl HolderSearch {
         })
     }
 
-    pub(crate) fn finish(self) -> Sandbox {
-        self.found.try_recv().unwrap_or_else(|_| Sandbox::unknown())
+    pub(crate) fn found(&self) -> Option<Sandbox> {
+        match self.found.try_recv() {
+            Err(TryRecvError::Empty) => None,
+            found => Some(found.unwrap_or_else(|_| Sandbox::unknown())),
+        }
     }
 }
 

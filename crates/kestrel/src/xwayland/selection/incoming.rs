@@ -183,9 +183,12 @@ impl State {
 
     pub(crate) fn x11_owner_found(&mut self) {
         if let Some(wm) = &mut self.xwayland.wm
-            && let Some((event, search)) = wm.selections.unknown_owner.take()
+            && let Some((event, search)) = &wm.selections.unknown_owner
+            && let Some(sandbox) = search.found()
         {
-            self.x11_owner_known(event, search.finish());
+            let event = *event;
+            wm.selections.unknown_owner = None;
+            self.x11_owner_known(event, sandbox);
         }
     }
 
