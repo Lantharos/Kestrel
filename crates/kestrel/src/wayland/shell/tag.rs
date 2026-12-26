@@ -35,11 +35,13 @@ impl Dispatch<XdgToplevelTagManagerV1, ()> for State {
         _: &mut DataInit<'_, Self>,
     ) {
         if let xdg_toplevel_tag_manager_v1::Request::SetToplevelTag { toplevel, tag } = request
+            && let key = window_key(tag)
             && let Some(window) = toplevel
                 .data::<ObjectId>()
                 .and_then(|surface| state.windows.window_mut(surface))
+            && window.listing.key != key
         {
-            window.listing.key = window_key(tag);
+            window.listing.key = key;
             state.recovery.windows_changed();
         }
     }
