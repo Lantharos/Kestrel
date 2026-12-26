@@ -134,31 +134,31 @@ impl Returning {
         if !self.awaiting() {
             return None;
         }
-        let open = |index: &usize| {
-            let saved = &self.awaited[*index];
-            self.claimed[*index].is_none()
-                && (saved.pid == 0 || saved.pid == pid)
-                && saved.placement.app_id == listing.app_id
-        };
-        let candidates: Vec<usize> = (0..self.awaited.len()).filter(open).collect();
-        let index = candidates
-            .iter()
-            .copied()
-            .find(|index| {
-                listing.key.is_some() && self.awaited[*index].placement.key == listing.key
-            })
-            .or_else(|| {
-                candidates
-                    .iter()
-                    .copied()
-                    .find(|index| self.awaited[*index].title == listing.title)
-            })
-            .or(candidates.first().copied())?;
+        let index = self.place_for(pid, listing)?;
         self.claimed[index] = Some(id.clone());
         if !self.awaits_process(pid) {
             self.processes.forget(pid, poller);
         }
         Some(index)
+    }
+
+    fn place_for(&self, pid: i32, listing: &Listing) -> Option<usize> {
+        (0..self.awaited.len())
+            .filter(|index| {
+                let saved = &self.awaited[*index];
+                self.claimed[*index].is_none()
+                    && (saved.pid == 0 || saved.pid == pid)
+                    && saved.placement.app_id == listing.app_id
+            })
+            .min_by_key(|index| {
+                let saved = &self.awaited[*index];
+                let key = &saved.placement.key;
+                (
+                    *key != listing.key,
+                    key.is_some(),
+                    saved.title != listing.title,
+                )
+            })
     }
 
     fn index_of(&self, id: &ObjectId) -> Option<usize> {
@@ -313,6 +313,39 @@ mod tests {
             gone,
             ..Returning::none()
         }
+    }
+
+    fn listing(key: Option<&str>, title: &str) -> Listing {
+        Listing {
+            app_id: NOTES.to_owned(),
+            key: key.map(str::to_owned),
+            title: title.to_owned(),
+            ..Listing::default()
+        }
+    }
+
+    #[test]
+    fn a_window_leaves_places_of_other_keys_for_last() {
+        let places = returning(vec![saved(0, Some("a"), ""), saved(0, None, "")], vec![]);
+        assert_eq!(places.place_for(9, &listing(None, "Import")), Some(1));
+        assert_eq!(places.place_for(9, &listing(Some("new"), "Notes")), Some(1));
+        let keyed = returning(vec![saved(0, Some("a"), "")], vec![]);
+        assert_eq!(keyed.place_for(9, &listing(Some("new"), "Notes")), Some(0));
+    }
+
+    #[test]
+    fn windows_sharing_a_key_return_by_title() {
+        let places = returning(
+            vec![
+                saved(4, Some("main"), "Tides"),
+                saved(4, Some("main"), "Garden"),
+            ],
+            vec![],
+        );
+        assert_eq!(
+            places.place_for(4, &listing(Some("main"), "Garden")),
+            Some(1)
+        );
     }
 
     #[test]
