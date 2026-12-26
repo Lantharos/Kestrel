@@ -17,7 +17,7 @@ mod staging;
 mod timeline;
 
 pub(crate) use buffer::HostBuffer;
-pub(crate) use image::{OwnedImage, view_flags, view_formats};
+pub(crate) use image::OwnedImage;
 pub(crate) use render_node::RenderNode;
 pub(crate) use screen_memory::{ScreenBuffer, ScreenMemory};
 pub(crate) use staging::Staging;

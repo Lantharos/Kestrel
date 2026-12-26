@@ -1,12 +1,9 @@
 use ash::vk;
-use wayland_server::protocol::wl_output::Transform;
 
 use crate::Error;
 use crate::gpu::{Gpu, OwnedImage, Staging};
 use crate::rect::Rect;
-use crate::render::texture::{
-    ClientFormat, Layout, LostTexture, Plane, Source, Texture, TextureId, Textures, Video,
-};
+use crate::render::texture::{ClientFormat, LostTexture, Source, Texture, TextureId, Textures};
 
 pub(crate) struct Rows {
     pub(crate) offset: usize,
@@ -74,7 +71,7 @@ pub(crate) struct ShmUpload<'a> {
 pub(crate) struct PendingCopy {
     pub(crate) texture: TextureId,
     pub(crate) buffer: vk::Buffer,
-    pub(crate) regions: Vec<vk::BufferImageCopy>,
+    pub(crate) regions: Vec<Vec<vk::BufferImageCopy>>,
 }
 
 impl Textures {
@@ -127,19 +124,13 @@ impl Textures {
             .map(|rect| rect.intersect(bounds).scale_down(step).scale_up(step))
             .filter(|rect| !rect.is_empty())
             .collect();
-        let parts: Vec<(&Plane, Rect)> = planes
+        let area: u64 = damage
             .iter()
-            .flat_map(|plane| {
-                damage
-                    .iter()
-                    .map(move |rect| (plane, rect.scale_down(plane.step)))
-            })
-            .collect();
-        let total: u64 = parts
+            .map(|rect| (rect.width() * rect.height()) as u64)
+            .sum();
+        let total: u64 = planes
             .iter()
-            .map(|(plane, rect)| {
-                (rect.width() * rect.height()) as u64 * plane.bytes_per_pixel as u64
-            })
+            .map(|plane| area / (plane.step * plane.step) as u64 * plane.bytes_per_pixel as u64)
             .sum();
         if total == 0 {
             return Ok(Some(PendingCopy {
@@ -150,39 +141,44 @@ impl Textures {
         }
         let slice = staging.allocate(gpu, total)?;
         let mut written = 0;
-        let mut regions = Vec::with_capacity(parts.len());
-        for (plane, rect) in parts {
-            let rows = Rows::of(
-                plane.offset,
-                rect,
-                upload.stride as usize,
-                plane.bytes_per_pixel,
-            );
-            let start = written;
-            written += rows.width * rows.height;
-            if !upload.pixels.copy(&rows, &mut slice.bytes[start..written]) {
-                return Ok(None);
+        let mut regions = Vec::with_capacity(planes.len());
+        for plane in &planes {
+            let mut parts = Vec::with_capacity(damage.len());
+            for rect in &damage {
+                let rect = rect.scale_down(plane.step);
+                let rows = Rows::of(
+                    plane.offset,
+                    rect,
+                    upload.stride as usize,
+                    plane.bytes_per_pixel,
+                );
+                let start = written;
+                written += rows.width * rows.height;
+                if !upload.pixels.copy(&rows, &mut slice.bytes[start..written]) {
+                    return Ok(None);
+                }
+                parts.push(
+                    vk::BufferImageCopy::default()
+                        .buffer_offset(slice.offset + start as u64)
+                        .image_subresource(vk::ImageSubresourceLayers {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            mip_level: 0,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        })
+                        .image_offset(vk::Offset3D {
+                            x: rect.x0,
+                            y: rect.y0,
+                            z: 0,
+                        })
+                        .image_extent(vk::Extent3D {
+                            width: rect.width() as u32,
+                            height: rect.height() as u32,
+                            depth: 1,
+                        }),
+                );
             }
-            regions.push(
-                vk::BufferImageCopy::default()
-                    .buffer_offset(slice.offset + start as u64)
-                    .image_subresource(vk::ImageSubresourceLayers {
-                        aspect_mask: plane.aspect,
-                        mip_level: 0,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    })
-                    .image_offset(vk::Offset3D {
-                        x: rect.x0,
-                        y: rect.y0,
-                        z: 0,
-                    })
-                    .image_extent(vk::Extent3D {
-                        width: rect.width() as u32,
-                        height: rect.height() as u32,
-                        depth: 1,
-                    }),
-            );
+            regions.push(parts);
         }
         Ok(Some(PendingCopy {
             texture: id,
@@ -209,25 +205,9 @@ fn owned_texture(
     usage: vk::ImageUsageFlags,
     source: Source,
 ) -> Result<Texture, Error> {
-    let OwnedImage {
-        image,
-        view,
-        chroma,
-        memory,
-        ..
-    } = OwnedImage::new(gpu, size, format.vk, usage)?;
-    Ok(Texture {
-        image,
-        view,
-        chroma,
-        memory,
-        size,
-        format,
-        source,
-        transform: Transform::Normal,
-        video: Video::new(size.1, None, None),
-        layout: Layout::Fresh,
-        last_used: 0,
-        revision: 0,
-    })
+    let pictures = format
+        .planes(size, 0)
+        .into_iter()
+        .map(|plane| OwnedImage::new(gpu, plane.size(size), plane.format, usage));
+    Texture::of(gpu, size, format, source, pictures)
 }

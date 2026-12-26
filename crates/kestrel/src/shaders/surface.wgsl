@@ -131,16 +131,36 @@ fn fs_main(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     if draw.see_through.x > 0.0 {
         color = see_through(color, surface_in.background);
     }
-    return finish_surface(surface_in, color);
+    return finish_surface(surface_in.position.xy, color);
 }
 
 const LIMITED_RANGE: vec2<f32> = vec2<f32>(255.0 / 219.0, 255.0 / 224.0);
 const NEUTRAL_CHROMA: f32 = 128.0 / 255.0;
 
-fn video_color(uv: vec2<f32>) -> vec3<f32> {
+struct VideoOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) luma: vec2<f32>,
+    @location(1) chroma: vec2<f32>,
+    @location(2) @interpolate(flat) chroma_start: vec2<f32>,
+}
+
+@vertex
+fn vs_video(@builtin(vertex_index) index: u32) -> VideoOut {
+    let corner = surface_vertex(index);
+    let laid = vec2<f32>(textureDimensions(auxiliary));
+    let shown = vec2<f32>(textureDimensions(surface)) * 0.5 / laid;
+    var out: VideoOut;
+    out.position = corner.position;
+    out.luma = corner.uv;
+    out.chroma = 1.0 - shown * (1.0 - corner.uv - draw.sample.zw);
+    out.chroma_start = 1.0 - shown + 0.5 / laid;
+    return out;
+}
+
+fn video_color(luma_uv: vec2<f32>, chroma_uv: vec2<f32>) -> vec3<f32> {
     let weights = draw.sample.xy;
-    let luma = textureSampleLevel(surface, surface_sampler, uv, 0.0).r;
-    let chroma = textureSampleLevel(auxiliary, surface_sampler, uv + draw.sample.zw, 0.0).rg;
+    let luma = textureSampleLevel(surface, surface_sampler, luma_uv, 0.0).r;
+    let chroma = textureSampleLevel(auxiliary, surface_sampler, chroma_uv, 0.0).rg;
     let range = select(vec2<f32>(1.0), LIMITED_RANGE, draw.black > 0.0);
     let light = (luma - draw.black) * range.x;
     let difference = (chroma - NEUTRAL_CHROMA) * range.y * 2.0;
@@ -151,9 +171,10 @@ fn video_color(uv: vec2<f32>) -> vec3<f32> {
 }
 
 @fragment
-fn fs_video(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+fn fs_video(video: VideoOut) -> @location(0) vec4<f32> {
     let opacity = select(1.0, draw.see_through.x, draw.see_through.x > 0.0);
-    return finish_surface(surface_in, vec4<f32>(video_color(surface_in.uv), 1.0) * opacity);
+    let color = video_color(video.luma, max(video.chroma, video.chroma_start));
+    return finish_surface(video.position.xy, vec4<f32>(color, 1.0) * opacity);
 }
 
 fn edge_color(x: f32) -> vec3<f32> {
@@ -205,15 +226,15 @@ fn fs_titlebar(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
     if draw.see_through.x > 0.0 {
         bg *= draw.see_through.x;
     }
-    return finish_surface(surface_in, ink + bg * (1.0 - ink.a));
+    return finish_surface(surface_in.position.xy, ink + bg * (1.0 - ink.a));
 }
 
-fn finish_surface(surface_in: SurfaceOut, pixel: vec4<f32>) -> vec4<f32> {
+fn finish_surface(position: vec2<f32>, pixel: vec4<f32>) -> vec4<f32> {
     var color = vec4<f32>(pixel.rgb * (1.0 - draw.dim), pixel.a);
     if draw.radius < 0.0 {
-        return color * draw.opacity * clip_coverage(surface_in.position.xy);
+        return color * draw.opacity * clip_coverage(position);
     }
-    let distance = shape_distance(surface_in.position.xy, draw.shape, draw.radius, draw.round);
+    let distance = shape_distance(position, draw.shape, draw.radius, draw.round);
     if draw.outline > 0.0 {
         let band = clamp(distance + draw.outline + 0.5, 0.0, 1.0) * OUTLINE.a;
         color = color * (1.0 - band) + vec4<f32>(OUTLINE.rgb, 1.0) * band;

@@ -54,8 +54,9 @@ impl Draw<'_> {
         };
         let video = texture
             .chroma
+            .as_ref()
             .filter(|_| view == texture.view && effect.is_none())
-            .map(|chroma| (texture.video, chroma));
+            .map(|chroma| (texture.video, chroma.view));
         let size = self.output;
         let laid = texture.size;
         let edge = item.edge.filter(|_| effect.is_none());

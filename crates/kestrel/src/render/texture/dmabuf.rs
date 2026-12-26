@@ -2,17 +2,16 @@ use std::os::fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd};
 
 use ash::vk;
 use ash::vk::TaggedStructure;
-use wayland_server::protocol::wl_output::Transform;
 
 use rustix::fs::{SeekFrom, seek};
 
 use crate::Error;
-use crate::gpu::{Gpu, view_flags, view_formats};
+use crate::gpu::{Gpu, OwnedImage};
 use crate::render::texture::{
-    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures, Video,
+    CAPTURE_USAGE, ClientFormat, Plane, Source, Texture, TextureId, Textures,
 };
 
-pub(super) const LINEAR: u64 = 0;
+const LINEAR: u64 = 0;
 
 pub(crate) struct DmabufPlane {
     pub(crate) fd: OwnedFd,
@@ -56,6 +55,40 @@ impl DmabufParams {
                 stride >= row && stride.is_multiple_of(pixel)
             })
     }
+
+    fn pictures(&self, format: ClientFormat) -> impl Iterator<Item = (Plane, &[DmabufPlane])> {
+        let pictures = format.planes(self.size, 0);
+        let each = self.planes.len() / pictures.len();
+        pictures.into_iter().zip(self.planes.chunks(each))
+    }
+
+    fn laid(&self, gpu: &Gpu, picture: &Plane, plane: &DmabufPlane) -> Laid {
+        let pixel = picture.bytes_per_pixel as u32;
+        let (above, beside) = (plane.offset / plane.stride, plane.offset % plane.stride);
+        let shown = picture.size(self.size);
+        let whole = (beside / pixel + shown.0, above + shown.1);
+        let reaches_back = picture.step > 1
+            && self.modifier == LINEAR
+            && gpu.fits(whole).is_ok()
+            && beside.is_multiple_of(pixel)
+            && whole.0 * pixel <= plane.stride;
+        if reaches_back {
+            Laid {
+                start: 0,
+                size: whole,
+            }
+        } else {
+            Laid {
+                start: plane.offset,
+                size: shown,
+            }
+        }
+    }
+}
+
+struct Laid {
+    start: u32,
+    size: (u32, u32),
 }
 
 impl Textures {
@@ -98,57 +131,48 @@ pub(crate) fn import(
     if !shares_one_buffer(&params.planes)? {
         return Err("dmabuf planes from separate buffers are not supported".into());
     }
-    let device = &gpu.device;
-    let layouts: Vec<_> = params
-        .planes
+    let pictures = params
+        .pictures(format)
+        .map(|(picture, planes)| import_picture(gpu, params, &picture, planes, usage));
+    Texture::of(gpu, params.size, format, Source::Dmabuf, pictures)
+}
+
+fn import_picture(
+    gpu: &Gpu,
+    params: &DmabufParams,
+    picture: &Plane,
+    planes: &[DmabufPlane],
+    usage: vk::ImageUsageFlags,
+) -> Result<OwnedImage, Error> {
+    let laid = params.laid(gpu, picture, &planes[0]);
+    let mut layouts: Vec<_> = planes
         .iter()
-        .map(|plane| layout(plane.offset, plane.stride))
+        .map(|plane| vk::SubresourceLayout {
+            offset: u64::from(plane.offset),
+            row_pitch: u64::from(plane.stride),
+            ..Default::default()
+        })
         .collect();
+    layouts[0].offset = u64::from(laid.start);
     let image = image_over(
         gpu,
-        params.size,
-        format.vk,
+        laid.size,
+        picture.format,
         params.modifier,
         &layouts,
         usage,
     )?;
-    let memory = match import_memory(gpu, image, params) {
-        Ok(memory) => memory,
-        Err(error) => {
-            unsafe { device.destroy_image(image, None) };
-            return Err(error);
-        }
-    };
-    let (view, chroma) = match gpu.views_of(image, format.vk) {
-        Ok(views) => views,
-        Err(error) => {
-            unsafe { device.destroy_image(image, None) };
-            gpu.free(memory);
-            return Err(error.into());
-        }
-    };
-    Ok(Texture {
+    let mut made = OwnedImage {
         image,
-        view,
-        chroma,
-        memory,
-        size: params.size,
-        format,
-        source: Source::Dmabuf,
-        transform: Transform::Normal,
-        video: Video::new(params.size.1, None, None),
-        layout: Layout::Fresh,
-        last_used: 0,
-        revision: 0,
-    })
-}
-
-fn layout(offset: u32, stride: u32) -> vk::SubresourceLayout {
-    vk::SubresourceLayout {
-        offset: u64::from(offset),
-        row_pitch: u64::from(stride),
-        ..Default::default()
+        view: vk::ImageView::null(),
+        memory: vk::DeviceMemory::null(),
+        bytes: 0,
+    };
+    if let Err(error) = made.import(gpu, &planes[0], laid.start, picture.format) {
+        made.destroy(gpu);
+        return Err(error);
     }
+    Ok(made)
 }
 
 fn image_over(
@@ -164,11 +188,9 @@ fn image_over(
         .plane_layouts(layouts);
     let mut external = vk::ExternalMemoryImageCreateInfo::default()
         .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-    let mut views = view_formats(format);
     unsafe {
         gpu.device.create_image(
             &vk::ImageCreateInfo::default()
-                .flags(view_flags(format))
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(format)
                 .extent(vk::Extent3D {
@@ -184,67 +206,59 @@ fn image_over(
                 .sharing_mode(vk::SharingMode::EXCLUSIVE)
                 .initial_layout(vk::ImageLayout::UNDEFINED)
                 .push(&mut external)
-                .push(&mut explicit)
-                .push(&mut views),
+                .push(&mut explicit),
             None,
         )
     }
 }
 
-pub(super) fn keeps_video_planes_together(gpu: &Gpu, format: vk::Format) -> bool {
-    const SIDE: u32 = 64;
-    const STRIDE: u32 = 256;
-    let layouts = [layout(0, STRIDE), layout(STRIDE * SIDE, STRIDE)];
-    let usage = vk::ImageUsageFlags::SAMPLED;
-    let Ok(image) = image_over(gpu, (SIDE, SIDE), format, LINEAR, &layouts, usage) else {
-        return false;
-    };
-    let requirements = unsafe { gpu.device.get_image_memory_requirements(image) };
-    unsafe { gpu.device.destroy_image(image, None) };
-    requirements.size <= u64::from(STRIDE * SIDE / 2 * 3)
-}
-
-fn import_memory(
-    gpu: &Gpu,
-    image: vk::Image,
-    params: &DmabufParams,
-) -> Result<vk::DeviceMemory, Error> {
-    let device = &gpu.device;
-    let fd = params.planes[0].fd.try_clone()?;
-    let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
-    unsafe {
-        gpu.memory_fd.get_memory_fd_properties(
-            vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
-            fd.as_raw_fd(),
-            &mut fd_properties,
-        )?
-    };
-    let mut requirements = unsafe { device.get_image_memory_requirements(image) };
-    if requirements.size > seek(&fd, SeekFrom::End(0))? {
-        return Err("the dmabuf is too small for its picture".into());
+impl OwnedImage {
+    fn import(
+        &mut self,
+        gpu: &Gpu,
+        plane: &DmabufPlane,
+        start: u32,
+        format: vk::Format,
+    ) -> Result<(), Error> {
+        let device = &gpu.device;
+        let fd = plane.fd.try_clone()?;
+        let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
+        unsafe {
+            gpu.memory_fd.get_memory_fd_properties(
+                vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
+                fd.as_raw_fd(),
+                &mut fd_properties,
+            )?
+        };
+        let mut requirements = unsafe { device.get_image_memory_requirements(self.image) };
+        if !u64::from(start).is_multiple_of(requirements.alignment) {
+            return Err("the picture starts where the graphics card can't place one".into());
+        }
+        if requirements.size > seek(&fd, SeekFrom::End(0))? {
+            return Err("the dmabuf is too small for its picture".into());
+        }
+        requirements.memory_type_bits &= fd_properties.memory_type_bits;
+        let memory_type = gpu.memory_type(requirements, vk::MemoryPropertyFlags::empty())?;
+        let mut import = vk::ImportMemoryFdInfoKHR::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+            .fd(fd.as_raw_fd());
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(self.image);
+        self.bytes = requirements.size;
+        self.memory = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(requirements.size)
+                    .memory_type_index(memory_type)
+                    .push(&mut import)
+                    .push(&mut dedicated),
+                None,
+            )?
+        };
+        let _ = fd.into_raw_fd();
+        unsafe { device.bind_image_memory(self.image, self.memory, 0)? };
+        self.view = gpu.view_of(self.image, format)?;
+        Ok(())
     }
-    requirements.memory_type_bits &= fd_properties.memory_type_bits;
-    let memory_type = gpu.memory_type(requirements, vk::MemoryPropertyFlags::empty())?;
-    let mut import = vk::ImportMemoryFdInfoKHR::default()
-        .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
-        .fd(fd.as_raw_fd());
-    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-    let memory = unsafe {
-        device.allocate_memory(
-            &vk::MemoryAllocateInfo::default()
-                .allocation_size(requirements.size)
-                .memory_type_index(memory_type)
-                .push(&mut import)
-                .push(&mut dedicated),
-            None,
-        )?
-    };
-    let _ = fd.into_raw_fd();
-    if let Err(error) = unsafe { device.bind_image_memory(image, memory, 0) } {
-        unsafe { device.free_memory(memory, None) };
-        return Err(error.into());
-    }
-    Ok(memory)
 }
 
 fn shares_one_buffer(planes: &[DmabufPlane]) -> Result<bool, Error> {

@@ -16,7 +16,8 @@ pub(crate) use format::{
 };
 pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
 
-use crate::gpu::Gpu;
+use crate::Error;
+use crate::gpu::{Gpu, OwnedImage};
 use crate::output::oriented;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,7 +46,7 @@ pub(crate) enum Layout {
 pub(crate) struct Texture {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
-    pub(crate) chroma: Option<vk::ImageView>,
+    pub(crate) chroma: Option<OwnedImage>,
     pub(crate) memory: vk::DeviceMemory,
     pub(crate) size: (u32, u32),
     pub(crate) format: ClientFormat,
@@ -58,16 +59,55 @@ pub(crate) struct Texture {
 }
 
 impl Texture {
+    fn of(
+        gpu: &Gpu,
+        size: (u32, u32),
+        format: ClientFormat,
+        source: Source,
+        mut pictures: impl Iterator<Item = Result<OwnedImage, Error>>,
+    ) -> Result<Self, Error> {
+        let first = pictures.next().expect("every format has a plane")?;
+        let chroma = match pictures.next().transpose() {
+            Ok(chroma) => chroma,
+            Err(error) => {
+                first.destroy(gpu);
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            image: first.image,
+            view: first.view,
+            chroma,
+            memory: first.memory,
+            size,
+            format,
+            source,
+            transform: Transform::Normal,
+            video: Video::new(size.1, None, None),
+            layout: Layout::Fresh,
+            last_used: 0,
+            revision: 0,
+        })
+    }
+
+    pub(crate) fn images(&self) -> impl Iterator<Item = vk::Image> {
+        let chroma = self.chroma.as_ref().map(|chroma| chroma.image);
+        [self.image].into_iter().chain(chroma)
+    }
+
     pub(crate) fn upright_size(&self) -> (u32, u32) {
         oriented(self.transform, self.size)
     }
 
     pub(crate) fn destroy(&self, gpu: &Gpu) {
-        gpu.destroy_views((self.view, self.chroma));
         unsafe {
+            gpu.device.destroy_image_view(self.view, None);
             gpu.device.destroy_image(self.image, None);
         }
         gpu.free(self.memory);
+        if let Some(chroma) = &self.chroma {
+            chroma.destroy(gpu);
+        }
     }
 }
 
