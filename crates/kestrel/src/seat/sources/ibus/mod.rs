@@ -35,6 +35,7 @@ pub(crate) enum Wanted {
 }
 
 pub(crate) enum Update {
+    Connected(bool),
     Engines(Vec<Engine>),
     Properties(Vec<Property>),
 }
@@ -44,6 +45,7 @@ enum Message {
     Activate(String, bool),
     Preload(Vec<String>),
     Address,
+    Ended(String),
     Registry,
     GlobalEngine(String),
     Registered(Offered, Vec<Property>),

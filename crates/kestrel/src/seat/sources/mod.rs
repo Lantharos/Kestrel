@@ -7,14 +7,12 @@ use kestrel_protocols::input_sources::server::kestrel_input_sources_v1::{
 use wayland_server::backend::ObjectId;
 
 use crate::backend::Xkb;
-use crate::settings::{Source, SourceKind, Sources};
+use crate::settings::{Folder, Source, SourceKind, Sources};
 use crate::state::State;
-pub(crate) use custom::CustomLayouts;
 pub(crate) use ibus::Ibus;
 use ibus::{Engine, Property, Update, Wanted};
 use keymaps::Keymap;
 
-mod custom;
 mod ibus;
 mod keymaps;
 mod withhold;
@@ -44,13 +42,14 @@ pub(crate) struct InputSources {
     withheld_from: Option<usize>,
     windows: HashMap<ObjectId, usize>,
     ibus: Ibus,
-    custom: CustomLayouts,
+    connected: bool,
+    layouts: Folder,
     pub(crate) listeners: Vec<KestrelInputSourcesV1>,
     pub(crate) requests: Vec<KeyboardRequest>,
 }
 
 impl InputSources {
-    pub(crate) fn new(settings: Sources, ibus: Ibus, custom: CustomLayouts) -> Self {
+    pub(crate) fn new(settings: Sources, ibus: Ibus, layouts: Folder) -> Self {
         let mut sources = Self {
             settings: Sources::default(),
             engines: HashMap::new(),
@@ -66,7 +65,8 @@ impl InputSources {
             withheld_from: None,
             windows: HashMap::new(),
             ibus,
-            custom,
+            connected: false,
+            layouts,
             listeners: Vec::new(),
             requests: Vec::new(),
         };
@@ -87,11 +87,11 @@ impl InputSources {
     }
 
     pub(crate) fn custom_layouts_fd(&self) -> BorrowedFd<'_> {
-        self.custom.fd()
+        self.layouts.fd()
     }
 
     pub(crate) fn custom_layouts_changed(&mut self) {
-        let changed = self.custom.changed();
+        let changed = self.layouts.changed();
         let file = |layout: &str| {
             layout
                 .split('+')
@@ -125,14 +125,13 @@ impl InputSources {
         self.announce_all();
     }
 
-    pub(crate) fn ibus_changed(&mut self) {
-        for update in self.ibus.updates() {
-            match update {
-                Update::Engines(engines) => self.engines_described(engines),
-                Update::Properties(properties) => {
-                    self.properties = properties;
-                    self.announce_current();
-                }
+    fn update(&mut self, update: Update) {
+        match update {
+            Update::Connected(connected) => self.connected = connected,
+            Update::Engines(engines) => self.engines_described(engines),
+            Update::Properties(properties) => {
+                self.properties = properties;
+                self.announce_current();
             }
         }
     }
@@ -261,7 +260,7 @@ impl InputSources {
 
     fn send_current(&self, listener: &KestrelInputSourcesV1) {
         listener.current(self.current as u32);
-        if self.settings.chosen[self.current].kind == SourceKind::Engine {
+        if self.uses_engine() {
             send_properties(listener, &self.properties, 0);
         }
         listener.done();
@@ -300,6 +299,15 @@ impl InputSources {
         self.announce_current();
     }
 
+    pub(crate) fn offers_engines(&self) -> bool {
+        let engine = |source: &Source| source.kind == SourceKind::Engine;
+        self.connected && self.settings.chosen.iter().any(engine)
+    }
+
+    pub(crate) fn uses_engine(&self) -> bool {
+        self.settings.chosen[self.current].kind == SourceKind::Engine
+    }
+
     pub(crate) fn forget(&mut self, window: &ObjectId) {
         self.windows.remove(window);
     }
@@ -328,6 +336,13 @@ impl InputSources {
 }
 
 impl State {
+    pub(crate) fn ibus_changed(&mut self) {
+        for update in self.input_sources.ibus.updates() {
+            self.input_sources.update(update);
+            self.follow_input_methods();
+        }
+    }
+
     pub(crate) fn activate_input_source(&mut self, index: usize) {
         self.input_sources.withheld_from = None;
         self.input_sources.select(index);

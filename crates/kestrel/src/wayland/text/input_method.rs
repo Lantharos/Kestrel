@@ -157,6 +157,9 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
 
 impl State {
     pub(crate) fn activate_methods(&mut self, agent: bool) {
+        if !agent {
+            self.field_left();
+        }
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.resource.activate();
         }
@@ -173,12 +176,20 @@ impl State {
     }
 
     pub(crate) fn deactivate_methods(&mut self, agent: bool) {
+        if !agent {
+            self.field_left();
+        }
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.pending = Pending::default();
             method.resource.deactivate();
             method.serial = method.serial.wrapping_add(1);
             method.resource.done();
         }
+    }
+
+    fn field_left(&mut self) {
+        self.text.grabbed.clear();
+        self.text.compose.leave();
     }
 
     fn forget_method(&mut self, resource: &ZwpInputMethodV2) {
@@ -193,7 +204,7 @@ impl Method {
         let (hint, purpose) = field
             .content
             .unwrap_or((ContentHint::None, ContentPurpose::Normal));
-        let sensitive = locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
+        let sensitive = locked || field.secret();
         if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
             self.resource
                 .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);

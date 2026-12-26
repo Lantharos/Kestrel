@@ -1,5 +1,6 @@
 mod associate;
 mod linger;
+mod methods;
 mod process;
 mod scale;
 mod selection;
@@ -240,18 +241,8 @@ impl State {
         let wm = Wm::connect(stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
-        if let Some(sockets) = &self.xwayland.sockets {
-            let mut ibus = std::process::Command::new("/usr/libexec/ibus-x11");
-            ibus.env("DISPLAY", format!(":{}", sockets.display))
-                .env("GDK_BACKEND", "x11")
-                .env("WAYLAND_DISPLAY", &self.xwayland.wayland);
-            crate::limits::restore(&mut ibus);
-            match ibus.spawn() {
-                Ok(child) => process.ibus = Some(child),
-                Err(error) => eprintln!("kestrel: X11 input methods unavailable: {error}"),
-            }
-        }
         self.xwayland.wm = Some(wm);
+        self.follow_input_methods();
         self.claim_x11_selection();
         self.x11_settings_changed();
         self.x11_windows_changed();

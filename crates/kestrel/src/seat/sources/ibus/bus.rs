@@ -41,6 +41,7 @@ pub(super) struct Worker {
     wanted: Option<Wanted>,
     current_engine: Option<String>,
     preload: Vec<String>,
+    described: usize,
     offered: Option<Offered>,
     properties: Vec<Property>,
 }
@@ -63,6 +64,7 @@ impl Worker {
             wanted: None,
             current_engine: None,
             preload: Vec::new(),
+            described: 0,
             offered: None,
             properties: Vec::new(),
         }
@@ -85,9 +87,16 @@ impl Worker {
             }
             Message::Preload(engines) => {
                 self.preload = engines;
-                self.load().await
+                self.load().await?;
+                self.reread_registry().await
             }
             Message::Address => self.connect().await,
+            Message::Ended(address) => {
+                if self.address.as_ref() == Some(&address) {
+                    self.disconnect();
+                }
+                Ok(())
+            }
             Message::Registry => self.load().await,
             Message::GlobalEngine(engine) => {
                 self.current_engine = Some(engine);
@@ -138,15 +147,24 @@ impl Worker {
         Ok(())
     }
 
+    fn disconnect(&mut self) {
+        self.address = None;
+        self.current_engine = None;
+        self.offered = None;
+        if !self.properties.is_empty() {
+            self.offer(Vec::new());
+        }
+        if self.connection.take().is_some() {
+            self.send(Update::Connected(false));
+        }
+    }
+
     async fn connect(&mut self) -> zbus::Result<()> {
         let address = read_address(&self.address_file);
         if address == self.address && self.connection.is_some() {
             return Ok(());
         }
-        self.address = address.clone();
-        self.connection = None;
-        self.current_engine = None;
-        self.offered = None;
+        self.disconnect();
         let Some(address) = address else {
             return Ok(());
         };
@@ -162,8 +180,10 @@ impl Worker {
             }
             Err(error) => return Err(error),
         };
-        listen(&connection, self.messages.clone()).await?;
+        listen(&connection, self.messages.clone(), address.clone()).await?;
+        self.address = Some(address);
         self.connection = Some(connection);
+        self.send(Update::Connected(true));
         self.load().await?;
         self.apply().await
     }
@@ -206,6 +226,7 @@ impl Worker {
             .body()
             .deserialize()?;
         let engines: Vec<Engine> = described.iter().filter_map(engine).collect();
+        self.described = engines.len();
         connection
             .call_method(
                 Some(SERVICE),
@@ -216,6 +237,17 @@ impl Worker {
             )
             .await?;
         self.send(Update::Engines(engines));
+        Ok(())
+    }
+
+    async fn reread_registry(&self) -> zbus::Result<()> {
+        if let Some(connection) = &self.connection
+            && self.described < self.preload.len()
+        {
+            connection
+                .call_method(Some(SERVICE), PATH, Some(SERVICE), "Exit", &false)
+                .await?;
+        }
         Ok(())
     }
 
@@ -261,7 +293,11 @@ impl Worker {
     }
 }
 
-async fn listen(connection: &Connection, messages: Sender<Message>) -> zbus::Result<()> {
+async fn listen(
+    connection: &Connection,
+    messages: Sender<Message>,
+    address: String,
+) -> zbus::Result<()> {
     let daemon = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(SERVICE)
@@ -286,6 +322,7 @@ async fn listen(connection: &Connection, messages: Sender<Message>) -> zbus::Res
                         return;
                     }
                 }
+                let _ = messages.send(Message::Ended(address));
             })
         })?;
     Ok(())

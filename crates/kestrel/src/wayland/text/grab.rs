@@ -78,6 +78,16 @@ impl State {
     }
 
     pub(crate) fn grab_key(&mut self, time: u32, key: u32, pressed: bool) -> bool {
+        let held = self.text.grabbed.len();
+        self.text.grabbed.retain(|&grabbed| grabbed != key);
+        let wanted = if pressed {
+            self.input_sources.uses_engine()
+        } else {
+            self.text.grabbed.len() < held
+        };
+        if !wanted {
+            return false;
+        }
         let serial = self.next_serial();
         let Some(grab) = self.keyboard_grab(false) else {
             return false;
@@ -88,6 +98,10 @@ impl State {
             KeyState::Released
         };
         grab.key(serial, time, key, state);
+        if pressed {
+            self.text.grabbed.push(key);
+            self.text.compose.stop();
+        }
         true
     }
 

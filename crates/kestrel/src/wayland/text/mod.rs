@@ -1,3 +1,4 @@
+mod compose;
 mod grab;
 mod input_method;
 mod input_mode;
@@ -13,8 +14,10 @@ use wayland_server::DisplayHandle;
 use kestrel_protocols::input_mode::server::kestrel_input_mode_manager_v1::KestrelInputModeManagerV1;
 use kestrel_protocols::input_mode::server::kestrel_input_mode_v1::KestrelInputModeV1;
 
+use crate::Error;
 use crate::state::State;
 
+use compose::Compose;
 pub(crate) use input_method::Method;
 pub(crate) use input_mode::Pointing;
 use input_mode::Posture;
@@ -22,8 +25,9 @@ pub(crate) use popup::InputPopup;
 pub(crate) use text_input::TextInput;
 pub(crate) use virtual_keyboard::VirtualKeyboard;
 
-#[derive(Default)]
 pub(crate) struct Text {
+    pub(crate) compose: Compose,
+    pub(crate) grabbed: Vec<u32>,
     pub(crate) inputs: Vec<TextInput>,
     pub(crate) methods: Vec<Method>,
     pub(crate) popups: Vec<InputPopup>,
@@ -33,6 +37,24 @@ pub(crate) struct Text {
     pub(crate) input_modes: Vec<KestrelInputModeV1>,
     pub(crate) pointing: Pointing,
     pub(crate) posture: Posture,
+}
+
+impl Text {
+    pub(crate) fn new() -> Result<Self, Error> {
+        Ok(Self {
+            compose: Compose::new()?,
+            grabbed: Vec::new(),
+            inputs: Vec::new(),
+            methods: Vec::new(),
+            popups: Vec::new(),
+            virtual_keyboards: Vec::new(),
+            agent_keymap: None,
+            borrowed_keymap: None,
+            input_modes: Vec::new(),
+            pointing: Pointing::default(),
+            posture: Posture::default(),
+        })
+    }
 }
 
 pub(crate) fn create_globals(display: &DisplayHandle) {

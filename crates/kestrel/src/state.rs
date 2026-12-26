@@ -194,7 +194,7 @@ impl State {
             seat,
             corners: crate::seat::Corners::new(settings.hot_corners())?,
             tablets: Tablets::new(settings.pen()),
-            text: Text::default(),
+            text: Text::new()?,
             shortcuts: Shortcuts::new(&settings)?,
             activation: Activation::new()?,
             idle,
@@ -313,6 +313,7 @@ impl State {
         self.access_settings_changed();
         let sources = self.settings.sources();
         self.input_sources.reload(sources);
+        self.follow_input_methods();
         self.orientation_lock_changed();
         self.tablet_settings_changed();
     }

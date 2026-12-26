@@ -2,13 +2,12 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
-use std::thread;
 use std::time::Instant;
 
 use rustix::io::FdFlags;
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
 use rustix::pipe::PipeFlags;
-use rustix::process::{Pid, PidfdFlags, WaitOptions, waitpid};
+use rustix::process::{Pid, PidfdFlags};
 use wayland_server::DisplayHandle;
 
 use crate::Error;
@@ -80,13 +79,7 @@ impl Drop for Process {
             let _ = child.kill();
             ended.push(Pid::from_child(child));
         }
-        let _ = thread::Builder::new()
-            .name("kestrel-x11-ended".into())
-            .spawn(move || {
-                for pid in ended {
-                    let _ = waitpid(Some(pid), WaitOptions::empty());
-                }
-            });
+        super::methods::reap(ended);
     }
 }
 
