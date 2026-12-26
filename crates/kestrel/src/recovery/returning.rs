@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use wayland_server::backend::ObjectId;
@@ -17,6 +16,7 @@ const RETURN_WITHIN: Duration = Duration::from_secs(60);
 pub(crate) struct Returning {
     awaited: Vec<SavedWindow>,
     claimed: Vec<Option<ObjectId>>,
+    gone: Vec<SavedWindow>,
     until: Instant,
     processes: Processes,
 }
@@ -30,13 +30,14 @@ impl Returning {
         let (awaited, gone): (Vec<_>, Vec<_>) = saved
             .into_iter()
             .partition(|saved| processes.watch(saved.pid, poller));
-        let lost = lost_with(&gone, &awaited);
-        let returning = Self {
+        let mut returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
+            gone,
             until: Instant::now() + RETURN_WITHIN,
             processes,
         };
+        let lost = returning.lost();
         (returning, lost)
     }
 
@@ -45,7 +46,7 @@ impl Returning {
             .iter()
             .map(|window| (window.copy, &window.placement))
             .collect();
-        let mut lost = lost_apps(&gone, &HashSet::new());
+        let mut lost = lost_apps(&gone);
         lost.retain(|app| !super::session::autostarts(&app.app_id));
         let awaited: Vec<SavedWindow> = recorded
             .into_iter()
@@ -54,6 +55,7 @@ impl Returning {
         let returning = Self {
             claimed: vec![None; awaited.len()],
             awaited,
+            gone: Vec::new(),
             until: Instant::now() + RETURN_WITHIN,
             processes: Processes::default(),
         };
@@ -64,6 +66,7 @@ impl Returning {
         Self {
             awaited: Vec::new(),
             claimed: Vec::new(),
+            gone: Vec::new(),
             until: Instant::now(),
             processes: Processes::default(),
         }
@@ -76,17 +79,33 @@ impl Returning {
 
     fn process_ended(&mut self, token: u64, poller: &mut Poller) -> Option<Vec<LostApp>> {
         let pid = self.processes.ended(token, poller)?;
-        let mut gone = Vec::new();
         let mut index = 0;
         while index < self.awaited.len() {
             if self.claimed[index].is_none() && self.awaited[index].pid == pid {
-                gone.push(self.awaited.remove(index));
+                self.gone.push(self.awaited.remove(index));
                 self.claimed.remove(index);
             } else {
                 index += 1;
             }
         }
-        Some(lost_with(&gone, &self.awaited))
+        Some(self.lost())
+    }
+
+    fn lost(&mut self) -> Vec<LostApp> {
+        let awaited = &self.awaited;
+        let lost: Vec<SavedWindow> = self
+            .gone
+            .extract_if(.., |gone| {
+                !awaited
+                    .iter()
+                    .any(|saved| saved.placement.app_id == gone.placement.app_id)
+            })
+            .collect();
+        let windows: Vec<_> = lost
+            .iter()
+            .map(|saved| (saved.pid, &saved.placement))
+            .collect();
+        lost_apps(&windows)
     }
 
     fn awaits_process(&self, pid: i32) -> bool {
@@ -147,18 +166,6 @@ impl Returning {
             .iter()
             .position(|claimed| claimed.as_ref() == Some(id))
     }
-}
-
-fn lost_with(gone: &[SavedWindow], remaining: &[SavedWindow]) -> Vec<LostApp> {
-    let gone: Vec<_> = gone
-        .iter()
-        .map(|saved| (saved.pid, &saved.placement))
-        .collect();
-    let returning = remaining
-        .iter()
-        .map(|saved| saved.placement.app_id.as_str())
-        .collect();
-    lost_apps(&gone, &returning)
 }
 
 impl State {
@@ -281,5 +288,38 @@ impl State {
         self.windows.stack = taken.into_iter().flatten().collect();
         self.windows.restack();
         self.damaged = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::lost::tests::window;
+    use super::*;
+
+    const NOTES: &str = "org.example.Notes";
+
+    fn saved(pid: i32, key: Option<&str>, title: &str) -> SavedWindow {
+        SavedWindow {
+            pid,
+            title: title.to_owned(),
+            ..SavedWindow::at_login(window(NOTES, key, 0))
+        }
+    }
+
+    fn returning(awaited: Vec<SavedWindow>, gone: Vec<SavedWindow>) -> Returning {
+        Returning {
+            claimed: vec![None; awaited.len()],
+            awaited,
+            gone,
+            ..Returning::none()
+        }
+    }
+
+    #[test]
+    fn processes_that_end_one_after_another_are_all_lost() {
+        let mut returning = returning(vec![saved(7, Some("b"), "")], vec![saved(4, Some("a"), "")]);
+        assert!(returning.lost().is_empty());
+        returning.gone.append(&mut returning.awaited);
+        assert_eq!(returning.lost().len(), 2);
     }
 }

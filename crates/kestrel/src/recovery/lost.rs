@@ -23,13 +23,11 @@ pub(super) fn names_an_app(app_id: &str) -> bool {
     !app_id.is_empty() && app_id.len() <= LONGEST_NAME && !app_id.contains('/')
 }
 
-pub(super) fn lost_apps(gone: &[(i32, &Placement)], returning: &HashSet<&str>) -> Vec<LostApp> {
+pub(super) fn lost_apps(gone: &[(i32, &Placement)]) -> Vec<LostApp> {
     let mut seen = HashSet::new();
     gone.iter()
         .map(|(_, placement)| placement.app_id.as_str())
-        .filter(|app_id| {
-            names_an_app(app_id) && !returning.contains(app_id) && seen.insert(*app_id)
-        })
+        .filter(|app_id| names_an_app(app_id) && seen.insert(*app_id))
         .flat_map(|app_id| copies(app_id, gone))
         .collect()
 }
@@ -68,10 +66,10 @@ fn copies(app_id: &str, gone: &[(i32, &Placement)]) -> Vec<LostApp> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn window(app_id: &str, key: Option<&str>, opened: u32) -> Placement {
+    pub(in crate::recovery) fn window(app_id: &str, key: Option<&str>, opened: u32) -> Placement {
         Placement {
             workspace: 0,
             sticky: false,
@@ -90,7 +88,7 @@ mod tests {
     }
 
     fn starts(gone: &[(i32, &Placement)]) -> Vec<(String, Option<String>)> {
-        lost_apps(gone, &HashSet::new())
+        lost_apps(gone)
             .into_iter()
             .map(|app| (app.app_id, app.windows))
             .collect()
