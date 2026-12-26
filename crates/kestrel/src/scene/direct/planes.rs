@@ -136,7 +136,11 @@ impl State {
         })
     }
 
-    pub(super) fn lift(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
+    pub(in crate::scene) fn lift(
+        &mut self,
+        backend: &mut Backend,
+        index: usize,
+    ) -> Result<bool, Error> {
         if !matches!(backend, Backend::Native(_)) {
             return Ok(true);
         }
@@ -203,7 +207,7 @@ impl State {
         Ok(true)
     }
 
-    pub(super) fn lifted_on(&self, output: &Output, surface: &ObjectId) -> bool {
+    pub(in crate::scene) fn lifted_on(&self, output: &Output, surface: &ObjectId) -> bool {
         output.lifted.iter().any(|entry| &entry.surface == surface)
     }
 }

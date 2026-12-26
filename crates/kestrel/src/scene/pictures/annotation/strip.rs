@@ -4,7 +4,7 @@ use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Sw
 use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
 
 static TEXT: i18n::Localizer =
-    i18n::Localizer::new(&[("en", include_str!("../../../locales/en/tandem.ftl"))]);
+    i18n::Localizer::new(&[("en", include_str!("../../../../locales/en/tandem.ftl"))]);
 pub(super) const HEIGHT: u32 = 68;
 const PAD: u32 = 30;
 

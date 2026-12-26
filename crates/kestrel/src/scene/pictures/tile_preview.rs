@@ -138,7 +138,7 @@ impl State {
         self.damaged = true;
     }
 
-    pub(super) fn prepare_tile_preview(&mut self) -> Result<(), Error> {
+    pub(in crate::scene) fn prepare_tile_preview(&mut self) -> Result<(), Error> {
         if self.tile_preview.shown.is_none()
             || self
                 .tile_preview
@@ -157,7 +157,7 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn tile_preview_below(&self, window: &ObjectId) -> Option<Element> {
+    pub(in crate::scene) fn tile_preview_below(&self, window: &ObjectId) -> Option<Element> {
         let shown = self
             .tile_preview
             .shown

@@ -6,7 +6,7 @@ use crate::state::State;
 use crate::surface::WindowPreview;
 
 impl State {
-    pub(super) fn push_window_previews(
+    pub(in crate::scene) fn push_window_previews(
         &self,
         host: &ObjectId,
         origin: (i32, i32),
@@ -56,7 +56,12 @@ impl State {
     }
 }
 
-pub(super) fn crop_elements(elements: &mut Vec<Element>, start: usize, motion: Motion, clip: Rect) {
+pub(in crate::scene) fn crop_elements(
+    elements: &mut Vec<Element>,
+    start: usize,
+    motion: Motion,
+    clip: Rect,
+) {
     let kept = unshown(motion, clip);
     let mut index = start;
     while index < elements.len() {

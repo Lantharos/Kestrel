@@ -6,7 +6,7 @@ use ash::vk;
 use crate::Error;
 use crate::gpu::{Gpu, OwnedImage};
 use crate::render::DrawItem;
-use crate::render::frosted::Frosted;
+use crate::render::glass::frosted::Frosted;
 
 const SPARE_FILTER_BYTES: u64 = 16 << 20;
 const WARM_FRAMES: u64 = 8;
@@ -14,7 +14,7 @@ const SAMPLED: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw(),
 );
 const LUCA_LEVELS: usize = 4;
-pub(super) const MAX_LEVELS: usize = 5;
+pub(in crate::render) const MAX_LEVELS: usize = 5;
 const LUCA_REACH: i32 = 64;
 pub(crate) const WIDEST_REACH: i32 = LUCA_REACH * 2;
 
@@ -91,7 +91,7 @@ struct Filter {
 #[derive(Default)]
 pub(crate) struct BlurImages {
     pub(crate) levels: Vec<Level>,
-    pub(super) retained: Vec<super::backdrop::Backdrop>,
+    pub(in crate::render) retained: Vec<super::backdrop::Backdrop>,
     filters: HashMap<(usize, u32), Filter>,
     last_glass: u64,
     last_backdrop: u64,
@@ -100,11 +100,11 @@ pub(crate) struct BlurImages {
 }
 
 impl BlurImages {
-    pub(super) fn filter(&self, index: usize, divisor: u32) -> &Level {
+    pub(in crate::render) fn filter(&self, index: usize, divisor: u32) -> &Level {
         &self.filters[&(index, divisor)].level
     }
 
-    pub(super) fn prepare(
+    pub(in crate::render) fn prepare(
         &mut self,
         gpu: &Gpu,
         size: (u32, u32),

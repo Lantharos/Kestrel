@@ -2,7 +2,9 @@ use ash::vk;
 
 use crate::Error;
 use crate::rect::{Area, Rect};
-use crate::render::{DrawItem, MOST_LENSES, Material, Renderer};
+use crate::render::{DrawItem, Material, Renderer};
+
+pub(crate) const MOST_LENSES: usize = 16;
 
 pub(crate) const LENS_BYTES: u64 = (MOST_LENSES * size_of::<LensEntry>()) as u64;
 

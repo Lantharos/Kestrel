@@ -2,7 +2,7 @@ use ash::vk;
 
 use crate::Error;
 use crate::gpu::Gpu;
-use crate::render::blur::Level;
+use crate::render::glass::Level;
 use crate::render::{DrawItem, Material};
 
 const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(

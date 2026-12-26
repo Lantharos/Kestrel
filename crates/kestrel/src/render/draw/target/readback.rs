@@ -14,14 +14,14 @@ const HOST: vk::MemoryBarrier2 = vk::MemoryBarrier2 {
     _marker: std::marker::PhantomData,
 };
 
-pub(super) const DISCARDED: Access = access(
+pub(in crate::render::draw) const DISCARDED: Access = access(
     vk::ImageLayout::UNDEFINED,
     vk::PipelineStageFlags2::NONE,
     vk::AccessFlags2::NONE,
     vk::QUEUE_FAMILY_IGNORED,
 );
 
-pub(super) const LAYERS: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
+pub(in crate::render::draw) const LAYERS: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     mip_level: 0,
     base_array_layer: 0,

@@ -98,7 +98,7 @@ impl State {
         self.damaged = true;
     }
 
-    pub(super) fn prepare_flash(&mut self) -> Result<(), Error> {
+    pub(in crate::scene) fn prepare_flash(&mut self) -> Result<(), Error> {
         if self.flash.shown.is_none() || self.flash.texture.is_some() {
             return Ok(());
         }
@@ -107,14 +107,14 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn window_flash(&self, window: &Window, frame: Rect) -> Option<Element> {
+    pub(in crate::scene) fn window_flash(&self, window: &Window, frame: Rect) -> Option<Element> {
         let shown = self.flash.shown.as_ref()?;
         (shown.window.as_ref() == Some(&window.surface)).then_some(())?;
         let look = self.window_look(window, frame);
         self.flash_element(frame, look.radius, look.corners)
     }
 
-    pub(super) fn screen_flash(&self) -> Option<Element> {
+    pub(in crate::scene) fn screen_flash(&self) -> Option<Element> {
         let shown = self.flash.shown.as_ref()?;
         if shown.window.is_some() {
             return None;

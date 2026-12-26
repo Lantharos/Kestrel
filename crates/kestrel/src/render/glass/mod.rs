@@ -1,14 +1,24 @@
+mod backdrop;
+mod blur;
+mod frosted;
+mod lens;
+
+pub(crate) use blur::Material;
+pub(super) use blur::{BlurImages, Level, MAX_LEVELS};
+pub(crate) use frosted::{Frosting, Wallpaper};
+pub(super) use lens::LENS_BYTES;
+pub(crate) use lens::{GlassLens, Lenses, MOST_LENSES};
+
 use crate::Error;
 use crate::rect::Rect;
-use crate::render::backdrop::Backdrop;
-use crate::render::blur::BlurImages;
 use crate::render::draw::cut;
 use crate::render::texture::Textures;
-use crate::render::{Damage, DrawItem, GlassDraw, Material, Renderer};
+use crate::render::{Damage, DrawItem, GlassDraw, Renderer};
+use backdrop::Backdrop;
 
 impl Renderer {
     pub(super) fn prepare_grain(&mut self) -> Result<(), Error> {
-        let noise: &[u8; 64 * 64] = include_bytes!("../shaders/blue-noise.r8");
+        let noise: &[u8; 64 * 64] = include_bytes!("../../shaders/blue-noise.r8");
         let mut pixels = Vec::with_capacity(noise.len() * 4);
         for &v in noise {
             pixels.extend_from_slice(&[v, v, v, 255]);

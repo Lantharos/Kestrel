@@ -1,7 +1,7 @@
 use crate::rect::Rect;
-use crate::render::blur::Level;
 use crate::render::draw::glass::{BlurFrame, GlassCut, RELEASED, pass, texel};
 use crate::render::draw::{ATTACHMENT, Draw, SAMPLED};
+use crate::render::glass::Level;
 use crate::render::{DrawItem, GlassDraw, Material};
 
 impl Draw<'_> {
@@ -52,7 +52,11 @@ impl Draw<'_> {
         }
     }
 
-    pub(super) fn frosted_glass(&mut self, glass: &GlassDraw, pieces: &[GlassCut]) {
+    pub(in crate::render::draw) fn frosted_glass(
+        &mut self,
+        glass: &GlassDraw,
+        pieces: &[GlassCut],
+    ) {
         let frosted = &self
             .blur
             .as_ref()

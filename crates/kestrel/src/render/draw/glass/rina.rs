@@ -3,7 +3,7 @@ use ash::vk;
 use crate::rect::{Area, Rect};
 use crate::render::draw::glass::{GlassCut, RELEASED, texel};
 use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
-use crate::render::lens::LENS_BYTES;
+use crate::render::glass::LENS_BYTES;
 use crate::render::pipeline::RinaPass;
 use crate::render::{GlassDraw, GlassDrop, Lenses, Material};
 
@@ -42,7 +42,7 @@ fn slab_shape(pieces: &[GlassCut]) -> (f32, f32) {
 }
 
 impl Draw<'_> {
-    pub(super) fn rina(
+    pub(in crate::render::draw) fn rina(
         &mut self,
         image: vk::Image,
         view: vk::ImageView,
@@ -89,7 +89,7 @@ impl Draw<'_> {
         self.draw_rina(clear, frost, level_size, glass, pieces);
     }
 
-    pub(super) fn draw_rina(
+    pub(in crate::render::draw) fn draw_rina(
         &mut self,
         backdrop: vk::ImageView,
         frost: vk::ImageView,
@@ -178,7 +178,11 @@ impl Draw<'_> {
         }
     }
 
-    pub(super) fn filter_source(&mut self, image: vk::Image, work: Rect) -> vk::ImageView {
+    pub(in crate::render::draw) fn filter_source(
+        &mut self,
+        image: vk::Image,
+        work: Rect,
+    ) -> vk::ImageView {
         self.barrier(image, &ATTACHMENT, &COPY_SOURCE);
         let backdrop = self
             .blur

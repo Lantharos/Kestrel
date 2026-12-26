@@ -65,13 +65,13 @@ impl State {
         }
     }
 
-    pub(super) fn software_cursor_waiting(&self) -> bool {
+    pub(in crate::scene) fn software_cursor_waiting(&self) -> bool {
         self.software_cursor
             .as_ref()
             .is_some_and(|cursor| !cursor.uploaded)
     }
 
-    pub(super) fn upload_software_cursor(&mut self) -> Result<(), Error> {
+    pub(in crate::scene) fn upload_software_cursor(&mut self) -> Result<(), Error> {
         let Some(cursor) = self
             .software_cursor
             .as_mut()
@@ -95,7 +95,7 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn software_cursor_element(&self) -> Option<Element> {
+    pub(in crate::scene) fn software_cursor_element(&self) -> Option<Element> {
         let cursor = self.software_cursor.as_ref()?;
         if !matches!(self.seat.cursor, Cursor::Shape(_)) {
             return None;

@@ -55,7 +55,11 @@ impl State {
         opaque.then_some(&top.surface)
     }
 
-    pub(super) fn scan_out(&mut self, backend: &mut Backend, index: usize) -> Result<bool, Error> {
+    pub(in crate::scene) fn scan_out(
+        &mut self,
+        backend: &mut Backend,
+        index: usize,
+    ) -> Result<bool, Error> {
         let output = &self.outputs[index];
         if !matches!(backend, Backend::Native(_))
             || self.visuals.above(output.key())
@@ -140,7 +144,7 @@ impl State {
         }
     }
 
-    pub(super) fn forget_scanouts(&mut self, backend: &mut Backend) {
+    pub(in crate::scene) fn forget_scanouts(&mut self, backend: &mut Backend) {
         for buffer in self.forgotten_buffers.drain(..) {
             backend.forget_client(buffer);
         }

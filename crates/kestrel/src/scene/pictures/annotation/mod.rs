@@ -2,11 +2,11 @@ mod glow;
 mod ink;
 mod pointer;
 mod strip;
-use super::{Element, Motion};
 use crate::{
     Error,
     rect::Rect,
     render::TextureId,
+    scene::{Element, Motion},
     shortcuts::{ALT, CONTROL, SHIFT},
     state::State,
     windows::Window,
@@ -257,7 +257,7 @@ impl State {
         true
     }
 
-    pub(super) fn prepare_annotation(&mut self) -> Result<(), Error> {
+    pub(in crate::scene) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
         self.prepare_ink()?;
         if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
@@ -279,7 +279,7 @@ impl State {
         )
     }
 
-    pub(super) fn observation_outline(&self, elements: &mut Vec<Element>) {
+    pub(in crate::scene) fn observation_outline(&self, elements: &mut Vec<Element>) {
         if self.annotation.observing() && !self.lock.locked {
             if self.windows.exclusive_focus().is_none()
                 && let Some(output) = self.main_output()
@@ -292,7 +292,7 @@ impl State {
         }
     }
 
-    pub(super) fn window_annotation(
+    pub(in crate::scene) fn window_annotation(
         &self,
         window: &Window,
         frame: Rect,

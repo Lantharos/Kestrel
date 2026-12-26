@@ -18,7 +18,7 @@ struct Layer {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Backdrop {
+pub(in crate::render) struct Backdrop {
     area: Rect,
     material: Material,
     clear: [f32; 4],
@@ -27,7 +27,7 @@ pub(super) struct Backdrop {
 }
 
 impl Backdrop {
-    pub(super) fn behind(
+    pub(in crate::render) fn behind(
         textures: &Textures,
         below: &[DrawItem],
         shadow: Option<ShadowDraw>,
@@ -68,7 +68,7 @@ impl Backdrop {
         })
     }
 
-    pub(super) fn overlaps(&self, write: Rect) -> bool {
+    pub(in crate::render) fn overlaps(&self, write: Rect) -> bool {
         !self.area.scale_down(2).grow(2).intersect(write).is_empty()
     }
 }

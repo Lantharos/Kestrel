@@ -4,13 +4,13 @@ use crate::scene::Element;
 use crate::state::State;
 use crate::windows::Window;
 
-pub(super) struct Lanes {
+pub(in crate::scene) struct Lanes {
     output: u32,
-    pub(super) shifts: Vec<(usize, f32)>,
+    pub(in crate::scene) shifts: Vec<(usize, f32)>,
 }
 
 impl State {
-    pub(super) fn slide_lanes(&self) -> Option<Lanes> {
+    pub(in crate::scene) fn slide_lanes(&self) -> Option<Lanes> {
         let slide = self
             .workspaces
             .slide
@@ -32,7 +32,7 @@ impl State {
         })
     }
 
-    pub(super) fn push_sliding_root(
+    pub(in crate::scene) fn push_sliding_root(
         &self,
         root: &ObjectId,
         lanes: &Option<Lanes>,
@@ -60,7 +60,7 @@ impl State {
         }
     }
 
-    pub(super) fn lane_of(&self, window: &Window) -> Option<usize> {
+    pub(in crate::scene) fn lane_of(&self, window: &Window) -> Option<usize> {
         self.workspaces.slide.as_ref()?;
         if self.slides_still(window) {
             return None;
@@ -69,7 +69,7 @@ impl State {
     }
 }
 
-pub(super) fn wallpaper_layers(elements: &[Element]) -> impl Iterator<Item = &Element> {
+pub(in crate::scene) fn wallpaper_layers(elements: &[Element]) -> impl Iterator<Item = &Element> {
     let first = elements.iter().find_map(|element| element.lane);
     elements
         .iter()

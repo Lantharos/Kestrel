@@ -1,10 +1,10 @@
 use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
-use super::{ATTACHMENT, Draw, SAMPLED, TargetDraw, access};
 use crate::rect::Rect;
 use crate::render::DrawItem;
-use crate::render::blur::Level;
+use crate::render::draw::{ATTACHMENT, Draw, SAMPLED, TargetDraw, access};
+use crate::render::glass::Level;
 use crate::render::pipeline::{SOLID, SurfaceDraw, UNCLIPPED, UPRIGHT};
 
 pub(crate) struct Turn<'a> {
@@ -72,7 +72,7 @@ impl Draw<'_> {
 }
 
 impl Draw<'_> {
-    pub(super) fn bind_canvas(
+    pub(in crate::render::draw) fn bind_canvas(
         &mut self,
         view: vk::ImageView,
         tone: Option<vk::ImageView>,

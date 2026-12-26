@@ -1,7 +1,6 @@
-use super::{Draw, SAMPLED, TargetDraw};
 use crate::rect::Rect;
-use crate::render::blur::Level;
-use crate::render::draw::Turn;
+use crate::render::draw::{Draw, SAMPLED, TargetDraw, Turn};
+use crate::render::glass::Level;
 use crate::render::pipeline::{SOLID, SurfaceDraw};
 use crate::render::texture::TextureId;
 
