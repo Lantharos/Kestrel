@@ -31,7 +31,7 @@ pub(crate) use readback::Readback;
 pub(crate) use texture::TextureId;
 
 use crate::Error;
-use crate::gpu::{Gpu, Staging};
+use crate::gpu::{Gpu, ScreenMemory, Staging};
 use crate::rect::Rect;
 use draw::Draw;
 use frame::Frame;
@@ -101,8 +101,11 @@ impl Renderer {
         self.gpu.hardware_venus && self.gpu.virgl_formats.is_none()
     }
 
-    pub(crate) fn new(main_device: u64) -> Result<Self, Error> {
-        let gpu = Gpu::new(main_device)?;
+    pub(crate) fn new(
+        main_device: u64,
+        screen_memory: Option<ScreenMemory>,
+    ) -> Result<Self, Error> {
+        let gpu = Gpu::new(main_device, screen_memory)?;
         let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;
         let frames = new_frames(&gpu)?;
         Ok(Self {

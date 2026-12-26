@@ -48,7 +48,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     );
     let (xkb, group) = input_sources.initial();
     let mut backend = Backend::open(choice, &xkb, group, &settings)?;
-    let renderer = Renderer::new(backend.main_device()?)?;
+    let renderer = Renderer::new(backend.main_device()?, backend.screen_memory()?)?;
     let mut display = Display::<State>::new()?;
     let handle = display.handle();
     handle.set_default_max_buffer_size(wayland::MOST_UNSENT);

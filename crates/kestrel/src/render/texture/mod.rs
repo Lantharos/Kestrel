@@ -9,7 +9,7 @@ use ash::vk;
 use wayland_server::protocol::wl_output::Transform;
 
 pub(crate) use coding::{Coding, Matrix, Video};
-pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import_capture_target};
+pub(crate) use dmabuf::{DmabufParams, DmabufPlane, import, import_capture_target};
 use format::CAPTURE_USAGE;
 pub(crate) use format::{
     ClientFormat, ImportableModifier, Plane, capture_modifiers, importable_modifiers,
@@ -46,7 +46,7 @@ pub(crate) struct Texture {
     pub(crate) image: vk::Image,
     pub(crate) view: vk::ImageView,
     pub(crate) chroma: Option<vk::ImageView>,
-    memory: vk::DeviceMemory,
+    pub(crate) memory: vk::DeviceMemory,
     pub(crate) size: (u32, u32),
     pub(crate) format: ClientFormat,
     pub(crate) source: Source,
