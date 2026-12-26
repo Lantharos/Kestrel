@@ -90,6 +90,15 @@ impl Rect {
         }
     }
 
+    pub(crate) fn scale_up(self, factor: i32) -> Self {
+        Self {
+            x0: self.x0 * factor,
+            y0: self.y0 * factor,
+            x1: self.x1 * factor,
+            y1: self.y1 * factor,
+        }
+    }
+
     pub(crate) fn subtract(self, cut: Self) -> Vec<Self> {
         let overlap = self.intersect(cut);
         if overlap.is_empty() {

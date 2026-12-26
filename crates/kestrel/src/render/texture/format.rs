@@ -1,7 +1,7 @@
 use ash::vk;
 use ash::vk::TaggedStructure;
 
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, view_flags, view_formats};
 
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 pub(crate) const SHM_ARGB8888: u32 = 0;
@@ -21,6 +21,7 @@ pub(crate) struct ClientFormat {
     pub(crate) vk: vk::Format,
     pub(crate) opaque: bool,
     pub(crate) bytes_per_pixel: u32,
+    pub(crate) video: bool,
 }
 
 const fn format(
@@ -34,10 +35,11 @@ const fn format(
         vk,
         opaque,
         bytes_per_pixel,
+        video: false,
     }
 }
 
-const CLIENT_FORMATS: [ClientFormat; 10] = [
+const CLIENT_FORMATS: [ClientFormat; 11] = [
     format(b"AR24", vk::Format::B8G8R8A8_UNORM, false, 4),
     format(b"XR24", vk::Format::B8G8R8A8_UNORM, true, 4),
     format(b"AB24", vk::Format::R8G8B8A8_UNORM, false, 4),
@@ -48,9 +50,48 @@ const CLIENT_FORMATS: [ClientFormat; 10] = [
     format(b"XB30", vk::Format::A2B10G10R10_UNORM_PACK32, true, 4),
     format(b"AB4H", vk::Format::R16G16B16A16_SFLOAT, false, 8),
     format(b"XB4H", vk::Format::R16G16B16A16_SFLOAT, true, 8),
+    ClientFormat {
+        video: true,
+        ..format(b"NV12", vk::Format::G8_B8R8_2PLANE_420_UNORM, true, 1)
+    },
 ];
 
 impl ClientFormat {
+    pub(crate) fn holds(&self, (width, height): (u32, u32)) -> bool {
+        !self.video || (width.is_multiple_of(2) && height.is_multiple_of(2))
+    }
+
+    pub(crate) fn planes(&self, size: (u32, u32), stride: u32) -> Vec<Plane> {
+        let plane = |aspect, step, offset, bytes_per_pixel| Plane {
+            aspect,
+            step,
+            offset,
+            bytes_per_pixel,
+        };
+        if self.video {
+            vec![
+                plane(vk::ImageAspectFlags::PLANE_0, 1, 0, 1),
+                plane(
+                    vk::ImageAspectFlags::PLANE_1,
+                    2,
+                    stride as usize * size.1 as usize,
+                    2,
+                ),
+            ]
+        } else {
+            vec![plane(
+                vk::ImageAspectFlags::COLOR,
+                1,
+                0,
+                self.bytes_per_pixel as usize,
+            )]
+        }
+    }
+
+    pub(crate) fn rows(&self, height: u32) -> u32 {
+        if self.video { height / 2 * 3 } else { height }
+    }
+
     pub(crate) fn from_fourcc(fourcc: u32) -> Option<Self> {
         CLIENT_FORMATS
             .into_iter()
@@ -72,11 +113,19 @@ impl ClientFormat {
     }
 }
 
+pub(crate) struct Plane {
+    pub(crate) aspect: vk::ImageAspectFlags,
+    pub(crate) step: i32,
+    pub(crate) offset: usize,
+    pub(crate) bytes_per_pixel: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ImportableModifier {
     pub(crate) fourcc: u32,
     pub(crate) modifier: u64,
     pub(crate) planes: u32,
+    pub(crate) video: bool,
 }
 
 pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
@@ -101,6 +150,7 @@ pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
                 fourcc: format.fourcc,
                 modifier,
                 planes,
+                video: format.video,
             })
         })
         .collect()
@@ -166,13 +216,16 @@ fn importable(gpu: &Gpu, format: vk::Format, modifier: u64, usage: vk::ImageUsag
     let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
         .drm_format_modifier(modifier)
         .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    let mut views = view_formats(format);
     let info = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(format)
         .ty(vk::ImageType::TYPE_2D)
         .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
         .usage(usage)
+        .flags(view_flags(format))
         .push(&mut external_info)
-        .push(&mut modifier_info);
+        .push(&mut modifier_info)
+        .push(&mut views);
     let mut external = vk::ExternalImageFormatProperties::default();
     let supported = unsafe {
         gpu.instance.get_physical_device_image_format_properties2(

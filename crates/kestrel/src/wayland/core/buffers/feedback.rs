@@ -71,7 +71,9 @@ impl DmabufFeedback {
                 .modifiers
                 .iter()
                 .enumerate()
-                .filter(|(_, known)| formats.contains(&(known.fourcc, known.modifier)))
+                .filter(|(_, known)| {
+                    !known.video && formats.contains(&(known.fourcc, known.modifier))
+                })
                 .flat_map(|(index, _)| (index as u16).to_ne_bytes())
                 .collect();
             if !indices.is_empty() {

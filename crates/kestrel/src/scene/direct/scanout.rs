@@ -80,7 +80,7 @@ impl State {
             return Ok(false);
         };
         if content.buffer_size != output.info.mode
-            || !self.renderer.textures.lies_upright(content.texture)
+            || !self.renderer.textures.is_plain(content.texture)
         {
             return Ok(false);
         }

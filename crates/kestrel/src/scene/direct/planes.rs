@@ -112,7 +112,7 @@ impl State {
         else {
             return None;
         };
-        if !self.renderer.textures.lies_upright(content.texture) {
+        if !self.renderer.textures.is_plain(content.texture) {
             return None;
         }
         let Some(BufferData::Dmabuf(dmabuf)) = buffer.data::<BufferData>() else {

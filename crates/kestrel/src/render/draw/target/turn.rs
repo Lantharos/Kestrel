@@ -63,7 +63,7 @@ impl Draw<'_> {
                 see_through: [0.0; 2],
                 sample: SOLID,
                 dim: 0.0,
-                padding: 0.0,
+                black: 0.0,
             }));
             unsafe { self.renderer.gpu.device.cmd_end_rendering(self.cmd) };
         }

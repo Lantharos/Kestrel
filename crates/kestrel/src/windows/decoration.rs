@@ -70,7 +70,7 @@ impl State {
         let surface = self.surfaces.get(&window.surface)?;
         let content = surface
             .content
-            .filter(|content| self.renderer.textures.lies_upright(content.texture))?;
+            .filter(|content| self.renderer.textures.is_plain(content.texture))?;
         let (width, height) = surface.size()?;
         let offset = window.geometry.map_or((0, 0), |rect| (rect.x0, rect.y0));
         let [x, y, w, h] = surface.source();

@@ -7,9 +7,9 @@ use wayland_server::protocol::wl_output::Transform;
 use rustix::fs::{SeekFrom, seek};
 
 use crate::Error;
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, view_flags, view_formats};
 use crate::render::texture::{
-    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures,
+    CAPTURE_USAGE, ClientFormat, Layout, Source, Texture, TextureId, Textures, Video,
 };
 
 const LINEAR: u64 = 0;
@@ -30,9 +30,22 @@ pub(crate) struct DmabufParams {
 
 impl DmabufParams {
     pub(crate) fn reaches_past_its_end(&self) -> bool {
-        let plane = &self.planes[0];
-        let end = u64::from(plane.offset) + u64::from(plane.stride) * u64::from(self.size.1);
-        self.modifier == LINEAR && seek(&plane.fd, SeekFrom::End(0)).is_ok_and(|size| end > size)
+        let end = self
+            .planes
+            .iter()
+            .enumerate()
+            .map(|(index, plane)| {
+                let rows = if index == 0 {
+                    self.size.1
+                } else {
+                    self.size.1.div_ceil(2)
+                };
+                u64::from(plane.offset) + u64::from(plane.stride) * u64::from(rows)
+            })
+            .max()
+            .unwrap_or(0);
+        self.modifier == LINEAR
+            && seek(&self.planes[0].fd, SeekFrom::End(0)).is_ok_and(|size| end > size)
     }
 }
 
@@ -63,6 +76,9 @@ pub(crate) fn import_capture_target(gpu: &Gpu, params: &DmabufParams) -> Result<
 fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Result<Texture, Error> {
     let format = ClientFormat::from_fourcc(params.fourcc).ok_or("unsupported dmabuf format")?;
     gpu.fits(params.size)?;
+    if !format.holds(params.size) {
+        return Err("the picture's sides must be even".into());
+    }
     if !shares_one_buffer(&params.planes)? {
         return Err("dmabuf planes from separate buffers are not supported".into());
     }
@@ -81,9 +97,11 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
         .plane_layouts(&layouts);
     let mut external = vk::ExternalMemoryImageCreateInfo::default()
         .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+    let mut views = view_formats(format.vk);
     let image = unsafe {
         device.create_image(
             &vk::ImageCreateInfo::default()
+                .flags(view_flags(format.vk))
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(format.vk)
                 .extent(vk::Extent3D {
@@ -99,7 +117,8 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
                 .sharing_mode(vk::SharingMode::EXCLUSIVE)
                 .initial_layout(vk::ImageLayout::UNDEFINED)
                 .push(&mut external)
-                .push(&mut explicit),
+                .push(&mut explicit)
+                .push(&mut views),
             None,
         )?
     };
@@ -110,8 +129,8 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
             return Err(error);
         }
     };
-    let view = match gpu.view_of(image, format.vk) {
-        Ok(view) => view,
+    let (view, chroma) = match gpu.views_of(image, format.vk) {
+        Ok(views) => views,
         Err(error) => {
             unsafe { device.destroy_image(image, None) };
             gpu.free(memory);
@@ -121,11 +140,13 @@ fn import(gpu: &Gpu, params: &DmabufParams, usage: vk::ImageUsageFlags) -> Resul
     Ok(Texture {
         image,
         view,
+        chroma,
         memory,
         size: params.size,
         format,
         source: Source::Dmabuf,
         transform: Transform::Normal,
+        video: Video::new(params.size.1, None, None),
         layout: Layout::Fresh,
         last_used: 0,
         revision: 0,

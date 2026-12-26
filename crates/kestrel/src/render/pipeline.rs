@@ -28,7 +28,7 @@ pub(crate) struct SurfaceDraw {
     pub(crate) clip: [f32; 2],
     pub(crate) see_through: [f32; 2],
     pub(crate) dim: f32,
-    pub(crate) padding: f32,
+    pub(crate) black: f32,
     pub(crate) sample: [f32; 4],
 }
 
@@ -94,6 +94,8 @@ pub(crate) struct Pipelines {
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) surface: vk::Pipeline,
     pub(crate) solid: vk::Pipeline,
+    pub(crate) video: vk::Pipeline,
+    pub(crate) solid_video: vk::Pipeline,
     pub(crate) titlebar: vk::Pipeline,
     pub(crate) finish: vk::Pipeline,
     pub(crate) finish_blend: vk::Pipeline,
@@ -196,6 +198,24 @@ impl Pipelines {
             c"fs_main",
             false,
         );
+        let video = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_video",
+            true,
+        );
+        let solid_video = stages(
+            device,
+            layout,
+            format,
+            surface_module,
+            surface_module,
+            c"fs_video",
+            false,
+        );
         let titlebar = stages(
             device,
             layout,
@@ -225,6 +245,7 @@ impl Pipelines {
         );
         unsafe { device.destroy_shader_module(surface_module, None) };
         let (surface, solid) = (surface?, solid?);
+        let (video, solid_video) = (video?, solid_video?);
         let (finish, finish_blend) = (finish?, finish_blend?);
 
         let blur_module = shader_module(device, BLUR_SPIRV)?;
@@ -289,6 +310,8 @@ impl Pipelines {
         Ok(Self {
             surface,
             solid,
+            video,
+            solid_video,
             titlebar: titlebar?,
             finish,
             finish_blend,
@@ -312,6 +335,8 @@ impl Pipelines {
             for pipeline in [
                 self.surface,
                 self.solid,
+                self.video,
+                self.solid_video,
                 self.titlebar,
                 self.finish,
                 self.finish_blend,

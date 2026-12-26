@@ -52,7 +52,12 @@ impl Draw<'_> {
         } else {
             0
         };
+        let video = texture
+            .chroma
+            .filter(|_| view == texture.view && effect.is_none())
+            .map(|chroma| (texture.video, chroma));
         let size = self.output;
+        let laid = texture.size;
         let edge = item.edge.filter(|_| effect.is_none());
         if let Some(effect) = effect {
             self.bind_effect(item, effect, view, previous);
@@ -64,6 +69,13 @@ impl Draw<'_> {
                 background.view,
                 false,
             );
+        } else if let Some((_, chroma)) = video {
+            let pipelines = &self.renderer.pipelines;
+            let pipeline = match alpha {
+                Alpha::Solid => pipelines.solid_video,
+                Alpha::Blended | Alpha::Ignored => pipelines.video,
+            };
+            self.bind_sources(pipeline, view, chroma, item.pixelated);
         } else {
             let pipelines = &self.renderer.pipelines;
             let pipeline = match alpha {
@@ -100,11 +112,13 @@ impl Draw<'_> {
                 let [u, v, width] = edge.uv;
                 let opaque = self.renderer.textures.get(edge.texture).format.opaque;
                 [u, v, width, f32::from(u8::from(opaque))]
+            } else if let Some((video, _)) = video {
+                video.sample(laid)
             } else {
                 see_through.map_or(SOLID, |see| see.sample)
             },
             dim: item.dim,
-            padding: 0.0,
+            black: video.map_or(0.0, |(video, _)| video.black()),
         }));
     }
 }

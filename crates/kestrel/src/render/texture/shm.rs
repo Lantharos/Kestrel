@@ -5,7 +5,7 @@ use crate::Error;
 use crate::gpu::{Gpu, OwnedImage, Staging};
 use crate::rect::Rect;
 use crate::render::texture::{
-    ClientFormat, Layout, LostTexture, Source, Texture, TextureId, Textures,
+    ClientFormat, Layout, LostTexture, Plane, Source, Texture, TextureId, Textures, Video,
 };
 
 pub(crate) struct Rows {
@@ -16,10 +16,10 @@ pub(crate) struct Rows {
 }
 
 impl Rows {
-    fn of(rect: Rect, stride: usize, bytes_per_pixel: usize) -> Self {
+    fn of(start: usize, rect: Rect, stride: usize, bytes_per_pixel: usize) -> Self {
         let width = rect.width() as usize * bytes_per_pixel;
         let height = rect.height() as usize;
-        let offset = rect.y0 as usize * stride + rect.x0 as usize * bytes_per_pixel;
+        let offset = start + rect.y0 as usize * stride + rect.x0 as usize * bytes_per_pixel;
         if width == stride {
             return Self {
                 offset,
@@ -119,16 +119,27 @@ impl Textures {
     ) -> Result<Option<PendingCopy>, Error> {
         let texture = self.get(id);
         let bounds = Rect::new(0, 0, texture.size.0 as i32, texture.size.1 as i32);
-        let bytes_per_pixel = texture.format.bytes_per_pixel as usize;
+        let planes = texture.format.planes(texture.size, upload.stride);
+        let step = planes.iter().map(|plane| plane.step).max().unwrap_or(1);
         let damage: Vec<Rect> = upload
             .damage
             .iter()
-            .map(|rect| rect.intersect(bounds))
+            .map(|rect| rect.intersect(bounds).scale_down(step).scale_up(step))
             .filter(|rect| !rect.is_empty())
             .collect();
-        let total: u64 = damage
+        let parts: Vec<(&Plane, Rect)> = planes
             .iter()
-            .map(|rect| (rect.width() * rect.height()) as u64 * bytes_per_pixel as u64)
+            .flat_map(|plane| {
+                damage
+                    .iter()
+                    .map(move |rect| (plane, rect.scale_down(plane.step)))
+            })
+            .collect();
+        let total: u64 = parts
+            .iter()
+            .map(|(plane, rect)| {
+                (rect.width() * rect.height()) as u64 * plane.bytes_per_pixel as u64
+            })
             .sum();
         if total == 0 {
             return Ok(Some(PendingCopy {
@@ -139,9 +150,14 @@ impl Textures {
         }
         let slice = staging.allocate(gpu, total)?;
         let mut written = 0;
-        let mut regions = Vec::with_capacity(damage.len());
-        for rect in damage {
-            let rows = Rows::of(rect, upload.stride as usize, bytes_per_pixel);
+        let mut regions = Vec::with_capacity(parts.len());
+        for (plane, rect) in parts {
+            let rows = Rows::of(
+                plane.offset,
+                rect,
+                upload.stride as usize,
+                plane.bytes_per_pixel,
+            );
             let start = written;
             written += rows.width * rows.height;
             if !upload.pixels.copy(&rows, &mut slice.bytes[start..written]) {
@@ -151,7 +167,7 @@ impl Textures {
                 vk::BufferImageCopy::default()
                     .buffer_offset(slice.offset + start as u64)
                     .image_subresource(vk::ImageSubresourceLayers {
-                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        aspect_mask: plane.aspect,
                         mip_level: 0,
                         base_array_layer: 0,
                         layer_count: 1,
@@ -196,17 +212,20 @@ fn owned_texture(
     let OwnedImage {
         image,
         view,
+        chroma,
         memory,
         ..
     } = OwnedImage::new(gpu, size, format.vk, usage)?;
     Ok(Texture {
         image,
         view,
+        chroma,
         memory,
         size,
         format,
         source,
         transform: Transform::Normal,
+        video: Video::new(size.1, None, None),
         layout: Layout::Fresh,
         last_used: 0,
         revision: 0,

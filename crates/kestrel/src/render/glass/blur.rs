@@ -64,6 +64,7 @@ impl Level {
             view,
             memory,
             bytes,
+            ..
         } = OwnedImage::new(gpu, size, format, usage)?;
         Ok(Self {
             image,

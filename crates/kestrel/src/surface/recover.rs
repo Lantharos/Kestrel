@@ -48,11 +48,9 @@ impl State {
                 }
                 _ => {}
             }
-            if let Some(content) = surface.content {
-                self.renderer
-                    .textures
-                    .orient(content.texture, content.laid(surface.transform));
-            }
+        }
+        for id in self.surfaces.keys().cloned().collect::<Vec<_>>() {
+            self.describe_picture(&id);
         }
         self.scene.forget(&gone);
         self.forget_countdown();

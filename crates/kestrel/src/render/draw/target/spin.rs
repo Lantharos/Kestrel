@@ -53,7 +53,7 @@ impl Draw<'_> {
             clip,
             see_through: [0.0; 2],
             dim: 0.0,
-            padding: 0.0,
+            black: 0.0,
             sample: SOLID,
         };
         self.bind_canvas(canvas.view, turn.tone, false);

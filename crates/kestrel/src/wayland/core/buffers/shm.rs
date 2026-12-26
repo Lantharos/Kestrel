@@ -85,11 +85,12 @@ impl Dispatch<wl_shm_pool::WlShmPool, Arc<ShmPool>> for State {
                     && width <= 16_384
                     && height <= 16_384
                     && stride > 0
+                    && format.holds((width as u32, height as u32))
                     && (width as u64)
                         .checked_mul(u64::from(format.bytes_per_pixel))
                         .is_some_and(|min_stride| (stride as u64) >= min_stride)
                     && (stride as u64)
-                        .checked_mul(height as u64)
+                        .checked_mul(u64::from(format.rows(height as u32)))
                         .and_then(|bytes| bytes.checked_add(offset as u64))
                         .is_some_and(|end| end <= pool.len() as u64);
                 if !fits {
