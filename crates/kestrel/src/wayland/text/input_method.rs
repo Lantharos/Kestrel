@@ -24,6 +24,7 @@ pub(crate) struct Method {
     pub(super) agent: bool,
     pub(super) auxiliary: bool,
     serial: u32,
+    field_since: u32,
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
     pending: Pending,
@@ -78,6 +79,7 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
                 agent,
                 auxiliary,
                 serial: 0,
+                field_since: 1,
                 resource,
                 grab: None,
                 pending: Pending::default(),
@@ -134,7 +136,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
             } => method.pending.delete = Some((before_length, after_length)),
             zwp_input_method_v2::Request::Commit { serial } => {
                 let pending = std::mem::take(&mut method.pending);
-                if method.serial != serial {
+                if !method.knew_field(serial) {
                     return;
                 }
                 let agent = method.agent;
@@ -162,6 +164,7 @@ impl State {
         }
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.resource.activate();
+            method.field_since = method.serial.wrapping_add(1);
         }
         self.update_methods(agent);
     }
@@ -200,6 +203,10 @@ impl State {
 }
 
 impl Method {
+    fn knew_field(&self, serial: u32) -> bool {
+        serial.wrapping_sub(self.field_since) <= self.serial.wrapping_sub(self.field_since)
+    }
+
     fn update(&mut self, field: &Field, locked: bool) {
         let (hint, purpose) = field
             .content
