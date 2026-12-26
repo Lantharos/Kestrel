@@ -153,7 +153,7 @@ impl State {
         let popup = self.windows.popup(id)?;
         let parent = popup.parent.as_ref()?;
         let origin = self.windows.geometry_origin(parent)?;
-        let (width, height) = self.surfaces.get(parent)?.size()?;
+        let (width, height) = self.surfaces.get(parent)?.size().unwrap_or_default();
         let anchor = popup.positioner.anchor_rect.translate(origin.0, origin.1);
         let center = (
             f64::from(anchor.x0 + anchor.x1) / 2.0,
