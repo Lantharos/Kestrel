@@ -11,6 +11,7 @@ impl Renderer {
         let pipelines = Pipelines::new(&gpu, OUTPUT_FORMAT)?;
         let frames = new_frames(&gpu)?;
         let old = std::mem::replace(&mut self.gpu, gpu);
+        old.wait_idle()?;
         destroy_frames(&mut self.frames, &mut self.staging, &old);
         destroy_staging(&mut self.uniforms, &old);
         self.effects.destroy(&old.device);
