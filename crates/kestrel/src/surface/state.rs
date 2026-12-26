@@ -132,6 +132,7 @@ impl Pending {
         self.offset.0 += newer.offset.0;
         self.offset.1 += newer.offset.1;
         let remapped = newer.scale.is_some()
+            || newer.transform.is_some()
             || newer.viewport_source.is_some()
             || newer.viewport_destination.is_some();
         if remapped && !self.damage.is_empty() {
@@ -187,5 +188,24 @@ impl Pending {
         if newer.tears.is_some() {
             self.tears = newer.tears;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turning_a_buffer_uploads_what_waited_before_it() {
+        let mut waiting = Pending {
+            damage: vec![Rect::new(0, 0, 10, 20)],
+            ..Pending::default()
+        };
+        let turned = Pending {
+            transform: Some(Transform::_90),
+            ..Pending::default()
+        };
+        waiting.merge(turned, &mut Vec::new());
+        assert_eq!(waiting.buffer_damage, [damage::EVERYWHERE]);
     }
 }
