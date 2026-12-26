@@ -40,7 +40,7 @@ impl State {
             let (x, y) = element.origin();
             let shown = element.shown();
             let pixel = 1.0 / (self.largest_scale() * self.zoom_factor()) as f32;
-            let size = self.renderer.textures.get(element.texture).size;
+            let size = self.renderer.textures.get(element.texture).upright_size();
             let blend = blend_reach(shown, element.source, size, pixel);
             let changed = surface
                 .damage

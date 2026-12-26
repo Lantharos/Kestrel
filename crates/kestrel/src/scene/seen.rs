@@ -126,7 +126,7 @@ impl State {
             else {
                 return Vec::new();
             };
-            let blend = blend_reach(shown, element.source, texture.size, 1.0);
+            let blend = blend_reach(shown, element.source, texture.upright_size(), 1.0);
             let (x, y) = element.origin();
             let shrink = |at_edge: bool| if at_edge { 0.0 } else { blend };
             surface

@@ -15,6 +15,7 @@ pub(crate) use format::{
 pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
 
 use crate::gpu::Gpu;
+use crate::output::oriented;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TextureId(u32);
@@ -53,6 +54,10 @@ pub(crate) struct Texture {
 }
 
 impl Texture {
+    pub(crate) fn upright_size(&self) -> (u32, u32) {
+        oriented(self.transform, self.size)
+    }
+
     pub(crate) fn destroy(&self, gpu: &Gpu) {
         unsafe {
             gpu.device.destroy_image_view(self.view, None);
