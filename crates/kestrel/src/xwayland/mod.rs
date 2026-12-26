@@ -237,7 +237,7 @@ impl State {
         let Some(stream) = process.wm.take() else {
             return Ok(());
         };
-        let wm = Wm::connect(stream)?;
+        let wm = Wm::connect(process.exited.try_clone()?, stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
         if let Some(sockets) = &self.xwayland.sockets {

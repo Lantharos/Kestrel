@@ -152,10 +152,8 @@ impl State {
             .and_then(|focused| self.windows.window(focused))
             .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
         let shares = x11_focused
-            || wm.process_of(event.owner).is_none_or(|process| {
-                Trust::of_sandbox(process.sandbox.clone(), &self.permitted)
-                    .may_share_clipboard(&self.permitted)
-            });
+            || Trust::of_sandbox(wm.sandbox_of(event.owner), &self.permitted)
+                .may_share_clipboard(&self.permitted);
         if self.lock.locked || !shares {
             self.refuse_x11_selection();
             return;

@@ -6,6 +6,7 @@ use x11rb::protocol::res;
 
 use crate::trust::Sandbox;
 use crate::xwayland::wm::Wm;
+use crate::xwayland::wm::holder::running_holder;
 
 pub(crate) struct Client {
     pub(crate) inputs: u64,
@@ -54,8 +55,15 @@ impl Wm {
     }
 
     pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
-        self.process_of(window)
-            .map_or_else(Sandbox::unknown, |process| process.sandbox.clone())
+        let client = self.client_of(window);
+        match self.clients.get(&client) {
+            Some(known) => known
+                .process
+                .as_ref()
+                .map(|process| process.sandbox.clone()),
+            None => self.client_process(client).map(|process| process.sandbox),
+        }
+        .unwrap_or_else(Sandbox::unknown)
     }
 
     pub(super) fn client_seen(&mut self, window: u32, inputs: u64) {
@@ -63,7 +71,7 @@ impl Wm {
         if self.clients.contains_key(&client) {
             return;
         }
-        let process = self.client_pid(client).and_then(ClientProcess::open);
+        let process = self.client_process(client);
         self.clients.insert(client, Client { inputs, process });
     }
 
@@ -73,6 +81,12 @@ impl Wm {
         if !self.windows.keys().any(|&id| self.client_of(id) == client) {
             self.clients.remove(&client);
         }
+    }
+
+    fn client_process(&self, client: u32) -> Option<ClientProcess> {
+        let connected = self.client_pid(client)?;
+        ClientProcess::open(connected)
+            .or_else(|| ClientProcess::open(running_holder(self.server.as_fd(), connected)?))
     }
 
     fn client_pid(&self, client: u32) -> Option<i32> {
