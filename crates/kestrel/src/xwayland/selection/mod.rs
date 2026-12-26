@@ -8,14 +8,15 @@ use std::time::{Duration, Instant};
 
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
+use x11rb::protocol::xfixes::SelectionNotifyEvent as OwnerEvent;
 use x11rb::protocol::xproto::{ConnectionExt, PropertyNotifyEvent};
 use x11rb::rust_connection::RustConnection;
 
 use crate::Error;
 use crate::seat::Selection;
 use crate::state::State;
-use crate::xwayland::wm::Wm;
 use crate::xwayland::wm::atoms::Atoms;
+use crate::xwayland::wm::{HolderSearch, Wm};
 use drag::Drags;
 use incoming::Incoming;
 use outgoing::Outgoing;
@@ -31,6 +32,7 @@ pub(crate) struct Selections {
     incoming: HashMap<u32, Incoming>,
     outgoing: HashMap<u64, Outgoing>,
     drags: Drags,
+    unknown_owner: Option<(OwnerEvent, HolderSearch)>,
 }
 
 impl Selections {
@@ -47,6 +49,7 @@ impl Selections {
             incoming: HashMap::new(),
             outgoing: HashMap::new(),
             drags: Drags::open(connection, root, atoms)?,
+            unknown_owner: None,
         })
     }
 }

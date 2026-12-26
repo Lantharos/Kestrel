@@ -6,7 +6,6 @@ mod sync;
 mod window;
 
 use std::collections::{HashMap, HashSet};
-use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
 use rustix::process::{Signal, pidfd_send_signal};
@@ -24,6 +23,7 @@ use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
 pub(crate) use client::Client;
+pub(crate) use holder::HolderSearch;
 pub(crate) use window::{Wants, X11Window};
 
 use crate::Error;
@@ -38,7 +38,6 @@ pub(crate) const ICONIC_STATE: u32 = 3;
 const WITHDRAWN_STATE: u32 = 0;
 
 pub(crate) struct Wm {
-    server: OwnedFd,
     pub(crate) connection: RustConnection,
     pub(crate) atoms: Atoms,
     pub(crate) root: u32,
@@ -77,7 +76,7 @@ fn hidden_window(connection: &RustConnection, root: u32) -> Result<u32, Error> {
 }
 
 impl Wm {
-    pub(crate) fn connect(server: OwnedFd, stream: UnixStream) -> Result<Self, Error> {
+    pub(crate) fn connect(stream: UnixStream) -> Result<Self, Error> {
         let (stream, _) = DefaultStream::from_unix_stream(stream)?;
         let connection = RustConnection::connect_to_stream(stream, 0)?;
         let root = connection.setup().roots[0].root;
@@ -176,7 +175,6 @@ impl Wm {
         }
         connection.flush()?;
         Ok(Self {
-            server,
             connection,
             atoms,
             root,

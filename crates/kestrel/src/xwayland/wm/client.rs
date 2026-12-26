@@ -6,7 +6,6 @@ use x11rb::protocol::res;
 
 use crate::trust::Sandbox;
 use crate::xwayland::wm::Wm;
-use crate::xwayland::wm::holder::running_holder;
 
 pub(crate) struct Client {
     pub(crate) inputs: u64,
@@ -20,7 +19,7 @@ pub(crate) struct ClientProcess {
 }
 
 impl ClientProcess {
-    fn open(pid: i32) -> Option<Self> {
+    pub(super) fn open(pid: i32) -> Option<Self> {
         let pidfd = pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok()?;
         let sandbox = Sandbox::of_process(pidfd.as_fd());
         runs(&pidfd).then_some(Self {
@@ -55,15 +54,8 @@ impl Wm {
     }
 
     pub(crate) fn sandbox_of(&self, window: u32) -> Sandbox {
-        let client = self.client_of(window);
-        match self.clients.get(&client) {
-            Some(known) => known
-                .process
-                .as_ref()
-                .map(|process| process.sandbox.clone()),
-            None => self.client_process(client).map(|process| process.sandbox),
-        }
-        .unwrap_or_else(Sandbox::unknown)
+        self.process_of(window)
+            .map_or_else(Sandbox::unknown, |process| process.sandbox.clone())
     }
 
     pub(super) fn client_seen(&mut self, window: u32, inputs: u64) {
@@ -71,7 +63,7 @@ impl Wm {
         if self.clients.contains_key(&client) {
             return;
         }
-        let process = self.client_process(client);
+        let process = self.client_pid(client).and_then(ClientProcess::open);
         self.clients.insert(client, Client { inputs, process });
     }
 
@@ -83,13 +75,7 @@ impl Wm {
         }
     }
 
-    fn client_process(&self, client: u32) -> Option<ClientProcess> {
-        let connected = self.client_pid(client)?;
-        ClientProcess::open(connected)
-            .or_else(|| ClientProcess::open(running_holder(self.server.as_fd(), connected)?))
-    }
-
-    fn client_pid(&self, client: u32) -> Option<i32> {
+    pub(crate) fn client_pid(&self, client: u32) -> Option<i32> {
         let spec = res::ClientIdSpec {
             client,
             mask: res::ClientIdMask::LOCAL_CLIENT_PID,

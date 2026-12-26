@@ -1,11 +1,19 @@
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Weak};
+use std::thread;
 
 use luft_identity::caller::pid_of;
 use rustix::net::netlink::SOCK_DIAG;
 use rustix::net::sockopt::socket_peercred;
 use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType};
+use rustix::pipe::{PipeFlags, pipe_with};
 use rustix::process::{PidfdGetfdFlags, pidfd_getfd};
+
+use crate::Error;
+use crate::trust::Sandbox;
+use crate::xwayland::wm::client::ClientProcess;
 
 const REQUEST: u16 = 1;
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
@@ -50,7 +58,39 @@ struct Socket {
     cookie: [u32; 2],
 }
 
-pub(super) fn running_holder(server: BorrowedFd<'_>, connected: i32) -> Option<i32> {
+pub(crate) struct HolderSearch {
+    pub(crate) ready: OwnedFd,
+    found: Receiver<Sandbox>,
+    _wanted: Arc<()>,
+}
+
+impl HolderSearch {
+    pub(crate) fn start(server: OwnedFd, connected: i32) -> Result<Self, Error> {
+        let (ready, signal) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let (sender, found) = mpsc::channel();
+        let wanted = Arc::new(());
+        let still_wanted = Arc::downgrade(&wanted);
+        thread::Builder::new()
+            .name("kestrel-x11-owner".into())
+            .spawn(move || {
+                let holder = running_holder(server.as_fd(), connected, &still_wanted)
+                    .and_then(ClientProcess::open);
+                let _ = sender.send(holder.map_or_else(Sandbox::unknown, |holder| holder.sandbox));
+                drop(signal);
+            })?;
+        Ok(Self {
+            ready,
+            found,
+            _wanted: wanted,
+        })
+    }
+
+    pub(crate) fn finish(self) -> Sandbox {
+        self.found.try_recv().unwrap_or_else(|_| Sandbox::unknown())
+    }
+}
+
+fn running_holder(server: BorrowedFd<'_>, connected: i32, wanted: &Weak<()>) -> Option<i32> {
     let folder = format!("/proc/{}", pid_of(server)?);
     let diagnostics = rustix::net::socket_with(
         AddressFamily::NETLINK,
@@ -72,9 +112,12 @@ pub(super) fn running_holder(server: BorrowedFd<'_>, connected: i32) -> Option<i
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
         .collect();
     running.sort_unstable_by_key(|&pid| (pid < connected, pid));
-    running.into_iter().find(|pid| {
-        sockets(format!("/proc/{pid}").as_ref()).any(|(_, inode)| peers.contains(&inode))
-    })
+    running
+        .into_iter()
+        .take_while(|_| wanted.strong_count() > 0)
+        .find(|pid| {
+            sockets(format!("/proc/{pid}").as_ref()).any(|(_, inode)| peers.contains(&inode))
+        })
 }
 
 fn sockets(process: &Path) -> impl Iterator<Item = (i32, u32)> {

@@ -34,6 +34,7 @@ const TIMER: u64 = XWAYLAND.start + 4;
 const GTK: u64 = XWAYLAND.start + 5;
 const SESSION: u64 = XWAYLAND.start + 6;
 const CLIPBOARD: u64 = XWAYLAND.start + 7;
+const OWNER: u64 = XWAYLAND.start + 8;
 
 const SETTLED: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(250);
@@ -170,6 +171,10 @@ impl State {
                 }
                 Ok(())
             }
+            OWNER => {
+                self.x11_owner_found();
+                Ok(())
+            }
             _ => Ok(()),
         };
         if let Err(error) = result {
@@ -237,7 +242,7 @@ impl State {
         let Some(stream) = process.wm.take() else {
             return Ok(());
         };
-        let wm = Wm::connect(process.exited.try_clone()?, stream)?;
+        let wm = Wm::connect(stream)?;
         self.poller.watch(wm.connection.stream(), CONNECTION)?;
         self.poller.watch(wm.transfer_timer.fd(), CLIPBOARD)?;
         if let Some(sockets) = &self.xwayland.sockets {
