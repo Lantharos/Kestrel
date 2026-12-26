@@ -26,6 +26,9 @@ pub(crate) use timeline::Timeline;
 use crate::Error;
 use driver::Driver;
 
+const NVIDIA: u32 = 0x10de;
+const NVIDIA_PAGE: u32 = 64 * 1024;
+
 const DEVICE_EXTENSIONS: [&CStr; 5] = [
     ash::khr::external_memory_fd::NAME,
     ash::ext::external_memory_dma_buf::NAME,
@@ -50,6 +53,7 @@ pub(crate) struct Gpu {
     pub(crate) render_node: Arc<RenderNode>,
     pub(crate) render_device: u64,
     pub(crate) hardware_venus: bool,
+    pub(crate) picture_start_step: u32,
     pub(crate) virgl_formats: Option<render_node::VirglFormats>,
     pub(crate) screen_memory: Option<Arc<ScreenMemory>>,
     driver: Driver,
@@ -105,8 +109,15 @@ impl Gpu {
         };
         let render_device = render_node.device_number()?;
         let properties = unsafe { instance.get_physical_device_properties(physical) };
-        let hardware_venus = driver_id(&instance, physical) == vk::DriverId::MESA_VENUS
+        let driver_id = driver_id(&instance, physical);
+        let hardware_venus = driver_id == vk::DriverId::MESA_VENUS
             && properties.device_type != vk::PhysicalDeviceType::CPU;
+        let picture_start_step =
+            if properties.vendor_id == NVIDIA && driver_id != vk::DriverId::MESA_NVK {
+                NVIDIA_PAGE
+            } else {
+                1
+            };
         let virgl_formats = hardware_venus
             .then(|| render_node.virgl_formats())
             .flatten();
@@ -152,6 +163,7 @@ impl Gpu {
             render_node,
             render_device,
             hardware_venus,
+            picture_start_step,
             virgl_formats,
             screen_memory,
             driver,

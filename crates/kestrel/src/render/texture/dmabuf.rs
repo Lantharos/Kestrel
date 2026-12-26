@@ -145,6 +145,9 @@ fn import_picture(
     usage: vk::ImageUsageFlags,
 ) -> Result<OwnedImage, Error> {
     let laid = params.laid(gpu, picture, &planes[0]);
+    if !laid.start.is_multiple_of(gpu.picture_start_step) {
+        return Err("the picture starts where the graphics card can't place one".into());
+    }
     let mut layouts: Vec<_> = planes
         .iter()
         .map(|plane| vk::SubresourceLayout {
@@ -168,7 +171,8 @@ fn import_picture(
         memory: vk::DeviceMemory::null(),
         bytes: 0,
     };
-    if let Err(error) = made.import(gpu, &planes[0], laid.start, picture.format) {
+    let shared = params.planes.len() > planes.len() || laid.start > 0;
+    if let Err(error) = made.import(gpu, &planes[0], &laid, picture.format, shared) {
         made.destroy(gpu);
         return Err(error);
     }
@@ -217,8 +221,9 @@ impl OwnedImage {
         &mut self,
         gpu: &Gpu,
         plane: &DmabufPlane,
-        start: u32,
+        laid: &Laid,
         format: vk::Format,
+        shared: bool,
     ) -> Result<(), Error> {
         let device = &gpu.device;
         let fd = plane.fd.try_clone()?;
@@ -230,11 +235,20 @@ impl OwnedImage {
                 &mut fd_properties,
             )?
         };
-        let mut requirements = unsafe { device.get_image_memory_requirements(self.image) };
-        if !u64::from(start).is_multiple_of(requirements.alignment) {
-            return Err("the picture starts where the graphics card can't place one".into());
-        }
-        if requirements.size > seek(&fd, SeekFrom::End(0))? {
+        let mut separate = vk::MemoryDedicatedRequirements::default();
+        let mut needs = vk::MemoryRequirements2::default().push(&mut separate);
+        unsafe {
+            device.get_image_memory_requirements2(
+                &vk::ImageMemoryRequirementsInfo2::default().image(self.image),
+                &mut needs,
+            )
+        };
+        let mut requirements = needs.memory_requirements;
+        let length = seek(&fd, SeekFrom::End(0))?;
+        let whole = shared && separate.requires_dedicated_allocation == vk::FALSE;
+        let size = if whole { length } else { requirements.size };
+        let end = u64::from(laid.start) + u64::from(plane.stride) * u64::from(laid.size.1);
+        if requirements.size > length || (laid.start > 0 && end > size) {
             return Err("the dmabuf is too small for its picture".into());
         }
         requirements.memory_type_bits &= fd_properties.memory_type_bits;
@@ -242,12 +256,16 @@ impl OwnedImage {
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
             .fd(fd.as_raw_fd());
-        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(self.image);
-        self.bytes = requirements.size;
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(if whole {
+            vk::Image::null()
+        } else {
+            self.image
+        });
+        self.bytes = size;
         self.memory = unsafe {
             device.allocate_memory(
                 &vk::MemoryAllocateInfo::default()
-                    .allocation_size(requirements.size)
+                    .allocation_size(size)
                     .memory_type_index(memory_type)
                     .push(&mut import)
                     .push(&mut dedicated),
