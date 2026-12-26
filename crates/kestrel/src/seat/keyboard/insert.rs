@@ -6,7 +6,7 @@ use std::time::Instant;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_keyboard::{KeyState, KeymapFormat};
 
-pub(super) struct Insertion {
+pub(in crate::seat) struct Insertion {
     window: ObjectId,
     text: String,
     started: Instant,

@@ -86,7 +86,7 @@ impl State {
             .min()
     }
 
-    pub(super) fn types_text(&self, layer: &LayerSurface) -> bool {
+    pub(in crate::windows) fn types_text(&self, layer: &LayerSurface) -> bool {
         let owner = |client: wayland_server::Client| {
             client
                 .get_credentials(&self.display)

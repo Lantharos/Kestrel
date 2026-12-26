@@ -1,3 +1,5 @@
+mod swipe;
+
 use wayland_protocols::wp::pointer_gestures::zv1::server::{
     zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1,
     zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1,
@@ -6,9 +8,11 @@ use wayland_protocols::wp::pointer_gestures::zv1::server::{
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
+pub(crate) use swipe::ShellSwipe;
+
 use crate::backend::{Gesture, GestureEvent};
-use crate::seat::swipe::{Recognizing, ShellSwipe};
 use crate::state::State;
+use swipe::Recognizing;
 
 #[derive(Default)]
 pub(crate) struct Gestures {
@@ -16,7 +20,7 @@ pub(crate) struct Gestures {
     pub(crate) pinches: Vec<ZwpPointerGesturePinchV1>,
     pub(crate) holds: Vec<ZwpPointerGestureHoldV1>,
     pub(crate) shell: Vec<ShellSwipe>,
-    pub(super) recognizing: Option<Recognizing>,
+    recognizing: Option<Recognizing>,
     active: Option<(Gesture, ObjectId)>,
 }
 

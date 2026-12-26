@@ -1,16 +1,13 @@
 mod alive;
-mod decoration;
+mod chrome;
 mod effects;
 mod family;
 mod focus;
-mod fullscreen;
 mod grab;
 mod identity;
 mod layer;
-mod lift;
 mod place;
 mod popup;
-mod sheet;
 mod toplevel;
 mod video;
 
@@ -21,7 +18,7 @@ use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrL
 use wayland_server::backend::ObjectId;
 
 pub(crate) use alive::{Alive, Pings};
-pub(crate) use decoration::Bar;
+pub(crate) use chrome::{Bar, Sheet, SheetColor};
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
 pub(crate) use identity::{Class, DesktopEntries, Identity, identify};
 pub(crate) use layer::{
@@ -29,7 +26,6 @@ pub(crate) use layer::{
     LAYER_TOP, LayerState,
 };
 pub(crate) use popup::Positioner;
-pub(crate) use sheet::{Sheet, SheetColor};
 
 use crate::output::Home;
 use crate::rect::Rect;
