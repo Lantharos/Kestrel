@@ -90,6 +90,13 @@ impl Symbols {
         [at(group), at(self.latin)]
     }
 
+    pub(crate) fn typed(&self, key: u32, modifiers: [u32; 4]) -> Keysym {
+        let mut state = xkb::State::new(&self.keymap);
+        let [depressed, latched, locked, group] = modifiers;
+        state.update_mask(depressed, latched, locked, 0, 0, group);
+        state.key_get_one_sym(xkb::Keycode::new(key + EVDEV_OFFSET))
+    }
+
     pub(crate) fn modifier_of(&self, key: u32, group: u32) -> Option<u8> {
         self.symbols(key, group)
             .into_iter()

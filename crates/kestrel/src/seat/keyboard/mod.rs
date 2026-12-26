@@ -134,10 +134,12 @@ impl State {
     }
 
     fn deliver_key(&mut self, time: u32, key: u32, pressed: bool) {
-        if self.grab_key(time, key, pressed) {
+        if self.grab_key(time, key, pressed) || self.compose_key(key, pressed) {
             return;
         }
-        self.return_keymap();
+        if pressed {
+            self.return_keymap();
+        }
         let Some(focus) = self.seat.keyboard_focus.clone() else {
             return;
         };

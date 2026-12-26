@@ -13,6 +13,7 @@ use schemas::Schemas;
 
 mod access;
 mod desktop;
+mod folder;
 mod glass;
 mod palette;
 mod pen;
@@ -22,6 +23,7 @@ mod writer;
 
 pub(crate) use access::{Access, KeyboardAccess, Magnifier, Tracking};
 pub(crate) use desktop::Desktop;
+pub(crate) use folder::Folder;
 pub(crate) use glass::{GlassChoice, GlassFeeds};
 pub(crate) use palette::Palette;
 pub(crate) use pen::{

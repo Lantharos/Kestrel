@@ -5,18 +5,16 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
+use super::config_dir;
 use crate::Error;
-use crate::settings::config_dir;
 
-pub(crate) struct CustomLayouts {
+pub(crate) struct Folder {
     inotify: OwnedFd,
 }
 
-impl CustomLayouts {
-    pub(crate) fn watch() -> Result<Self, Error> {
-        let folder = config_dir()
-            .ok_or("there is no home folder")?
-            .join("xkb/symbols");
+impl Folder {
+    pub(crate) fn follow(name: &str) -> Result<Self, Error> {
+        let folder = config_dir().ok_or("there is no home folder")?.join(name);
         let inotify = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
         let changes = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO;
         let watched = fs::create_dir_all(&folder)
@@ -30,11 +28,11 @@ impl CustomLayouts {
         Ok(Self { inotify })
     }
 
-    pub(super) fn fd(&self) -> BorrowedFd<'_> {
+    pub(crate) fn fd(&self) -> BorrowedFd<'_> {
         self.inotify.as_fd()
     }
 
-    pub(super) fn changed(&self) -> HashSet<String> {
+    pub(crate) fn changed(&self) -> HashSet<String> {
         let mut buffer = [MaybeUninit::uninit(); 4096];
         let mut reader = inotify::Reader::new(&self.inotify, &mut buffer);
         let mut changed = HashSet::new();

@@ -13,7 +13,7 @@ pub(crate) use gesture::{Gestures, ShellSwipe};
 pub(crate) use idle::Idle;
 pub(crate) use keyboard::{Strikes, send_keymap};
 pub(crate) use pointer::{AxisEvent, Bound, Constraint, Corners, Motion};
-pub(crate) use sources::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
+pub(crate) use sources::{Ibus, InputSources, KeyboardRequest};
 pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;
 
@@ -125,6 +125,7 @@ impl Keymap {
 pub(crate) struct Seat {
     pub(crate) borrowed: Option<ObjectId>,
     insertion: Option<keyboard::Insertion>,
+    inserted: Vec<char>,
     pub(crate) strikes: Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
@@ -173,6 +174,7 @@ impl Seat {
             buttons: 0,
             keyboard_focus: None,
             insertion: None,
+            inserted: Vec::new(),
             keymap: None,
             modifiers: [0; 4],
             pressed: Vec::new(),

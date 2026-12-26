@@ -20,6 +20,15 @@ pub(crate) struct Field {
     pub(crate) cursor: Option<(i32, i32, i32, i32)>,
 }
 
+impl Field {
+    pub(super) fn secret(&self) -> bool {
+        matches!(
+            self.content,
+            Some((_, ContentPurpose::Password | ContentPurpose::Pin))
+        )
+    }
+}
+
 pub(crate) struct TextInput {
     pub(crate) resource: ZwpTextInputV3,
     pub(crate) focus: Option<ObjectId>,
@@ -272,12 +281,9 @@ impl State {
     }
 
     fn secret_field_changed(&mut self) {
-        let secret = self.active_text_input().is_some_and(|input| {
-            matches!(
-                input.current.content,
-                Some((_, ContentPurpose::Password | ContentPurpose::Pin))
-            )
-        });
+        let secret = self
+            .active_text_input()
+            .is_some_and(|input| input.current.secret());
         self.input_sources.secret_field(secret);
     }
 

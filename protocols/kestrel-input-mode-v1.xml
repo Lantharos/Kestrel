@@ -31,7 +31,7 @@
     on.
   </description>
 
-  <interface name="kestrel_input_mode_manager_v1" version="7">
+  <interface name="kestrel_input_mode_manager_v1" version="8">
     <request name="destroy" type="destructor"/>
 
     <request name="get_input_mode">
@@ -39,7 +39,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_input_mode_v1" version="7">
+  <interface name="kestrel_input_mode_v1" version="8">
     <request name="destroy" type="destructor"/>
 
     <event name="touch">
@@ -130,5 +130,16 @@
       </description>
       <arg name="output" type="string" summary="output connector name"/>
     </event>
+
+    <request name="insert_text" since="8">
+      <description summary="type text into the focused window">
+        Commits the text to the window's active text field, or types it with
+        a keymap made for its characters when the window has none. If the
+        window is about to get the keyboard back, such as from a picker that
+        is closing, the text waits for that for up to a second. Nothing is
+        typed while the session is locked.
+      </description>
+      <arg name="text" type="string"/>
+    </request>
   </interface>
 </protocol>

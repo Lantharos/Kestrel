@@ -24,6 +24,7 @@ pub(crate) struct Method {
     pub(super) agent: bool,
     pub(super) auxiliary: bool,
     serial: u32,
+    field_since: u32,
     pub(crate) resource: ZwpInputMethodV2,
     pub(crate) grab: Option<super::grab::Grab>,
     pending: Pending,
@@ -78,6 +79,7 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for State {
                 agent,
                 auxiliary,
                 serial: 0,
+                field_since: 1,
                 resource,
                 grab: None,
                 pending: Pending::default(),
@@ -134,7 +136,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
             } => method.pending.delete = Some((before_length, after_length)),
             zwp_input_method_v2::Request::Commit { serial } => {
                 let pending = std::mem::take(&mut method.pending);
-                if method.serial != serial {
+                if !method.knew_field(serial) {
                     return;
                 }
                 let agent = method.agent;
@@ -157,8 +159,12 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
 
 impl State {
     pub(crate) fn activate_methods(&mut self, agent: bool) {
+        if !agent {
+            self.field_left();
+        }
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.resource.activate();
+            method.field_since = method.serial.wrapping_add(1);
         }
         self.update_methods(agent);
     }
@@ -173,12 +179,20 @@ impl State {
     }
 
     pub(crate) fn deactivate_methods(&mut self, agent: bool) {
+        if !agent {
+            self.field_left();
+        }
         for method in self.text.methods.iter_mut().filter(|m| m.agent == agent) {
             method.pending = Pending::default();
             method.resource.deactivate();
             method.serial = method.serial.wrapping_add(1);
             method.resource.done();
         }
+    }
+
+    fn field_left(&mut self) {
+        self.text.grabbed.clear();
+        self.text.compose.leave();
     }
 
     fn forget_method(&mut self, resource: &ZwpInputMethodV2) {
@@ -189,11 +203,15 @@ impl State {
 }
 
 impl Method {
+    fn knew_field(&self, serial: u32) -> bool {
+        serial.wrapping_sub(self.field_since) <= self.serial.wrapping_sub(self.field_since)
+    }
+
     fn update(&mut self, field: &Field, locked: bool) {
         let (hint, purpose) = field
             .content
             .unwrap_or((ContentHint::None, ContentPurpose::Normal));
-        let sensitive = locked || matches!(purpose, ContentPurpose::Password | ContentPurpose::Pin);
+        let sensitive = locked || field.secret();
         if !sensitive && let Some((text, cursor, anchor)) = &field.surrounding {
             self.resource
                 .surrounding_text(text.clone(), *cursor as u32, *anchor as u32);

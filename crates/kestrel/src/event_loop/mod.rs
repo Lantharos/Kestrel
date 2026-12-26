@@ -11,15 +11,15 @@ use crate::color::Colord;
 use crate::options::Options;
 use crate::output::Handoff;
 use crate::poller::{
-    ACCESS, BACKEND, CUSTOM_LAYOUTS, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER,
+    ACCESS, BACKEND, COMPOSE, CUSTOM_LAYOUTS, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER,
     ORIENTATION, PALETTE, PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS,
     SHORTCUT_REPEAT, VISUALS, WORKSPACES, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::{Delivery, Injected};
 use crate::render::Renderer;
-use crate::seat::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
-use crate::settings::Settings;
+use crate::seat::{Ibus, InputSources, KeyboardRequest};
+use crate::settings::{Folder, Settings};
 use crate::state::State;
 use crate::trust::{Permitted, Trust};
 use crate::wayland::{self, ClientState, Flusher, Listener};
@@ -44,7 +44,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     let input_sources = InputSources::new(
         settings.sources(),
         Ibus::start(&socket)?,
-        CustomLayouts::watch()?,
+        Folder::follow("xkb/symbols")?,
     );
     let (xkb, group) = input_sources.initial();
     let mut backend = Backend::open(choice, &xkb, group, &settings)?;
@@ -124,6 +124,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.input_sources.custom_layouts_fd(), CUSTOM_LAYOUTS)?;
+    state.poller.watch(state.text.compose.fd(), COMPOSE)?;
     state.poller.watch(state.orientation.fd(), ORIENTATION)?;
     state
         .poller
@@ -290,8 +291,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     state.survive(updated);
                 }
                 WORKSPACES => state.workspaces_timer(),
-                IBUS => state.input_sources.ibus_changed(),
+                IBUS => state.ibus_changed(),
                 CUSTOM_LAYOUTS => state.input_sources.custom_layouts_changed(),
+                COMPOSE => state.compose_file_changed(),
                 ORIENTATION => state.orientation_sensed(),
                 crate::poller::WALLPAPER => state.handoff.expire(&mut state.outputs),
                 PROFILES => state.color.profiles_changed(),
