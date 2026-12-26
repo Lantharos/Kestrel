@@ -2,6 +2,7 @@ use ash::vk;
 use ash::vk::TaggedStructure;
 
 use crate::gpu::{Gpu, view_flags, view_formats};
+use crate::render::texture::dmabuf::{LINEAR, keeps_video_planes_together};
 
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 pub(crate) const SHM_ARGB8888: u32 = 0;
@@ -145,6 +146,9 @@ pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
             .into_iter()
             .filter(|&(modifier, _)| {
                 importable(gpu, format.vk, modifier, vk::ImageUsageFlags::SAMPLED)
+                    && (!format.video
+                        || modifier != LINEAR
+                        || keeps_video_planes_together(gpu, format.vk))
             })
             .map(|(modifier, planes)| ImportableModifier {
                 fourcc: format.fourcc,

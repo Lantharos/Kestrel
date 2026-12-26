@@ -9,7 +9,7 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
 };
 
-use crate::render::texture::{DmabufParams, DmabufPlane};
+use crate::render::texture::{ClientFormat, DmabufParams, DmabufPlane};
 use crate::state::State;
 use crate::surface::{BufferData, DmabufBuffer};
 
@@ -166,10 +166,10 @@ impl State {
             .first()
             .map(|(.., modifier)| *modifier)
             .ok_or_else(|| invalid("no planes".into()))?;
-        let known = self
-            .dmabuf_feedback
-            .find(fourcc, modifier)
-            .ok_or_else(|| invalid("unsupported format and modifier".into()))?;
+        let known = self.dmabuf_feedback.find(fourcc, modifier);
+        let (Some(known), Some(format)) = (known, ClientFormat::from_fourcc(fourcc)) else {
+            return Err(invalid("unsupported format and modifier".into()));
+        };
         let contiguous = planes
             .iter()
             .enumerate()
@@ -184,7 +184,10 @@ impl State {
             bottom_up,
             planes: planes.into_iter().map(|(_, plane, _)| plane).collect(),
         };
-        if params.reaches_past_its_end() {
+        if params
+            .reaches_past_its_end(format)
+            .map_err(|error| invalid(error.to_string()))?
+        {
             return Err((
                 ParamsError::OutOfBounds,
                 "the picture reaches past the end of its buffer".into(),
