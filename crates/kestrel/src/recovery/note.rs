@@ -64,7 +64,7 @@ pub(super) struct Placement {
     pub(crate) workspace: usize,
     pub(crate) sticky: bool,
     pub(crate) app_id: String,
-    #[serde(default, deserialize_with = "read_key")]
+    #[serde(deserialize_with = "read_key")]
     pub(crate) key: Option<String>,
     pub(crate) opened: u32,
     pub(crate) position: (i32, i32),
