@@ -93,22 +93,28 @@ impl Draw<'_> {
             } else {
                 &sampled
             };
-            barriers.push(image_barrier(texture.image, from, &transfer));
+            barriers.extend(
+                texture
+                    .images()
+                    .map(|image| image_barrier(image, from, &transfer)),
+            );
         }
         self.barriers(&barriers);
         barriers.clear();
         for copy in copies {
-            let image = self.renderer.textures.get(copy.texture).image;
-            unsafe {
-                self.renderer.gpu.device.cmd_copy_buffer_to_image(
-                    self.cmd,
-                    copy.buffer,
-                    image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &copy.regions,
-                )
-            };
-            barriers.push(image_barrier(image, &transfer, &sampled));
+            let texture = self.renderer.textures.get(copy.texture);
+            for (image, regions) in texture.images().zip(&copy.regions) {
+                unsafe {
+                    self.renderer.gpu.device.cmd_copy_buffer_to_image(
+                        self.cmd,
+                        copy.buffer,
+                        image,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        regions,
+                    )
+                };
+                barriers.push(image_barrier(image, &transfer, &sampled));
+            }
             self.renderer.textures.get_mut(copy.texture).layout = Layout::Sampled;
         }
         self.barriers(&barriers);
@@ -133,7 +139,8 @@ impl Draw<'_> {
         );
         let barriers: Vec<_> = ids
             .iter()
-            .map(|&id| image_barrier(self.renderer.textures.get(id).image, &from, &to))
+            .flat_map(|&id| self.renderer.textures.get(id).images())
+            .map(|image| image_barrier(image, &from, &to))
             .collect();
         self.barriers(&barriers);
     }
@@ -157,7 +164,8 @@ impl Draw<'_> {
         );
         let barriers: Vec<_> = ids
             .iter()
-            .map(|&id| image_barrier(self.renderer.textures.get(id).image, &from, &to))
+            .flat_map(|&id| self.renderer.textures.get(id).images())
+            .map(|image| image_barrier(image, &from, &to))
             .collect();
         self.barriers(&barriers);
         for &id in ids {

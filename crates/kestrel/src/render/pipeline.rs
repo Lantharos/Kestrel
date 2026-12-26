@@ -430,6 +430,8 @@ fn stages(
             .module(vertex)
             .name(if fragment == c"fs_titlebar" {
                 c"vs_titlebar"
+            } else if fragment == c"fs_video" {
+                c"vs_video"
             } else {
                 c"vs_main"
             }),

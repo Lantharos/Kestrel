@@ -1,8 +1,7 @@
 use ash::vk;
 use ash::vk::TaggedStructure;
 
-use crate::gpu::{Gpu, view_flags, view_formats};
-use crate::render::texture::dmabuf::{LINEAR, keeps_video_planes_together};
+use crate::gpu::Gpu;
 
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 pub(crate) const SHM_ARGB8888: u32 = 0;
@@ -53,7 +52,7 @@ const CLIENT_FORMATS: [ClientFormat; 11] = [
     format(b"XB4H", vk::Format::R16G16B16A16_SFLOAT, true, 8),
     ClientFormat {
         video: true,
-        ..format(b"NV12", vk::Format::G8_B8R8_2PLANE_420_UNORM, true, 1)
+        ..format(b"NV12", vk::Format::R8_UNORM, true, 1)
     },
 ];
 
@@ -63,29 +62,24 @@ impl ClientFormat {
     }
 
     pub(crate) fn planes(&self, size: (u32, u32), stride: u32) -> Vec<Plane> {
-        let plane = |aspect, step, offset, bytes_per_pixel| Plane {
-            aspect,
+        let plane = |format, step, offset, bytes_per_pixel| Plane {
+            format,
             step,
             offset,
             bytes_per_pixel,
         };
         if self.video {
             vec![
-                plane(vk::ImageAspectFlags::PLANE_0, 1, 0, 1),
+                plane(self.vk, 1, 0, 1),
                 plane(
-                    vk::ImageAspectFlags::PLANE_1,
+                    vk::Format::R8G8_UNORM,
                     2,
                     stride as usize * size.1 as usize,
                     2,
                 ),
             ]
         } else {
-            vec![plane(
-                vk::ImageAspectFlags::COLOR,
-                1,
-                0,
-                self.bytes_per_pixel as usize,
-            )]
+            vec![plane(self.vk, 1, 0, self.bytes_per_pixel as usize)]
         }
     }
 
@@ -115,10 +109,17 @@ impl ClientFormat {
 }
 
 pub(crate) struct Plane {
-    pub(crate) aspect: vk::ImageAspectFlags,
+    pub(crate) format: vk::Format,
     pub(crate) step: i32,
     pub(crate) offset: usize,
     pub(crate) bytes_per_pixel: usize,
+}
+
+impl Plane {
+    pub(super) fn size(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        let step = self.step as u32;
+        (width / step, height / step)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -138,26 +139,34 @@ pub(crate) fn importable_modifiers(gpu: &Gpu) -> Vec<ImportableModifier> {
                 .is_none_or(|formats| formats.supports(format.fourcc))
         })
         .flat_map(|format| {
-            modifiers_with(
-                gpu,
-                format.vk,
-                vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
-            )
-            .into_iter()
-            .filter(|&(modifier, _)| {
-                importable(gpu, format.vk, modifier, vk::ImageUsageFlags::SAMPLED)
-                    && (!format.video
-                        || modifier != LINEAR
-                        || keeps_video_planes_together(gpu, format.vk))
-            })
-            .map(|(modifier, planes)| ImportableModifier {
-                fourcc: format.fourcc,
-                modifier,
-                planes,
-                video: format.video,
-            })
+            let pictures = format.planes((0, 0), 0);
+            let mut shared = sampled_modifiers(gpu, pictures[0].format);
+            for picture in &pictures[1..] {
+                let others = sampled_modifiers(gpu, picture.format);
+                shared.retain(|known| known.1 == 1 && others.contains(known));
+            }
+            let count = pictures.len() as u32;
+            shared
+                .into_iter()
+                .map(move |(modifier, planes)| ImportableModifier {
+                    fourcc: format.fourcc,
+                    modifier,
+                    planes: planes * count,
+                    video: format.video,
+                })
         })
         .collect()
+}
+
+fn sampled_modifiers(gpu: &Gpu, format: vk::Format) -> Vec<(u64, u32)> {
+    let mut modifiers = modifiers_with(
+        gpu,
+        format,
+        vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
+    );
+    modifiers
+        .retain(|&(modifier, _)| importable(gpu, format, modifier, vk::ImageUsageFlags::SAMPLED));
+    modifiers
 }
 
 pub(crate) fn capture_modifiers(gpu: &Gpu) -> Vec<u64> {
@@ -220,16 +229,13 @@ fn importable(gpu: &Gpu, format: vk::Format, modifier: u64, usage: vk::ImageUsag
     let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
         .drm_format_modifier(modifier)
         .sharing_mode(vk::SharingMode::EXCLUSIVE);
-    let mut views = view_formats(format);
     let info = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(format)
         .ty(vk::ImageType::TYPE_2D)
         .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
         .usage(usage)
-        .flags(view_flags(format))
         .push(&mut external_info)
-        .push(&mut modifier_info)
-        .push(&mut views);
+        .push(&mut modifier_info);
     let mut external = vk::ExternalImageFormatProperties::default();
     let supported = unsafe {
         gpu.instance.get_physical_device_image_format_properties2(
