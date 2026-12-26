@@ -43,6 +43,7 @@ impl Windows {
 
 pub(super) struct Service(pub(super) Arc<Windows>);
 
+#[cfg_attr(test, luft_dbus_macros::introspect)]
 #[interface(name = "com.lantharos.Kestrel.OpenWindows")]
 impl Service {
     async fn list(
