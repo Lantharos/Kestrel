@@ -1,28 +1,19 @@
 mod clipboard;
-mod constraint;
-mod corners;
 mod drag;
 mod gesture;
 mod idle;
-mod insert;
 mod keyboard;
 mod pointer;
 mod sources;
-mod strikes;
-pub(crate) use strikes::Strikes;
-mod swipe;
 mod tablet;
 mod touch;
 
-pub(crate) use constraint::{Bound, Constraint, Motion};
-pub(crate) use corners::Corners;
 pub(crate) use drag::{Drag, DragSource, Target};
-pub(crate) use gesture::Gestures;
+pub(crate) use gesture::{Gestures, ShellSwipe};
 pub(crate) use idle::Idle;
-pub(crate) use keyboard::send_keymap;
-pub(crate) use pointer::AxisEvent;
+pub(crate) use keyboard::{Strikes, send_keymap};
+pub(crate) use pointer::{AxisEvent, Bound, Constraint, Corners, Motion};
 pub(crate) use sources::{CustomLayouts, Ibus, InputSources, KeyboardRequest};
-pub(crate) use swipe::ShellSwipe;
 pub(crate) use tablet::{PadObjects, Tablets};
 pub(crate) use touch::Touch;
 
@@ -133,8 +124,8 @@ impl Keymap {
 
 pub(crate) struct Seat {
     pub(crate) borrowed: Option<ObjectId>,
-    insertion: Option<insert::Insertion>,
-    pub(crate) strikes: strikes::Strikes,
+    insertion: Option<keyboard::Insertion>,
+    pub(crate) strikes: Strikes,
     pub(crate) seats: Vec<WlSeat>,
     pub(crate) pointers: Vec<WlPointer>,
     pub(crate) smooth_axis: bool,
@@ -185,7 +176,7 @@ impl Seat {
             keymap: None,
             modifiers: [0; 4],
             pressed: Vec::new(),
-            strikes: strikes::Strikes::default(),
+            strikes: Strikes::default(),
             swallowed: Vec::new(),
             edge: None,
             repeat,

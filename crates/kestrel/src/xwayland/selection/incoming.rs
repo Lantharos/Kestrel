@@ -11,11 +11,14 @@ use x11rb::protocol::xproto::{
     AtomEnum, ConnectionExt, GetPropertyReply, Property, PropertyNotifyEvent, SelectionNotifyEvent,
 };
 
+use crate::Error;
 use crate::seat::Selection;
 use crate::state::State;
-use crate::trust::Trust;
+use crate::trust::{Sandbox, Trust};
+use crate::windows::Shell;
+use crate::xwayland::OWNER;
 use crate::xwayland::selection::{NONE, TRANSFER_TIMEOUT};
-use crate::xwayland::wm::Wm;
+use crate::xwayland::wm::{HolderSearch, Wm};
 
 const MAX_READERS: usize = 8;
 
@@ -136,6 +139,7 @@ impl State {
             .retain(|_, incoming| incoming.selection != event.selection);
         wm.arm_transfers();
         wm.selections.offered.clear();
+        wm.selections.unknown_owner = None;
         wm.selections.owned = event.owner == wm.window;
         if wm.selections.owned {
             return;
@@ -145,21 +149,63 @@ impl State {
             self.claim_x11_selection();
             return;
         }
-        let x11_focused = self
-            .windows
+        let sandbox = wm
+            .process_of(event.owner)
+            .map(|process| process.sandbox.clone())
+            .filter(|sandbox| *sandbox != Sandbox::unknown())
+            .or_else(|| (self.lock.locked || self.x11_has_focus()).then(Sandbox::unknown));
+        match sandbox {
+            Some(sandbox) => self.x11_owner_known(event, sandbox),
+            None => self.look_for_x11_owner(event),
+        }
+    }
+
+    fn look_for_x11_owner(&mut self, event: OwnerEvent) {
+        let (Some(wm), Some(process)) = (&mut self.xwayland.wm, &self.xwayland.process) else {
+            return;
+        };
+        let search = wm
+            .client_pid(wm.client_of(event.owner))
+            .ok_or_else(|| "its process is unknown".into())
+            .and_then(|connected| {
+                let search = HolderSearch::start(process.exited.try_clone()?, connected)?;
+                self.poller.watch(&search.ready, OWNER)?;
+                Ok::<_, Error>(search)
+            });
+        match search {
+            Ok(search) => wm.selections.unknown_owner = Some((event, search)),
+            Err(error) => {
+                eprintln!("kestrel: an X11 program can't copy: {error}");
+                self.refuse_x11_selection();
+            }
+        }
+    }
+
+    pub(crate) fn x11_owner_found(&mut self) {
+        if let Some(wm) = &mut self.xwayland.wm
+            && let Some((event, search)) = wm.selections.unknown_owner.take()
+        {
+            self.x11_owner_known(event, search.finish());
+        }
+    }
+
+    fn x11_has_focus(&self) -> bool {
+        self.windows
             .focused
             .as_ref()
             .and_then(|focused| self.windows.window(focused))
-            .is_some_and(|window| matches!(window.shell, crate::windows::Shell::X11(_)));
-        let shares = x11_focused
-            || wm.process_of(event.owner).is_none_or(|process| {
-                Trust::of_sandbox(process.sandbox.clone(), &self.permitted)
-                    .may_share_clipboard(&self.permitted)
-            });
+            .is_some_and(|window| matches!(window.shell, Shell::X11(_)))
+    }
+
+    fn x11_owner_known(&mut self, event: OwnerEvent, sandbox: Sandbox) {
+        let shares = self.x11_has_focus()
+            || Trust::of_sandbox(sandbox, &self.permitted).may_share_clipboard(&self.permitted);
         if self.lock.locked || !shares {
-            self.refuse_x11_selection();
-            return;
+            return self.refuse_x11_selection();
         }
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
         let targets = wm.atoms.TARGETS;
         let Some(property) = wm.property_for(event.selection, targets) else {
             return;

@@ -7,7 +7,7 @@ use crate::motion::Kind;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::surface::RoleChange;
-use crate::windows::decoration::without_bar;
+use crate::windows::chrome::without_bar;
 use crate::windows::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Shell, Window};
 
 impl State {

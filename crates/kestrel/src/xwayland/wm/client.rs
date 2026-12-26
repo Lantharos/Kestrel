@@ -19,7 +19,7 @@ pub(crate) struct ClientProcess {
 }
 
 impl ClientProcess {
-    fn open(pid: i32) -> Option<Self> {
+    pub(super) fn open(pid: i32) -> Option<Self> {
         let pidfd = pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok()?;
         let sandbox = Sandbox::of_process(pidfd.as_fd());
         runs(&pidfd).then_some(Self {
@@ -75,7 +75,7 @@ impl Wm {
         }
     }
 
-    fn client_pid(&self, client: u32) -> Option<i32> {
+    pub(crate) fn client_pid(&self, client: u32) -> Option<i32> {
         let spec = res::ClientIdSpec {
             client,
             mask: res::ClientIdMask::LOCAL_CLIENT_PID,

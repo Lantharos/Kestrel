@@ -237,6 +237,11 @@ impl State {
             let frame = dialog
                 .parent
                 .as_ref()
+                .filter(|parent| {
+                    self.windows
+                        .window(parent)
+                        .is_some_and(|parent| parent.mapped)
+                })
                 .and_then(|parent| self.target_frame(parent));
             let dialog = &mut self.windows.stack[index];
             if let (Some(from), Some(to)) = (dialog.parent_frame.map(center), frame.map(center)) {

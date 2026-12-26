@@ -34,6 +34,7 @@ const TIMER: u64 = XWAYLAND.start + 4;
 const GTK: u64 = XWAYLAND.start + 5;
 const SESSION: u64 = XWAYLAND.start + 6;
 const CLIPBOARD: u64 = XWAYLAND.start + 7;
+const OWNER: u64 = XWAYLAND.start + 8;
 
 const SETTLED: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(250);
@@ -168,6 +169,10 @@ impl State {
                 if let Some(wm) = &mut self.xwayland.wm {
                     wm.expire_transfers();
                 }
+                Ok(())
+            }
+            OWNER => {
+                self.x11_owner_found();
                 Ok(())
             }
             _ => Ok(()),

@@ -1,6 +1,7 @@
 pub(crate) mod atoms;
 mod client;
 mod events;
+mod holder;
 mod sync;
 mod window;
 
@@ -22,6 +23,7 @@ use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
 pub(crate) use client::Client;
+pub(crate) use holder::HolderSearch;
 pub(crate) use window::{Wants, X11Window};
 
 use crate::Error;

@@ -3,7 +3,7 @@ use wayland_server::backend::ObjectId;
 use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::Window;
-use crate::windows::decoration::without_bar;
+use crate::windows::chrome::without_bar;
 use crate::windows::grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
 
 const CORNER_REACH: i32 = 96;

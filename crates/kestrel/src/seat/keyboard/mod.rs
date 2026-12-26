@@ -1,8 +1,14 @@
+mod insert;
+mod strikes;
+
 use std::os::fd::AsFd;
 
 use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 use wayland_server::protocol::wl_keyboard::{KeyState, WlKeyboard};
+
+pub(super) use insert::Insertion;
+pub(crate) use strikes::Strikes;
 
 use crate::seat::Keymap;
 use crate::shortcuts::Symbols;

@@ -1,9 +1,12 @@
+mod fullscreen;
+mod lift;
+
 use wayland_server::backend::ObjectId;
 
 use crate::rect::Rect;
 use crate::state::State;
 use crate::windows::Window;
-use crate::windows::decoration::{with_bar, without_bar};
+use crate::windows::chrome::{with_bar, without_bar};
 use crate::windows::grab::scaled;
 
 const CASCADE_FUZZ: i32 = 15;
