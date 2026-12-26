@@ -4,6 +4,12 @@ Kestrel is the compositor of [Luft](https://luft.computer). It is written in Rus
 
 ## Try it
 
+Kestrel builds with a few small crates from [Luft](https://github.com/Lantharos/Luft) in a checkout next to it:
+
+```sh
+git clone https://github.com/Lantharos/Luft ../luft
+```
+
 Inside another Wayland desktop it runs as a window:
 
 ```sh

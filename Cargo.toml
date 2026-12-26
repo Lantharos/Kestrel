@@ -20,8 +20,10 @@ gvdb = "0.10"
 input = { version = "0.10", features = ["libinput_1_30"] }
 libc = "0.2.191"
 libseat = "0.2"
-luft-dbus = { git = "https://github.com/Lantharos/Luft" }
-luft-identity = { git = "https://github.com/Lantharos/Luft" }
+luft-dbus = { path = "../luft/packages/dbus" }
+luft-dbus-macros = { path = "../luft/packages/dbus/macros" }
+luft-i18n = { path = "../luft/packages/i18n" }
+luft-identity = { path = "../luft/packages/identity" }
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 pipewire = "0.10"
 png = "0.18"
