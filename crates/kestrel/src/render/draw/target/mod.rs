@@ -1,9 +1,11 @@
 mod readback;
 mod snapshot;
 mod spin;
+mod tone;
 mod turn;
 
 pub(crate) use spin::{Picture, Spin};
+pub(crate) use tone::Blend;
 pub(crate) use turn::Turn;
 
 use ash::vk;

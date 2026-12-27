@@ -5,6 +5,8 @@ use crate::gpu::{Gpu, OwnedImage, Staging};
 use crate::rect::Rect;
 use crate::render::texture::{ClientFormat, LostTexture, Source, Texture, TextureId, Textures};
 
+pub(crate) const TONE_SIZE: (u32, u32) = (2, 1);
+
 pub(crate) struct Rows {
     pub(crate) offset: usize,
     pub(crate) stride: usize,
@@ -94,8 +96,21 @@ impl Textures {
         gpu: &Gpu,
         size: (u32, u32),
     ) -> Result<TextureId, Error> {
-        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*b"AR24"))
-            .expect("ARGB8888 is a client format");
+        self.create_canvas(gpu, size, b"AR24")
+    }
+
+    pub(crate) fn create_tone(&mut self, gpu: &Gpu) -> Result<TextureId, Error> {
+        self.create_canvas(gpu, TONE_SIZE, b"AB4H")
+    }
+
+    fn create_canvas(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+        fourcc: &[u8; 4],
+    ) -> Result<TextureId, Error> {
+        let format = ClientFormat::from_fourcc(u32::from_le_bytes(*fourcc))
+            .expect("canvases use client formats");
         Ok(self.insert(owned_texture(
             gpu,
             size,

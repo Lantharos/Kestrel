@@ -16,7 +16,7 @@ use std::os::fd::OwnedFd;
 
 use ash::vk;
 
-pub(crate) use draw::{Picture, Spin};
+pub(crate) use draw::{Blend, Picture, Spin};
 pub(crate) use effects::Effect;
 pub(crate) use glass::{
     Frosting, GlassLens, Lenses, MOST_LENSES, Material, Wallpaper, hide_covered_glass,

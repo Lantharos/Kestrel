@@ -24,7 +24,11 @@ struct PendingPiece {
 
 impl PendingPiece {
     fn textures(&self) -> impl Iterator<Item = TextureId> {
-        std::iter::once(self.texture).chain(self.edge.map(|edge| edge.texture))
+        std::iter::once(self.texture).chain(
+            self.edge
+                .into_iter()
+                .flat_map(crate::render::TitlebarEdge::textures),
+        )
     }
 }
 

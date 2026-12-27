@@ -63,13 +63,13 @@ impl Draw<'_> {
         if let Some(effect) = effect {
             self.bind_effect(item, effect, view, previous);
         } else if let Some(edge) = edge {
-            let background = self.renderer.textures.get(edge.texture);
-            self.bind_sources(
-                self.renderer.pipelines.titlebar,
-                view,
-                background.view,
-                false,
+            let textures = &self.renderer.textures;
+            let (background, tone) = (
+                textures.get(edge.texture).view,
+                textures.get(edge.tone).view,
             );
+            self.bind_sources(self.renderer.pipelines.titlebar, view, background, false);
+            self.bind_tone(tone);
         } else if let Some((_, chroma)) = video {
             let pipelines = &self.renderer.pipelines;
             let pipeline = match alpha {
@@ -110,9 +110,7 @@ impl Draw<'_> {
                 [see.opacity, f32::from(u8::from(see.keep_text))]
             }),
             sample: if let Some(edge) = edge {
-                let [u, v, width] = edge.uv;
-                let opaque = self.renderer.textures.get(edge.texture).format.opaque;
-                [u, v, width, f32::from(u8::from(opaque))]
+                edge.sample(&self.renderer.textures)
             } else if let Some((video, _)) = video {
                 video.sample(laid)
             } else {

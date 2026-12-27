@@ -160,6 +160,7 @@ impl State {
             || !self.motions.morphs.is_empty()
             || self.turning().is_some()
             || self.access_animating()
+            || self.tones.settling()
             || self
                 .workspaces
                 .slide

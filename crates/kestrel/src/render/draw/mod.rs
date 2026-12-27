@@ -8,7 +8,7 @@ mod visible;
 
 pub(super) use barrier::{ATTACHMENT, SHARED, access, attachment};
 pub(crate) use barrier::{Access, SAMPLED};
-pub(crate) use target::{Picture, Spin, TargetDraw, Turn};
+pub(crate) use target::{Blend, Picture, Spin, TargetDraw, Turn};
 pub(super) use visible::cut;
 
 use ash::vk;
@@ -302,6 +302,24 @@ impl<'a> Draw<'a> {
                         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                         .image_info(&second),
                 ],
+            );
+        }
+    }
+
+    pub(super) fn bind_tone(&self, view: vk::ImageView) {
+        let image = [vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        unsafe {
+            self.renderer.gpu.device.cmd_push_descriptor_set(
+                self.cmd,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.renderer.pipelines.layout,
+                0,
+                &[vk::WriteDescriptorSet::default()
+                    .dst_binding(4)
+                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                    .image_info(&image)],
             );
         }
     }

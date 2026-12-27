@@ -8,12 +8,13 @@ use crate::state::State;
 
 const MAX_RECTS: usize = 32;
 type Preparation = fn(&mut State) -> Result<(), Error>;
-const PREPARATIONS: [Preparation; 5] = [
+const PREPARATIONS: [Preparation; 6] = [
     State::prepare_tile_preview,
     State::prepare_flash,
     State::prepare_board_grid,
     State::prepare_annotation,
     State::prepare_countdown,
+    State::prepare_tones,
 ];
 
 impl State {

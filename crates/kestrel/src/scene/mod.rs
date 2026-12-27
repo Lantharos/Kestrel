@@ -37,7 +37,7 @@ impl Scene {
             !gone.contains(&element.texture)
                 && element
                     .edge
-                    .is_none_or(|edge| !gone.contains(&edge.texture))
+                    .is_none_or(|edge| edge.textures().iter().all(|id| !gone.contains(id)))
         };
         let wallpaper = &self.elements[..self.wallpaper];
         self.wallpaper = wallpaper.iter().filter(|element| kept(element)).count();
@@ -46,7 +46,10 @@ impl Scene {
 
     pub(crate) fn shows(&self, texture: TextureId) -> bool {
         self.elements.iter().any(|element| {
-            element.texture == texture || element.edge.is_some_and(|edge| edge.texture == texture)
+            element.texture == texture
+                || element
+                    .edge
+                    .is_some_and(|edge| edge.textures().contains(&texture))
         })
     }
 

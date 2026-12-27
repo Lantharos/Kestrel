@@ -113,6 +113,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.pacing.timer.fd(), crate::poller::PACE)?;
+    state.poller.watch(state.tones.fd(), crate::poller::TONES)?;
     state
         .poller
         .watch(state.cursor_animation.fd(), crate::poller::CURSOR)?;
@@ -291,6 +292,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     state.survive(updated);
                 }
                 WORKSPACES => state.workspaces_timer(),
+                crate::poller::TONES => state.tones_followed(),
                 IBUS => state.ibus_changed(),
                 CUSTOM_LAYOUTS => state.input_sources.custom_layouts_changed(),
                 COMPOSE => state.compose_file_changed(),

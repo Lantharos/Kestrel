@@ -67,12 +67,9 @@ impl State {
                 }));
             }
         }
-        if let Some(edge) = element.edge
-            && let Some(root) = element.window.as_ref().and_then(|id| self.surfaces.get(id))
-            && root
-                .damage
-                .iter()
-                .any(|rect| rect.y0 <= edge.row && rect.y1 > edge.row)
+        if element.edge.is_some()
+            && let Some(window) = &element.window
+            && self.tones.fresh(window)
         {
             damage.push(element.shown().bounds());
         }

@@ -2,6 +2,7 @@ use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
 use crate::render::pipeline::UPRIGHT;
+use crate::render::texture::Textures;
 use crate::render::{Effect, GlassLens, Lenses, Material, Readback, Spin, TextureId, Wallpaper};
 
 pub(crate) struct Pass<'a> {
@@ -42,8 +43,21 @@ pub(crate) struct SeeThroughDraw {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TitlebarEdge {
     pub(crate) texture: TextureId,
+    pub(crate) tone: TextureId,
     pub(crate) uv: [f32; 3],
     pub(crate) row: i32,
+}
+
+impl TitlebarEdge {
+    pub(crate) fn textures(self) -> [TextureId; 2] {
+        [self.texture, self.tone]
+    }
+
+    pub(crate) fn sample(self, textures: &Textures) -> [f32; 4] {
+        let [u, v, width] = self.uv;
+        let opaque = textures.get(self.texture).format.opaque;
+        [u, v, width, f32::from(u8::from(opaque))]
+    }
 }
 
 impl DrawItem {
@@ -52,7 +66,7 @@ impl DrawItem {
             std::iter::once(effect).chain(effect.passes.iter().map(|(_, pass)| pass))
         });
         std::iter::once(self.texture)
-            .chain(self.edge.map(|edge| edge.texture))
+            .chain(self.edge.into_iter().flat_map(TitlebarEdge::textures))
             .chain(effects.flat_map(|effect| effect.pictures.iter().copied()))
     }
 

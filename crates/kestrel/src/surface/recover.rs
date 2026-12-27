@@ -56,6 +56,7 @@ impl State {
         self.forget_countdown();
         self.tile_preview.forget_picture();
         self.flash.forget_picture();
+        self.tones.forget_pictures();
         self.boards.forget_grid();
         self.annotation.forget_pictures();
         self.orientation.forget_turning();

@@ -18,7 +18,7 @@ use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::ZwlrL
 use wayland_server::backend::ObjectId;
 
 pub(crate) use alive::{Alive, Pings};
-pub(crate) use chrome::{Bar, Sheet, SheetColor};
+pub(crate) use chrome::{Bar, Sheet, SheetColor, Tones};
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
 pub(crate) use identity::{Class, DesktopEntries, Identity, identify};
 pub(crate) use layer::{

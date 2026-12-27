@@ -4,7 +4,7 @@ use crate::render::{DrawItem, Material, SeeThroughDraw, ShadowDraw, Shape};
 
 #[derive(Clone, PartialEq)]
 struct Layer {
-    edge: Option<(crate::render::TitlebarEdge, u64)>,
+    edge: Option<(crate::render::TitlebarEdge, [u64; 2])>,
     revision: u64,
     destination: Area,
     source: [f32; 4],
@@ -46,7 +46,7 @@ impl Backdrop {
             layers.push(Layer {
                 edge: item
                     .edge
-                    .map(|edge| (edge, textures.get(edge.texture).revision)),
+                    .map(|edge| (edge, edge.textures().map(|id| textures.get(id).revision))),
                 revision: textures.get(item.texture).revision,
                 destination: item.destination,
                 source: item.source,

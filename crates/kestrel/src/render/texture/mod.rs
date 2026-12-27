@@ -14,7 +14,7 @@ use format::CAPTURE_USAGE;
 pub(crate) use format::{
     ClientFormat, ImportableModifier, Plane, capture_modifiers, importable_modifiers,
 };
-pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload};
+pub(crate) use shm::{PendingCopy, Pixels, Rows, ShmUpload, TONE_SIZE};
 
 use crate::Error;
 use crate::gpu::{Gpu, OwnedImage};

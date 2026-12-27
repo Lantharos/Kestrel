@@ -1,9 +1,10 @@
 use crate::Error;
 use crate::gpu::unless_lost;
 use crate::rect::Rect;
-use crate::render::draw::Draw;
+use crate::render::draw::{Blend, Draw};
 use crate::render::output::View;
-use crate::render::{DrawItem, Renderer, TextureId, Wallpaper, glass};
+use crate::render::texture::TONE_SIZE;
+use crate::render::{DrawItem, Renderer, TextureId, TitlebarEdge, Wallpaper, glass};
 
 impl Renderer {
     pub(crate) fn snapshot(
@@ -15,6 +16,17 @@ impl Renderer {
         self.flush_copies();
         Draw::new(self, size, None).snapshot(items, texture);
         Ok(texture)
+    }
+
+    pub(crate) fn create_tone(&mut self) -> Result<TextureId, Error> {
+        let texture = self.textures.create_tone(&self.gpu)?;
+        Draw::new(self, TONE_SIZE, None).snapshot(&[], texture);
+        Ok(texture)
+    }
+
+    pub(crate) fn step_tone(&mut self, edge: TitlebarEdge, into: TextureId, blend: Blend) {
+        self.flush_copies();
+        Draw::new(self, TONE_SIZE, None).tone(edge, into, blend);
     }
 
     pub(crate) fn redraw_snapshot(

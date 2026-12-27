@@ -97,6 +97,7 @@ pub(crate) struct Pipelines {
     pub(crate) video: vk::Pipeline,
     pub(crate) solid_video: vk::Pipeline,
     pub(crate) titlebar: vk::Pipeline,
+    pub(crate) tone: vk::Pipeline,
     pub(crate) finish: vk::Pipeline,
     pub(crate) finish_blend: vk::Pipeline,
     pub(crate) down: vk::Pipeline,
@@ -225,6 +226,15 @@ impl Pipelines {
             c"fs_titlebar",
             true,
         );
+        let tone = stages(
+            device,
+            layout,
+            vk::Format::R16G16B16A16_SFLOAT,
+            surface_module,
+            surface_module,
+            c"fs_tone",
+            false,
+        );
         let finish = stages(
             device,
             layout,
@@ -313,6 +323,7 @@ impl Pipelines {
             video,
             solid_video,
             titlebar: titlebar?,
+            tone: tone?,
             finish,
             finish_blend,
             down,
@@ -338,6 +349,7 @@ impl Pipelines {
                 self.video,
                 self.solid_video,
                 self.titlebar,
+                self.tone,
                 self.finish,
                 self.finish_blend,
                 self.down,
@@ -428,9 +440,7 @@ fn stages(
         vk::PipelineShaderStageCreateInfo::default()
             .stage(vk::ShaderStageFlags::VERTEX)
             .module(vertex)
-            .name(if fragment == c"fs_titlebar" {
-                c"vs_titlebar"
-            } else if fragment == c"fs_video" {
+            .name(if fragment == c"fs_video" {
                 c"vs_video"
             } else {
                 c"vs_main"

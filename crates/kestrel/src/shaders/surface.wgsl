@@ -24,6 +24,7 @@ var<immediate> draw: Draw;
 @group(0) @binding(0) var surface: texture_2d<f32>;
 @group(0) @binding(1) var surface_sampler: sampler;
 @group(0) @binding(2) var auxiliary: texture_2d<f32>;
+@group(0) @binding(4) var tone: texture_2d<f32>;
 
 const TONE_ENTRIES: f32 = 256.0;
 
@@ -76,7 +77,9 @@ fn surface_vertex(index: u32) -> SurfaceOut {
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> SurfaceOut {
     var out = surface_vertex(index);
-    out.background = select(vec3<f32>(0.0), see_through_background(), draw.see_through.x > 0.0);
+    if draw.see_through.x > 0.0 {
+        out.background = see_through_background();
+    }
     return out;
 }
 
@@ -185,43 +188,69 @@ fn edge_color(x: f32) -> vec3<f32> {
 
 const EDGE_SAMPLES = 128u;
 
-@vertex
-fn vs_titlebar(@builtin(vertex_index) index: u32) -> SurfaceOut {
-    var out = surface_vertex(index);
+struct Tone {
+    color: vec3<f32>,
+    calm: f32,
+    light: f32,
+}
+
+fn luminance(color: vec3<f32>) -> f32 {
+    return dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+fn remembered(from_texture: texture_2d<f32>) -> Tone {
+    let color = textureLoad(from_texture, vec2<i32>(0, 0), 0);
+    let state = textureLoad(from_texture, vec2<i32>(1, 0), 0);
+    return Tone(color.rgb, state.r, state.g);
+}
+
+fn edge_tone() -> vec4<f32> {
     var previous = edge_color(0.5 / f32(EDGE_SAMPLES));
-    var changes = 0u;
+    var activity = 0.0;
     var quiet = vec3<f32>(0.0);
-    var count = 0u;
+    var weight = 0.0;
     var total = previous;
     for (var i = 1u; i < EDGE_SAMPLES; i++) {
         let color = edge_color((f32(i) + 0.5) / f32(EDGE_SAMPLES));
         let delta = abs(color - previous);
-        if max(delta.r, max(delta.g, delta.b)) > 0.045 {
-            changes += 1u;
-        } else {
-            quiet += color;
-            count += 1u;
-        }
+        let change = smoothstep(0.02, 0.07, max(delta.r, max(delta.g, delta.b)));
+        activity += change;
+        quiet += color * (1.0 - change);
+        weight += 1.0 - change;
         total += color;
         previous = color;
     }
     let mean = total / f32(EDGE_SAMPLES);
-    let dominant = quiet / f32(max(count, 1u));
-    let stable = mix(mean, dominant, smoothstep(0.0, 32.0, f32(count)));
-    out.background = select(vec3<f32>(-1.0), stable, changes > 3u);
-    return out;
+    let color = mix(mean, quiet / max(weight, 1.0), smoothstep(0.0, 32.0, weight));
+    return vec4<f32>(color, smoothstep(3.0, 7.0, activity));
+}
+
+@fragment
+fn fs_tone(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
+    let before = remembered(surface);
+    let now = edge_tone();
+    let blend = draw.opacity;
+    let color = mix(before.color, now.rgb, blend);
+    if surface_in.position.x < 1.0 {
+        return vec4<f32>(color, 1.0);
+    }
+    let release = draw.dim;
+    let calm = mix(before.calm, now.a, select(release, blend, now.a > before.calm));
+    let turns_light = select(0.58, 0.42, before.light > 0.5);
+    let light = mix(before.light, step(turns_light, luminance(color)), blend);
+    return vec4<f32>(calm, light, 0.0, 1.0);
 }
 
 @fragment
 fn fs_titlebar(surface_in: SurfaceOut) -> @location(0) vec4<f32> {
-    var bg = vec4<f32>(surface_in.background, 1.0);
-    if bg.r < 0.0 {
-        bg = vec4<f32>(edge_color(surface_in.uv.x), 1.0);
-    }
+    let shown = remembered(tone);
+    let calm = smoothstep(0.1, 0.7, shown.calm);
+    let extended = edge_color(surface_in.uv.x);
+    var bg = vec4<f32>(mix(extended, shown.color, calm), 1.0);
     var ink = textureSampleLevel(surface, surface_sampler, surface_in.uv, 0.0);
-    let light = dot(bg.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.5;
-    if light && abs(ink.r - ink.b) < 0.01 {
-        ink = vec4<f32>(vec3<f32>(ink.a) - ink.rgb, ink.a);
+    let light = mix(step(0.5, luminance(extended)), smoothstep(0.35, 0.65, shown.light), calm);
+    if abs(ink.r - ink.b) < 0.01 {
+        ink = vec4<f32>(mix(ink.rgb, vec3<f32>(ink.a) - ink.rgb, light), ink.a);
     }
     if draw.see_through.x > 0.0 {
         bg *= draw.see_through.x;

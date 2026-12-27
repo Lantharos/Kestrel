@@ -65,7 +65,7 @@ impl State {
     pub(crate) fn titlebar_edge(
         &self,
         window: &Window,
-        bar: Rect,
+        bar_width: i32,
     ) -> Option<crate::render::TitlebarEdge> {
         let surface = self.surfaces.get(&window.surface)?;
         let content = surface
@@ -78,7 +78,8 @@ impl State {
         let v = y + h * offset.1 as f32 / height as f32 + 0.5 / content.buffer_size.1 as f32;
         Some(crate::render::TitlebarEdge {
             texture: content.texture,
-            uv: [u, v, w * bar.width() as f32 / width as f32],
+            tone: self.tones.shown(&window.surface)?,
+            uv: [u, v, w * bar_width as f32 / width as f32],
             row: offset.1,
         })
     }
