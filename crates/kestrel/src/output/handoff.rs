@@ -12,7 +12,6 @@ use crate::timer::Timer;
 #[derive(Default)]
 pub(crate) struct Handoff {
     pub(crate) greeter: bool,
-    wait_for_wallpaper: bool,
     waiting: Vec<u32>,
     timeout: Option<Timer>,
 }
@@ -27,10 +26,9 @@ impl Handoff {
             && env::var_os("KESTREL_WAIT_FOR_WALLPAPER").is_some();
         let mut handoff = Self {
             greeter,
-            wait_for_wallpaper,
             ..Self::default()
         };
-        if greeter || wait_for_wallpaper {
+        if wait_for_wallpaper {
             let mut timer = Timer::new()?;
             state.poller.watch(timer.fd(), WALLPAPER)?;
             timer.arm(Some(Instant::now() + Duration::from_secs(5)));
@@ -43,10 +41,7 @@ impl Handoff {
     }
 
     pub(crate) fn add_output(&mut self, key: u32) {
-        if (self.greeter || self.wait_for_wallpaper)
-            && self.timeout.is_some()
-            && !self.waiting.contains(&key)
-        {
+        if self.timeout.is_some() && !self.waiting.contains(&key) {
             self.waiting.push(key);
         }
     }
@@ -57,19 +52,12 @@ impl Handoff {
 
     pub(crate) fn hold(&mut self, output: &mut Output, lock: &Lock, scene: &Scene) -> bool {
         let key = output.key();
+        if self.greeter {
+            return !lock.shown().any(|surface| surface.output == Some(key));
+        }
         let Some(index) = self.waiting.iter().position(|waiting| *waiting == key) else {
             return false;
         };
-        if self.greeter {
-            if !lock.shown().any(|surface| surface.output == Some(key)) {
-                return true;
-            }
-            self.waiting.swap_remove(index);
-            if self.waiting.is_empty() {
-                self.timeout = None;
-            }
-            return false;
-        }
         let rect = output.rect();
         if !lock.locked
             && !scene.elements[..scene.wallpaper].iter().any(|element| {
@@ -85,7 +73,6 @@ impl Handoff {
         output.damage_all();
         self.waiting.swap_remove(index);
         if self.waiting.is_empty() {
-            self.wait_for_wallpaper = false;
             self.timeout = None;
         }
         false
@@ -98,7 +85,6 @@ impl Handoff {
             }
         }
         self.waiting.clear();
-        self.wait_for_wallpaper = false;
         self.timeout = None;
     }
 }
