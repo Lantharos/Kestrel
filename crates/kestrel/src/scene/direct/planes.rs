@@ -6,7 +6,7 @@ use crate::Error;
 use crate::backend::{Backend, Placement};
 use crate::capture::Source;
 use crate::output::Output;
-use crate::rect::{Area, Rect};
+use crate::rect::Rect;
 use crate::render::texture::DmabufParams;
 use crate::scene::Element;
 use crate::state::State;
@@ -33,20 +33,10 @@ fn plain(element: &Element) -> bool {
         && element.dim == 0.0
         && element.glass.is_none()
         && element.edge.is_none()
-        && element.shown() == Area::of(element.rect)
+        && element.resting()
         && element.look.is_none_or(|look| {
             !look.rounded() && !(element.shadow && look.shadow) && look.see_through.is_none()
         })
-}
-
-fn physical(output: &Output, rect: Rect) -> Rect {
-    let scale = output.scale;
-    let place = |value: i32, origin: i32| (f64::from(value - origin) * scale).round() as i32;
-    let x0 = place(rect.x0, output.origin.0);
-    let y0 = place(rect.y0, output.origin.1);
-    let x1 = place(rect.x1, output.origin.0);
-    let y1 = place(rect.y1, output.origin.1);
-    Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
 impl State {
@@ -123,7 +113,7 @@ impl State {
             f64::from(content.buffer_size.1),
         );
         let [x, y, w, h] = element.source.map(f64::from);
-        let destination = physical(output, element.rect);
+        let destination = self.on_pixels(output, element);
         (!destination.is_empty()).then(|| Candidate {
             lifted: Lifted {
                 surface: element.surface.clone(),

@@ -94,6 +94,10 @@ impl Element {
         self.motion.apply(Area::of(self.rect))
     }
 
+    pub(crate) fn resting(&self) -> bool {
+        self.shown() == Area::of(self.rect)
+    }
+
     pub(crate) fn outline(&self) -> Option<Area> {
         let look = self.look?;
         Some(

@@ -1,13 +1,37 @@
 use crate::output::Output;
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, GlassDraw, GlassDrop, GlassLens, GlassPiece};
+use crate::scene::Element;
 use crate::scene::build::wallpaper_layers;
 use crate::scene::look::{placed_shadow, placed_shape};
 use crate::state::State;
 
 impl State {
+    pub(in crate::scene) fn on_pixels(&self, output: &Output, element: &Element) -> Rect {
+        let texture = self.renderer.textures.get(element.texture).upright_size();
+        let rect = element.rect.translate(-output.origin.0, -output.origin.1);
+        let nearest = |length: i32| (f64::from(length) * output.scale).round() as i32;
+        let length = |start: i32, end: i32, share: f32, pixels: u32| {
+            let drawn = f64::from(share) * f64::from(pixels);
+            if (drawn - f64::from(end - start) * output.scale).abs() < 1.0 {
+                drawn.round() as i32
+            } else {
+                nearest(end) - nearest(start)
+            }
+        };
+        let [_, _, across, down] = element.source;
+        Rect::new(
+            nearest(rect.x0),
+            nearest(rect.y0),
+            length(rect.x0, rect.x1, across, texture.0),
+            length(rect.y0, rect.y1, down, texture.1),
+        )
+    }
+
     pub(crate) fn items_for(&self, output: &Output, lifted_too: bool) -> Vec<DrawItem> {
-        let (origin, scale, bounds) = match self.zoom() {
+        let zoom = self.zoom();
+        let zoomed = zoom.is_some();
+        let (origin, scale, bounds) = match zoom {
             Some(view) => {
                 let origin = view.origin_for(output.rect());
                 (
@@ -51,9 +75,23 @@ impl State {
                 if index < self.scene.wallpaper {
                     below += 1;
                 }
-                let shape = element
-                    .shape()
-                    .map(|shape| placed_shape(shape, origin, scale));
+                let still = !zoomed && element.resting();
+                let destination = if still {
+                    Area::of(self.on_pixels(output, element))
+                } else {
+                    place(element.shown())
+                };
+                let exact = place(element.shown());
+                let (dx, dy) = (destination.x - exact.x, destination.y - exact.y);
+                let place = |area: Area| place(area).translate(dx, dy);
+                let edges = if still { Area::nearest } else { Area::bounds };
+                let shape = element.shape().map(|shape| {
+                    let mut shape = placed_shape(shape, origin, scale);
+                    if still {
+                        shape.area = Area::of(shape.area.translate(dx, dy).nearest());
+                    }
+                    shape
+                });
                 let effect = if target_windows || !self.motions.ghosts.is_empty() {
                     self.transition_effect(element)
                 } else {
@@ -92,7 +130,7 @@ impl State {
                     } else {
                         None
                     },
-                    destination: place(element.shown()),
+                    destination,
                     source: element.source,
                     edge: element.edge,
                     opacity: element.motion.opacity,
@@ -105,7 +143,7 @@ impl State {
                             glass.pieces.len() + usize::from(glass.drop.is_some()),
                         );
                         pieces.extend(glass.pieces.iter().map(|piece| GlassPiece {
-                            rect: shown(piece.rect).bounds(),
+                            rect: edges(shown(piece.rect)),
                             radius: piece.radius * scale,
                             round: piece.round,
                             shade: piece.shade,
@@ -113,7 +151,7 @@ impl State {
                         let drop = glass.drop.and_then(|drop| {
                             let rect = drop.placed(element, glass.pieces.first()?.rect)?;
                             GlassDrop {
-                                rect: shown(rect).bounds(),
+                                rect: edges(shown(rect)),
                                 side: drop.side,
                                 tip: drop.tip,
                                 progress: drop.progress,
@@ -132,7 +170,7 @@ impl State {
                                     area: shown(lens.rect),
                                     radius: lens.radius * scale,
                                     round: lens.round,
-                                    clip: shown(lens.clip).bounds(),
+                                    clip: edges(shown(lens.clip)),
                                     strength: lens.strength,
                                 })
                                 .collect(),

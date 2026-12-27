@@ -182,6 +182,15 @@ impl Area {
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 
+    pub(crate) fn nearest(self) -> Rect {
+        Rect {
+            x0: self.x.round() as i32,
+            y0: self.y.round() as i32,
+            x1: (self.x + self.width).round() as i32,
+            y1: (self.y + self.height).round() as i32,
+        }
+    }
+
     pub(crate) fn inside(self) -> Rect {
         Rect {
             x0: self.x.ceil() as i32,
