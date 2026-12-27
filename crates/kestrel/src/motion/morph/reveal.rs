@@ -13,6 +13,7 @@ const PLAYER_HANDOFF: f32 = 0.19;
 const SWAP: f32 = 0.14;
 const PIECES: u8 = 4;
 const EDGE_INSET: i32 = 3;
+const APP_CORNER: i32 = 24;
 
 pub(super) struct Reveal {
     from: Area,
@@ -156,32 +157,28 @@ impl Reveal {
             area.height.round() as i32,
         );
         look.radius *= 1. - self.progress.value(now);
-        let columns = spans(frame.width(), look.frame.width());
-        let rows = spans(frame.height(), look.frame.height());
-        for (row, down) in rows.into_iter().flatten().enumerate() {
-            for (column, across) in columns.into_iter().flatten().enumerate() {
-                let first = row + column == 0;
-                let mut element = whole.clone();
-                element.rect = Rect::new(
-                    frame.x0 + across.start,
-                    frame.y0 + down.start,
-                    across.length,
-                    down.length,
-                );
-                element.source = [across.source, down.source, across.share, down.share];
-                element.motion = placement(frame, area, false);
-                element.motion.opacity = opacity;
-                element.look = Some(look);
-                element.shaped = Some(area);
-                element.shadow = first && alone;
-                element.piece = PIECES + (row * 2 + column) as u8;
-                element.glass = if first && alone {
-                    backdrop(picture, look.frame)
-                } else {
-                    None
-                };
-                elements.push(element);
-            }
+        for (index, (across, down)) in pieces(frame, look.frame).into_iter().enumerate() {
+            let first = index == 0;
+            let mut element = whole.clone();
+            element.rect = Rect::new(
+                frame.x0 + across.start,
+                frame.y0 + down.start,
+                across.length,
+                down.length,
+            );
+            element.source = [across.source, down.source, across.share, down.share];
+            element.motion = placement(frame, area, false);
+            element.motion.opacity = opacity;
+            element.look = Some(look);
+            element.shaped = Some(area);
+            element.shadow = first && alone;
+            element.piece = PIECES + index as u8;
+            element.glass = if first && alone {
+                backdrop(picture, look.frame)
+            } else {
+                None
+            };
+            elements.push(element);
         }
     }
 
@@ -246,24 +243,61 @@ struct Span {
     share: f32,
 }
 
-fn spans(drawn: i32, wanted: i32) -> [Option<Span>; 2] {
-    let length = drawn as f32;
+impl Span {
+    fn drawn(start: i32, end: i32, drawn: i32) -> Self {
+        Self {
+            start,
+            length: end - start,
+            source: start as f32 / drawn as f32,
+            share: (end - start) as f32 / drawn as f32,
+        }
+    }
+
+    fn stretched(start: i32, end: i32, from: i32, drawn: i32) -> Self {
+        Self {
+            start,
+            length: end - start,
+            source: (from as f32 + 0.25) / drawn as f32,
+            share: 0.5 / drawn as f32,
+        }
+    }
+}
+
+fn pieces(drawn: Rect, wanted: Rect) -> Vec<(Span, Span)> {
+    let (width, height) = (drawn.width(), drawn.height());
+    let (across, right) = extended(width, wanted.width());
+    let (down, below) = extended(height, wanted.height());
+    let mut pieces = vec![(across, down)];
+    if let Some(right) = right {
+        pieces.extend(beside(height, wanted.height()).map(|down| (right, down)));
+    }
+    if let Some(below) = below {
+        pieces.extend(beside(width, across.length).map(|across| (across, below)));
+    }
+    pieces
+}
+
+fn extended(drawn: i32, wanted: i32) -> (Span, Option<Span>) {
+    if wanted <= drawn {
+        return (Span::drawn(0, wanted, drawn), None);
+    }
     let edge = (drawn - EDGE_INSET).max(1);
-    let shown = if wanted > drawn { edge } else { wanted };
+    (
+        Span::drawn(0, edge, drawn),
+        Some(Span::stretched(edge, wanted, edge - 1, drawn)),
+    )
+}
+
+fn beside(drawn: i32, end: i32) -> impl Iterator<Item = Span> {
+    let corner = APP_CORNER.min(drawn / 3);
+    let far = drawn - corner;
     [
-        Some(Span {
-            start: 0,
-            length: shown,
-            source: 0.,
-            share: shown as f32 / length,
-        }),
-        (wanted > drawn).then(|| Span {
-            start: edge,
-            length: wanted - edge,
-            source: (edge as f32 - 0.75) / length,
-            share: 0.5 / length,
-        }),
+        Span::stretched(0, corner.min(end), corner, drawn),
+        Span::drawn(corner, far.min(end), drawn),
+        Span::stretched(far, end, far - 1, drawn),
     ]
+    .into_iter()
+    .filter(|span| span.length > 0)
 }
 
 fn backdrop(picture: &Picture, rect: Rect) -> Option<ElementGlass> {

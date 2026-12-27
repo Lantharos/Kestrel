@@ -13,7 +13,7 @@ use crate::scene::{Element, ElementGlass, Look, Motion};
 use crate::state::State;
 
 const LONGEST_SIDE: f32 = 8192.0;
-const PIECE: u8 = 10;
+const PIECE: u8 = 11;
 
 struct PendingPiece {
     edge: Option<crate::render::TitlebarEdge>,
