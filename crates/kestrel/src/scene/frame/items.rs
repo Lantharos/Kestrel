@@ -160,7 +160,6 @@ impl State {
                             .join(&mut pieces)
                         });
                         GlassDraw {
-                            fade: glass.fade,
                             material: glass.material,
                             wallpaper: glass.wallpaper,
                             wallpaper_shift: if glass.wallpaper { wallpaper_shift } else { 0. },

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 use wayland_server::backend::ObjectId;
 
 use crate::rect::{Area, Rect};
@@ -11,7 +10,6 @@ use crate::surface::{DropSpec, Lens, Surface};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct ElementGlass {
-    pub(crate) fade: Option<DropSide>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
     pub(crate) scheme: Option<Scheme>,

@@ -15,7 +15,6 @@ use crate::surface::{Corner, DropSpec, Lens, Outline};
 pub(crate) struct Glass {
     resource: KestrelGlassV1,
     preference: Option<Material>,
-    pub(crate) fade: Option<kestrel_glass_v1::DropSide>,
     pub(crate) scheme: Option<Scheme>,
 }
 
@@ -142,7 +141,6 @@ impl Dispatch<KestrelGlassManagerV1, ()> for State {
             let glass = Glass {
                 resource,
                 preference: None,
-                fade: None,
                 scheme: None,
             };
             glass.announce(state.glass_choice.material);
@@ -242,20 +240,10 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             kestrel_glass_v1::Request::SetPreference { preference } => {
                 let default = state.glass_choice.material;
                 let before = glass.preference.unwrap_or(default);
-                use kestrel_glass_v1::{DropSide, Preference};
-                let preference = preference.into_result().ok();
-                glass.fade = match preference {
-                    Some(Preference::FadeTop) => Some(DropSide::Top),
-                    Some(Preference::FadeBottom) => Some(DropSide::Bottom),
-                    Some(Preference::FadeLeft) => Some(DropSide::Left),
-                    Some(Preference::FadeRight) => Some(DropSide::Right),
-                    _ => None,
-                };
-                glass.preference = match preference {
-                    _ if glass.fade.is_some() => Some(Material::Luca),
-                    Some(Preference::Luca) => Some(Material::Luca),
-                    Some(Preference::Maris) => Some(Material::Maris),
-                    Some(Preference::Rina) => Some(Material::Rina),
+                glass.preference = match preference.into_result() {
+                    Ok(kestrel_glass_v1::Preference::Luca) => Some(Material::Luca),
+                    Ok(kestrel_glass_v1::Preference::Maris) => Some(Material::Maris),
+                    Ok(kestrel_glass_v1::Preference::Rina) => Some(Material::Rina),
                     _ => None,
                 };
                 let now = glass.preference.unwrap_or(default);

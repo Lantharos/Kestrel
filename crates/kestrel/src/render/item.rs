@@ -163,7 +163,6 @@ pub(crate) struct GlassDrop {
 
 pub(crate) struct GlassDraw {
     pub(crate) drop: Option<GlassDrop>,
-    pub(crate) fade: Option<DropSide>,
     pub(crate) material: Material,
     pub(crate) wallpaper: bool,
     pub(crate) wallpaper_shift: f32,

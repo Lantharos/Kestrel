@@ -224,7 +224,6 @@ impl State {
                 }
                 None => {
                     first.glass = Some(ElementGlass {
-                        fade: None,
                         material: self.glass_choice.material,
                         wallpaper,
                         scheme: None,

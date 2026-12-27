@@ -206,7 +206,6 @@ impl State {
         (!rects.is_empty()).then(|| ElementGlass {
             material,
             wallpaper: self.wallpaper_glass(),
-            fade: surface.glass.as_ref().and_then(|glass| glass.fade),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
             drop: surface.drop.filter(|_| rects.len() == 1),
             pieces: rects,

@@ -93,10 +93,6 @@ fn finish_glass(position: vec2<f32>, color: vec4<f32>) -> vec4<f32> {
 @fragment
 fn fs_glass(in: PassOut) -> @location(0) vec4<f32> {
     let blurred = upsample(in.uv);
-    if any(pass_.blend != vec2<f32>(0.0)) {
-        let t = dot(in.position.xy - pass_.color.xy, pass_.blend) + pass_.color.z;
-        return finish_glass(in.position.xy, blurred * (0.8 * smoothstep(0.0, 1.0, t) * pass_.color.w));
-    }
     let color = shaded(blurred, pass_.color.x, pass_.color.y, pass_.color.z);
     let rgb = grain(color.rgb / max(color.a, 0.001), in.position.xy);
     return finish_glass(in.position.xy, vec4<f32>(rgb * color.a, color.a) * pass_.color.w);
