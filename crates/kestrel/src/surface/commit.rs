@@ -253,6 +253,7 @@ impl State {
         }
         self.apply_children(id, stack, children);
         self.role_committed(id, pending.role, detached);
+        self.watch_playback(id);
         if shows_changed {
             self.window_state_changed(id);
         }

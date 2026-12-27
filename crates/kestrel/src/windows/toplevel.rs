@@ -73,15 +73,6 @@ impl State {
         } else if let (Shell::X11(x11), Some(drawn)) = (&window.shell, drawn) {
             window.geometry = self.xwayland.drawn_geometry(*x11, drawn);
         }
-        if window.activated
-            && !window.game
-            && !window.fullscreen
-            && self.animations == crate::settings::Animations::Full
-        {
-            window
-                .playback
-                .observe(&surface.damage, window.committed_size);
-        }
         let mapped = window.mapped;
         let size = window
             .geometry

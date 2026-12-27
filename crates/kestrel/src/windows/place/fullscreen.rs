@@ -40,12 +40,15 @@ impl State {
         if flips && fullscreen {
             window.player = window
                 .geometry
-                .and_then(|geometry| window.playback.player(geometry));
-            window.playback = Default::default();
+                .and_then(|geometry| window.playback.player(geometry))
+                .map(|player| player.translate(0, window.bar_height()));
         }
         let player = window.player;
-        if !fullscreen {
+        if flips && !fullscreen {
             window.player = None;
+            if player.is_some() {
+                window.playback.returned();
+            }
         }
         if changes {
             window.fullscreen = fullscreen;
