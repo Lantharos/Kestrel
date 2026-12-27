@@ -5,7 +5,9 @@ use crate::capture::Captures;
 use crate::color::Color;
 use crate::event_loop::{Faults, Pacing};
 use crate::motion::Motions;
-use crate::settings::{Animations, GlassChoice, GlassFeeds, Palette, Scheme, SeeThrough, Settings};
+use crate::settings::{
+    Animations, GlassChoice, GlassFeeds, LiftedBars, Palette, Scheme, SeeThrough, Settings,
+};
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::OwnedFd;
@@ -116,7 +118,7 @@ pub(crate) struct State {
     pub(crate) edge_tiling: bool,
     pub(crate) gapless_tiles: bool,
     pub(crate) rounded_windows: bool,
-    pub(crate) floating_bar: bool,
+    pub(crate) lifted_bars: LiftedBars,
     pub(crate) tile_preview: TilePreview,
     pub(crate) flash: Flash,
     pub(crate) annotation: crate::scene::Annotation,
@@ -229,7 +231,7 @@ impl State {
             edge_tiling: settings.edge_tiling(),
             gapless_tiles: settings.gapless_tiles(),
             rounded_windows: settings.rounded_windows(),
-            floating_bar: settings.floating_bar(),
+            lifted_bars: settings.lifted_bars(),
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
@@ -269,9 +271,9 @@ impl State {
         let gapless_tiles = self.settings.gapless_tiles();
         let rounded = self.settings.rounded_windows();
         let corners_changed = rounded != self.rounded_windows;
-        let floating_bar = self.settings.floating_bar();
-        if self.floating_bar != floating_bar {
-            self.floating_bar = floating_bar;
+        let lifted_bars = self.settings.lifted_bars();
+        if self.lifted_bars != lifted_bars {
+            self.lifted_bars = lifted_bars;
             self.damaged = true;
         }
         if corners_changed || self.gapless_tiles != gapless_tiles {

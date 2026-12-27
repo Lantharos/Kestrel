@@ -70,6 +70,14 @@ pub(crate) enum BellFlash {
     Window,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LiftedBars {
+    pub(crate) top: bool,
+    pub(crate) right: bool,
+    pub(crate) bottom: bool,
+    pub(crate) left: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SourceKind {
     Layout,
@@ -206,11 +214,21 @@ impl Settings {
     pub(crate) fn rounded_windows(&self) -> bool {
         self.get(KESTREL, "rounded-window-corners").unwrap_or(true)
     }
-    pub(crate) fn floating_bar(&self) -> bool {
-        matches!(
-            self.get::<String>(KESTREL, "taskbar-style").as_deref(),
-            Some("floating" | "separate")
-        )
+
+    pub(crate) fn lifted_bars(&self) -> LiftedBars {
+        let lifted = |edge: &str| {
+            matches!(
+                self.get::<String>(&format!("{KESTREL}.taskbar.{edge}"), "shape")
+                    .as_deref(),
+                Some("floating" | "separate")
+            )
+        };
+        LiftedBars {
+            top: lifted("top"),
+            right: lifted("right"),
+            bottom: lifted("bottom"),
+            left: lifted("left"),
+        }
     }
 
     pub(crate) fn gapless_tiles(&self) -> bool {

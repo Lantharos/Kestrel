@@ -1,6 +1,7 @@
 use crate::rect::{Area, Rect};
 use crate::render::{GlassPiece, SeeThroughDraw, ShadowDraw, Shape};
 use crate::scene::Element;
+use crate::settings::LiftedBars;
 use crate::state::State;
 use crate::windows::Window;
 
@@ -75,9 +76,9 @@ impl State {
             0
         } else if floating {
             ALL
-        } else if self.floating_bar {
+        } else if self.lifted_bars != LiftedBars::default() {
             let (screen, area) = self.window_rects(window);
-            exposed(frame, screen, area)
+            exposed(frame, screen, area, self.lifted_bars)
         } else {
             0
         };
@@ -98,15 +99,15 @@ impl State {
     }
 }
 
-fn exposed(frame: Rect, screen: Rect, area: Rect) -> u8 {
+fn exposed(frame: Rect, screen: Rect, area: Rect, lifted: LiftedBars) -> u8 {
     let top = frame.y0 <= area.y0;
     let bottom = frame.y1 >= area.y1;
     let left = frame.x0 <= area.x0;
     let right = frame.x1 >= area.x1;
-    let gap_top = frame.y0 > screen.y0;
-    let gap_bottom = frame.y1 < screen.y1;
-    let gap_left = frame.x0 > screen.x0;
-    let gap_right = frame.x1 < screen.x1;
+    let gap_top = lifted.top && frame.y0 > screen.y0;
+    let gap_bottom = lifted.bottom && frame.y1 < screen.y1;
+    let gap_left = lifted.left && frame.x0 > screen.x0;
+    let gap_right = lifted.right && frame.x1 < screen.x1;
     let corners = [
         top && left && (gap_top || gap_left),
         top && right && (gap_top || gap_right),
