@@ -7,18 +7,19 @@ use wayland_protocols::xdg::toplevel_icon::v1::server::{
     xdg_toplevel_icon_v1::{self, XdgToplevelIconV1},
 };
 use wayland_server::backend::ObjectId;
-use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
 
 use kestrel_protocols::toplevel_control::server::kestrel_toplevel_control_v1::KestrelToplevelControlV1;
 
 use crate::Error;
 use crate::state::State;
-use crate::surface::BufferData;
+use crate::surface::{BufferData, ShmBuffer};
 use crate::wayland::strings::{LONGEST_NAME, shortened};
 
 const PREFERRED_SIZE: i32 = 48;
+const LARGEST_SIZE: u32 = 512;
 const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
 
 #[derive(Clone)]
 struct Image {
@@ -120,11 +121,16 @@ impl Dispatch<XdgToplevelIconV1, Shared> for State {
                 draft.icon.name = Some(shortened(icon_name, LONGEST_NAME));
             }
             xdg_toplevel_icon_v1::Request::AddBuffer { buffer, scale } => {
-                let Some(image) = copy_image(&buffer, scale) else {
+                let Some(BufferData::Shm(shm)) = buffer.data::<BufferData>().filter(
+                    |data| matches!(data, BufferData::Shm(shm) if shm.size.0 == shm.size.1),
+                ) else {
                     resource.post_error(
                         xdg_toplevel_icon_v1::Error::InvalidBuffer,
-                        "icon buffers are square ARGB8888 shared memory",
+                        "icon buffers are square shared memory",
                     );
+                    return;
+                };
+                let Some(image) = copy_image(shm, scale) else {
                     return;
                 };
                 draft
@@ -156,32 +162,33 @@ fn lock(icon: &XdgToplevelIconV1) -> std::sync::MutexGuard<'_, Draft> {
         .expect("the icon lock is never poisoned")
 }
 
-fn copy_image(buffer: &WlBuffer, scale: i32) -> Option<Image> {
-    let Some(BufferData::Shm(shm)) = buffer.data::<BufferData>() else {
-        return None;
-    };
-    let (width, height) = shm.size;
-    if width == 0
-        || width != height
-        || width > 512
-        || shm.format.fourcc != ARGB8888
+fn copy_image(shm: &ShmBuffer, scale: i32) -> Option<Image> {
+    let size = shm.size.0;
+    let opaque = shm.format.fourcc == XRGB8888;
+    if !(1..=LARGEST_SIZE).contains(&size)
+        || !(opaque || shm.format.fourcc == ARGB8888)
         || !(1..=8).contains(&scale)
     {
         return None;
     }
-    let row = width as usize * 4;
-    let byte_len = (height as usize).checked_mul(shm.stride as usize)?;
-    let pixels = shm.pool.read_range(shm.offset, byte_len, |bytes| {
-        let mut packed = Vec::with_capacity(row * height as usize);
-        for y in 0..height as usize {
+    let row = size as usize * 4;
+    let byte_len = (size as usize).checked_mul(shm.stride as usize)?;
+    let mut pixels = shm.pool.read_range(shm.offset, byte_len, |bytes| {
+        let mut packed = Vec::with_capacity(row * size as usize);
+        for y in 0..size as usize {
             let start = y * shm.stride as usize;
             packed.extend_from_slice(bytes.get(start..start + row)?);
         }
         Some(packed)
     })??;
+    if opaque {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = u8::MAX;
+        }
+    }
     Some(Image {
         pixels: Arc::new(sealed(&pixels).ok()?),
-        size: width,
+        size,
         scale,
     })
 }
