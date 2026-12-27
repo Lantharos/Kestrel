@@ -6,6 +6,8 @@ use crate::backend::Event;
 const KEYBOARD_INTEGRATION: &str = "LIBINPUT_ATTR_KEYBOARD_INTEGRATION";
 const INTERNAL: &str = "internal";
 const KEYBOARD: &str = "ID_INPUT_KEYBOARD";
+const VENDOR: &str = "ID_VENDOR_ID";
+const YUBICO: &str = "1050";
 const BUS_TYPE: &str = "id/bustype";
 const BUS_I8042: u32 = 0x11;
 
@@ -93,6 +95,9 @@ fn kinds(device: &Device) -> Vec<Kind> {
         && udev
             .property_value(KEYBOARD)
             .is_some_and(|value| value == "1")
+        && udev
+            .property_value(VENDOR)
+            .is_none_or(|vendor| vendor != YUBICO)
     {
         kinds.push(Kind::Keyboard {
             built_in: built_in(&udev),
