@@ -9,7 +9,7 @@ use crate::motion::transform::Pose;
 use crate::motion::window::{self, Animation};
 use crate::rect::{Area, Rect};
 use crate::render::{DrawItem, Renderer, TextureId};
-use crate::scene::{Element, Look, Motion};
+use crate::scene::{Element, ElementGlass, Look, Motion};
 use crate::state::State;
 
 const LONGEST_SIDE: f32 = 8192.0;
@@ -30,6 +30,7 @@ impl PendingPiece {
 
 pub(crate) struct Picture {
     pub(crate) look: Look,
+    pub(crate) glass: Option<ElementGlass>,
     pub(crate) texture: Option<TextureId>,
     pending: Vec<PendingPiece>,
 }
@@ -150,8 +151,15 @@ impl State {
         for id in pending.iter().flat_map(PendingPiece::textures) {
             self.renderer.textures.pin(id);
         }
+        let glass = self
+            .scene
+            .elements
+            .iter()
+            .filter(shown)
+            .find_map(|element| element.glass.clone());
         Some(Picture {
             look,
+            glass,
             texture: None,
             pending,
         })

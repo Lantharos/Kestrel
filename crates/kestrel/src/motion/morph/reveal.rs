@@ -4,11 +4,15 @@ use wayland_server::backend::ObjectId;
 use super::{CLIENT_DEADLINE, Morph, Phase, Picture, Sampled, area_of};
 use crate::motion::{channel::Channel, curve};
 use crate::rect::{Area, Rect};
-use crate::scene::{Element, Motion};
+use crate::render::GlassPiece;
+use crate::scene::{Element, ElementGlass, Motion};
 use crate::settings::Animations;
 use crate::state::State;
 
 const PLAYER_HANDOFF: f32 = 0.19;
+const SWAP: f32 = 0.14;
+const PIECES: u8 = 4;
+const EDGE_INSET: i32 = 3;
 
 pub(super) struct Reveal {
     from: Area,
@@ -18,7 +22,7 @@ pub(super) struct Reveal {
     player: Option<Rect>,
     started: Instant,
     progress: Channel,
-    pub(super) ready: bool,
+    pub(super) ready: Option<Instant>,
 }
 
 impl Reveal {
@@ -68,16 +72,30 @@ impl Reveal {
     }
 
     pub(super) fn advance(&mut self, frame: Option<Rect>, target: Option<Rect>, now: Instant) {
-        self.ready |= frame.is_some() && frame == target
-            || now.saturating_duration_since(self.started) >= CLIENT_DEADLINE;
+        if self.ready.is_none()
+            && (frame.is_some() && frame == target
+                || now.saturating_duration_since(self.started) >= CLIENT_DEADLINE)
+        {
+            self.ready = Some(now);
+        }
     }
 
     pub(super) fn finished(&self, now: Instant) -> bool {
-        self.ready && self.progress.done(now)
+        self.ready.is_some() && self.progress.done(now) && self.remaining(now) == 0.
+    }
+
+    fn remaining(&self, now: Instant) -> f32 {
+        if !self.expanding || self.player.is_some() {
+            return 0.;
+        }
+        self.ready.map_or(1., |ready| {
+            let seconds = now.saturating_duration_since(ready).as_secs_f32();
+            1. - (seconds / SWAP).min(1.)
+        })
     }
 
     fn showing_live(&self, now: Instant) -> bool {
-        self.ready
+        self.ready.is_some()
             && (self.player.is_none()
                 || now.saturating_duration_since(self.started).as_secs_f32() >= PLAYER_HANDOFF)
     }
@@ -88,12 +106,12 @@ impl Reveal {
             let reveal = curve::fade(elapsed - PLAYER_HANDOFF, 0.18);
             return Motion {
                 offset: (-self.from.width * 0.08 * (1. - reveal), 0.),
-                opacity: if self.ready { reveal } else { 0. },
+                opacity: if self.ready.is_some() { reveal } else { 0. },
                 ..Default::default()
             };
         }
         let mut motion = placement(frame, self.area(now), self.player.is_some());
-        if !self.expanding && self.ready {
+        if !self.expanding && self.ready.is_some() {
             let t = self.progress.value(now);
             motion.opacity = ((t - 0.92) / 0.08).clamp(0., 1.);
         } else if !self.expanding || !self.showing_live(now) {
@@ -107,7 +125,67 @@ impl Reveal {
         picture: &Picture,
         id: &ObjectId,
         now: Instant,
-    ) -> Option<Element> {
+        elements: &mut Vec<Element>,
+    ) {
+        if self.expanding && self.player.is_none() {
+            self.push_extended(picture, id, now, elements);
+        } else {
+            elements.extend(self.clipped(picture, id, now));
+        }
+    }
+
+    fn push_extended(
+        &self,
+        picture: &Picture,
+        id: &ObjectId,
+        now: Instant,
+        elements: &mut Vec<Element>,
+    ) {
+        let opacity = self.remaining(now);
+        let Some(whole) = snapshot(picture, id).filter(|_| opacity > 0.) else {
+            return;
+        };
+        let area = self.area(now);
+        let frame = picture.frame();
+        let alone = self.ready.is_none();
+        let mut look = picture.look;
+        look.frame = Rect::new(
+            frame.x0,
+            frame.y0,
+            area.width.round() as i32,
+            area.height.round() as i32,
+        );
+        look.radius *= 1. - self.progress.value(now);
+        let columns = spans(frame.width(), look.frame.width());
+        let rows = spans(frame.height(), look.frame.height());
+        for (row, down) in rows.into_iter().flatten().enumerate() {
+            for (column, across) in columns.into_iter().flatten().enumerate() {
+                let first = row + column == 0;
+                let mut element = whole.clone();
+                element.rect = Rect::new(
+                    frame.x0 + across.start,
+                    frame.y0 + down.start,
+                    across.length,
+                    down.length,
+                );
+                element.source = [across.source, down.source, across.share, down.share];
+                element.motion = placement(frame, area, false);
+                element.motion.opacity = opacity;
+                element.look = Some(look);
+                element.shaped = Some(area);
+                element.shadow = first && alone;
+                element.piece = PIECES + (row * 2 + column) as u8;
+                element.glass = if first && alone {
+                    backdrop(picture, look.frame)
+                } else {
+                    None
+                };
+                elements.push(element);
+            }
+        }
+    }
+
+    fn clipped(&self, picture: &Picture, id: &ObjectId, now: Instant) -> Option<Element> {
         if self.expanding && self.showing_live(now) {
             return None;
         }
@@ -146,15 +224,61 @@ impl Reveal {
         element.rect = rect;
         element.source = source(frame, rect);
         element.motion = motion;
-        if !self.expanding && self.ready && self.player.is_none() {
+        if !self.expanding && self.ready.is_some() && self.player.is_none() {
             element.motion.opacity = ((1. - self.progress.value(now)) / 0.025).clamp(0., 1.);
         }
         element.shaped = Some(area);
         if let Some(look) = element.look.as_mut() {
             look.frame = rect;
         }
+        if self.player.is_none() {
+            element.glass = backdrop(picture, rect);
+        }
         Some(element)
     }
+}
+
+#[derive(Clone, Copy)]
+struct Span {
+    start: i32,
+    length: i32,
+    source: f32,
+    share: f32,
+}
+
+fn spans(drawn: i32, wanted: i32) -> [Option<Span>; 2] {
+    let length = drawn as f32;
+    let edge = (drawn - EDGE_INSET).max(1);
+    let shown = if wanted > drawn { edge } else { wanted };
+    [
+        Some(Span {
+            start: 0,
+            length: shown,
+            source: 0.,
+            share: shown as f32 / length,
+        }),
+        (wanted > drawn).then(|| Span {
+            start: edge,
+            length: wanted - edge,
+            source: (edge as f32 - 0.75) / length,
+            share: 0.5 / length,
+        }),
+    ]
+}
+
+fn backdrop(picture: &Picture, rect: Rect) -> Option<ElementGlass> {
+    let glass = picture.glass.clone()?;
+    Some(ElementGlass {
+        pieces: vec![GlassPiece {
+            rect,
+            radius: 0.,
+            round: false,
+            shade: None,
+        }],
+        lenses: Vec::new(),
+        drop: None,
+        ..glass
+    })
 }
 
 fn placement(frame: Rect, area: Area, video: bool) -> Motion {
@@ -266,7 +390,7 @@ impl State {
             player,
             started,
             progress,
-            ready: false,
+            ready: None,
         }));
     }
 }

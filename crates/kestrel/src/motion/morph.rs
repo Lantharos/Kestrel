@@ -159,7 +159,7 @@ impl Morph {
             if !reveal.expanding {
                 elements.extend(reveal.player_mask(&self.picture, root, motion));
             }
-            elements.extend(reveal.foreground(&self.picture, root, now));
+            reveal.foreground(&self.picture, root, now, elements);
             return;
         }
         let Some(texture) = self.picture.texture else {
@@ -255,7 +255,7 @@ impl State {
                 _ => sampled_rect(&running.rect, now),
             };
             if matches!(running.phase, Phase::Waiting { .. })
-                || matches!(&running.phase, Phase::Resize(r) if !r.ready)
+                || matches!(&running.phase, Phase::Resize(r) if r.ready.is_none())
             {
                 running.phase = waiting;
                 self.motions.morphs.insert(id.clone(), running);
