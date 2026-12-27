@@ -48,13 +48,14 @@ impl State {
         };
         let main = self.main_output().map(Output::key);
         let place = |area: Area| area.translate(-origin.0, -origin.1).scale(scale);
-        let wallpaper_shift = if main == Some(output.key()) {
-            self.scene.elements[..self.scene.wallpaper]
+        let (wallpaper_shift, wallpaper_stretch) = if main == Some(output.key()) {
+            let shift = self.scene.elements[..self.scene.wallpaper]
                 .iter()
                 .find(|e| e.lane.is_some())
-                .map_or(0., |e| e.motion.offset.0 / output.rect().width() as f32)
+                .map_or(0., |e| e.motion.offset.0 / output.rect().width() as f32);
+            (shift, self.workspaces.pulled_past())
         } else {
-            0.
+            (0., 0.)
         };
         let target_windows = self.visuals.has_targets();
         let mut below = 0;
@@ -163,6 +164,11 @@ impl State {
                             material: glass.material,
                             wallpaper: glass.wallpaper,
                             wallpaper_shift: if glass.wallpaper { wallpaper_shift } else { 0. },
+                            wallpaper_stretch: if glass.wallpaper {
+                                wallpaper_stretch
+                            } else {
+                                0.
+                            },
                             lenses: glass
                                 .lenses
                                 .iter()

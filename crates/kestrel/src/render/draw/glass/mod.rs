@@ -283,7 +283,7 @@ impl Draw<'_> {
         );
         self.panes(glass, pieces, texel, color, blend);
         if glass.material == Material::Luca {
-            self.outlines(level, texel, color, pieces, glass.wallpaper_shift);
+            self.outlines(level, texel, color, pieces, glass);
         }
     }
 
@@ -321,6 +321,7 @@ impl Draw<'_> {
             };
             params.blend = blend;
             params.wallpaper_shift = glass.wallpaper_shift;
+            params.wallpaper_stretch = glass.wallpaper_stretch;
             self.push(bytemuck::bytes_of(&params));
         }
     }
@@ -331,7 +332,7 @@ impl Draw<'_> {
         texel: [f32; 2],
         color: [f32; 4],
         pieces: &[GlassCut],
-        wallpaper_shift: f32,
+        glass: &GlassDraw,
     ) {
         if !pieces.iter().any(|piece| piece.shade.is_some()) {
             return;
@@ -344,7 +345,8 @@ impl Draw<'_> {
             self.scissor(piece.rect);
             self.push(bytemuck::bytes_of(&BlurPass {
                 shade,
-                wallpaper_shift,
+                wallpaper_shift: glass.wallpaper_shift,
+                wallpaper_stretch: glass.wallpaper_stretch,
                 ..pass(self.size, texel, piece.rect, color, None)
             }));
         }
@@ -373,6 +375,7 @@ pub(super) fn pass(
         blend: [0.0; 2],
         shade: 0.0,
         wallpaper_shift: 0.,
+        wallpaper_stretch: 0.,
         tip: -1.0,
         scale: 0.0,
         axis: [0.0; 2],

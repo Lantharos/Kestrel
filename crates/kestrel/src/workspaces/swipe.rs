@@ -1,4 +1,5 @@
 use crate::state::State;
+use crate::workspaces::Workspaces;
 
 const HISTORY_MS: u32 = 150;
 const RUBBERBAND: f32 = 0.55;
@@ -64,6 +65,18 @@ fn rubberband(progress: f32, last: f32) -> f32 {
 
 fn projection(velocity: f32) -> f32 {
     velocity / 1000.0 * DECELERATION / (1.0 - DECELERATION)
+}
+
+impl Workspaces {
+    pub(crate) fn pulled_past(&self) -> f32 {
+        let last = (self.ids.len() - 1) as f32;
+        self.slide
+            .as_ref()
+            .filter(|slide| slide.fade.is_none())
+            .map_or(0.0, |slide| {
+                slide.position - slide.position.clamp(0.0, last)
+            })
+    }
 }
 
 impl State {

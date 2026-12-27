@@ -14,6 +14,7 @@ struct Rina {
     axis: vec2<f32>,
     wallpaper_shift: f32,
     tip: f32,
+    wallpaper_stretch: f32,
 }
 
 struct Lens {
@@ -137,7 +138,7 @@ fn bounded(position: vec2<f32>) -> vec2<f32> {
     if rina.wallpaper_shift != 0.0 {
         uv.x = fract(uv.x - rina.wallpaper_shift);
     }
-    return uv;
+    return unstretched(uv, rina.wallpaper_stretch);
 }
 
 fn sharp(position: vec2<f32>) -> vec4<f32> {

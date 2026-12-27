@@ -51,7 +51,7 @@ impl State {
         };
         let lanes = self.slide_lanes();
         for root in layers(LAYER_BACKGROUND) {
-            self.push_sliding_root(&root, &lanes, elements);
+            self.push_wallpaper(&root, &lanes, elements);
         }
         let wallpaper = elements.len();
         for root in layers(LAYER_BOTTOM) {

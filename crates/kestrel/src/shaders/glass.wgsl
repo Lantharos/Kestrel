@@ -19,3 +19,8 @@ fn shaded(color: vec4<f32>, dim: f32, lift: f32, saturation: f32) -> vec4<f32> {
     let grey = vec3<f32>(dot(lifted, LUMA));
     return vec4<f32>(clamp(mix(grey, lifted, saturation), vec3<f32>(0.0), vec3<f32>(color.a)), color.a);
 }
+
+fn unstretched(uv: vec2<f32>, stretch: f32) -> vec2<f32> {
+    let held = vec2(step(0.0, stretch), 0.5);
+    return held + (uv - held) / (1.0 + abs(stretch));
+}

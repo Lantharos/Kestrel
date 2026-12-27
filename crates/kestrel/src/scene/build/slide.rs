@@ -1,12 +1,13 @@
 use wayland_server::backend::ObjectId;
 
-use crate::scene::Element;
+use crate::scene::{Element, Motion};
 use crate::state::State;
 use crate::windows::Window;
 
 pub(in crate::scene) struct Lanes {
     output: u32,
     pub(in crate::scene) shifts: Vec<(usize, f32)>,
+    stretch: Option<Motion>,
 }
 
 impl State {
@@ -17,7 +18,8 @@ impl State {
             .as_ref()
             .filter(|slide| slide.fade.is_none())?;
         let output = self.main_output()?;
-        let width = output.rect().width() as f32;
+        let screen = output.rect();
+        let width = screen.width() as f32;
         let last = self.workspaces.ids.len() - 1;
         let position = slide.position;
         let mut shifts: Vec<(usize, f32)> = [position.floor(), position.ceil()]
@@ -26,10 +28,39 @@ impl State {
             .map(|lane| (lane as usize, ((lane - position) * width).round()))
             .collect();
         shifts.dedup_by_key(|(lane, _)| *lane);
+        let past = self.workspaces.pulled_past();
+        let stretch = (past != 0.0).then(|| Motion {
+            scale: (1.0 + past.abs(), 1.0 + past.abs()),
+            origin: (
+                if past > 0.0 { screen.x1 } else { screen.x0 } as f32,
+                (screen.y0 + screen.y1) as f32 * 0.5,
+            ),
+            ..Motion::default()
+        });
         Some(Lanes {
             output: output.key(),
             shifts,
+            stretch,
         })
+    }
+
+    pub(in crate::scene) fn push_wallpaper(
+        &self,
+        root: &ObjectId,
+        lanes: &Option<Lanes>,
+        elements: &mut Vec<Element>,
+    ) {
+        let start = elements.len();
+        self.push_sliding_root(root, lanes, elements);
+        let stretch = lanes.as_ref().and_then(|lanes| lanes.stretch);
+        for element in &mut elements[start..] {
+            if let Some(stretch) = stretch.filter(|_| element.lane.is_some()) {
+                element.motion = Motion {
+                    opacity: element.motion.opacity,
+                    ..stretch
+                };
+            }
+        }
     }
 
     pub(in crate::scene) fn push_sliding_root(
