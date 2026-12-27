@@ -159,14 +159,22 @@ impl State {
             f64::from(anchor.x0 + anchor.x1) / 2.0,
             f64::from(anchor.y0 + anchor.y1) / 2.0,
         );
-        let bounds = self
+        let output = self
             .outputs
             .iter()
             .find(|output| output.rect().contains(center.0, center.1))
-            .or_else(|| self.output_for(Rect::new(origin.0, origin.1, width, height)))?
-            .rect()
-            .inset(SCREEN_MARGIN)
-            .translate(-origin.0, -origin.1);
+            .or_else(|| self.output_for(Rect::new(origin.0, origin.1, width, height)))?;
+        let fullscreen = self
+            .windows
+            .window(&self.windows.root_of(parent))
+            .is_some_and(|window| window.fullscreen);
+        let clear_of_bars = !fullscreen && output.usable.contains(center.0, center.1);
+        let bounds = if clear_of_bars {
+            output.usable
+        } else {
+            output.rect()
+        };
+        let bounds = bounds.inset(SCREEN_MARGIN).translate(-origin.0, -origin.1);
         Some(popup.positioner.place(bounds))
     }
 
