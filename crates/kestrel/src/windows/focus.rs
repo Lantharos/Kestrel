@@ -135,13 +135,15 @@ impl State {
         if crate::confinement::kiosk() {
             return;
         }
-        self.set_minimized(&self.windows.blocked_by(id), true);
+        let leaving = self.windows.blocked_by(id);
+        self.set_minimized(&leaving, true);
         let focused = self.windows.focused.as_ref();
         if focused
             .and_then(|id| self.windows.window(id))
             .is_some_and(Window::hidden)
         {
             self.focus(self.windows.next_focus().cloned());
+            self.windows.raise(&leaving);
         }
     }
 
