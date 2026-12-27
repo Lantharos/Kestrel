@@ -143,7 +143,7 @@ impl State {
         }
     }
 
-    pub(super) fn launch_used(&mut self, token: &str) {
+    pub(crate) fn launch_used(&mut self, token: &str) {
         if self
             .activation
             .launches

@@ -74,12 +74,13 @@ impl State {
                 self.announce_to(&list, surface);
             }
         }
-        if let Some(app_id) = self
-            .windows
-            .window(surface)
-            .map(|window| window.listing.app_id.clone())
-        {
+        if let Some(window) = self.windows.window_mut(surface) {
+            let app_id = window.listing.app_id.clone();
+            let launch = window.launch.take();
             self.launch_shown(&app_id);
+            if let Some(token) = launch {
+                self.launch_used(&token);
+            }
         }
     }
 

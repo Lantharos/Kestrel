@@ -153,9 +153,15 @@ pub(crate) fn random_token(fallback: u64) -> String {
 
 impl State {
     pub(crate) fn activate_with_token(&mut self, token: &str, surface: &ObjectId, shell: bool) {
-        self.launch_used(token);
         let launched = self.activation.take(token);
         let root = self.windows.root_of(surface);
+        if self
+            .windows
+            .window(&root)
+            .is_none_or(|window| window.mapped)
+        {
+            self.launch_used(token);
+        }
         let inputs = self.activation.inputs;
         if self
             .windows
@@ -173,6 +179,7 @@ impl State {
         };
         if !window.mapped {
             window.launched = launched.or(window.launched);
+            window.launch = Some(token.to_owned());
             return;
         }
         if window.activated {
