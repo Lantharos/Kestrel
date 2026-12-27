@@ -71,12 +71,14 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                     .ok()
                     .map_or(1., |c| scrolling::factor(c.pid));
                 let pointer = data_init.init(id, scale);
-                state.seat.pointers.push(pointer);
+                state.seat.pointers.push(pointer.clone());
+                state.seat_devices_changed(&pointer.id());
             }
             wl_seat::Request::GetKeyboard { id } => {
                 let keyboard = data_init.init(id, ());
                 state.introduce_keyboard(&keyboard);
-                state.seat.keyboards.push(keyboard);
+                state.seat.keyboards.push(keyboard.clone());
+                state.seat_devices_changed(&keyboard.id());
             }
             wl_seat::Request::GetTouch { id } => {
                 state.seat.touch.resources.push(data_init.init(id, ()));
@@ -127,26 +129,7 @@ impl Dispatch<wl_pointer::WlPointer, f64> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let wl_pointer::Request::SetCursor {
-            surface,
-            hotspot_x,
-            hotspot_y,
-            ..
-        } = request
-        else {
-            return;
-        };
-        let focused = state
-            .seat
-            .pointer_focus
-            .as_ref()
-            .is_some_and(|focus| focus.same_client_as(&pointer.id()));
-        if focused
-            && !state.seat.borrowed_by_agent(&pointer.id())
-            && !state.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer)
-        {
-            pointer.post_error(wl_pointer::Error::Role, "the surface already has a role");
-        }
+        state.pointer_request(pointer, request);
     }
 
     fn destroyed(
@@ -156,6 +139,7 @@ impl Dispatch<wl_pointer::WlPointer, f64> for State {
         _: &f64,
     ) {
         state.seat.pointers.retain(|known| known != pointer);
+        state.seat_devices_changed(&pointer.id());
     }
 }
 
@@ -178,10 +162,34 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         _: &(),
     ) {
         state.seat.keyboards.retain(|known| known != keyboard);
+        state.seat_devices_changed(&keyboard.id());
     }
 }
 
 impl State {
+    fn pointer_request(&mut self, pointer: &wl_pointer::WlPointer, request: wl_pointer::Request) {
+        let wl_pointer::Request::SetCursor {
+            surface,
+            hotspot_x,
+            hotspot_y,
+            ..
+        } = request
+        else {
+            return;
+        };
+        let focused = self
+            .seat
+            .pointer_focus
+            .as_ref()
+            .is_some_and(|focus| focus.same_client_as(&pointer.id()));
+        if focused
+            && !self.seat.borrowed_by_agent(&pointer.id())
+            && !self.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer)
+        {
+            pointer.post_error(wl_pointer::Error::Role, "the surface already has a role");
+        }
+    }
+
     pub(crate) fn use_cursor_surface(
         &mut self,
         surface: Option<WlSurface>,

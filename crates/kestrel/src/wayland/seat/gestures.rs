@@ -5,7 +5,8 @@ use wayland_protocols::wp::pointer_gestures::zv1::server::{
     zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::protocol::wl_pointer::WlPointer;
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
 
@@ -39,22 +40,13 @@ impl Dispatch<ZwpPointerGesturesV1, ()> for State {
         let gestures = &mut state.seat.gestures;
         match request {
             zwp_pointer_gestures_v1::Request::GetSwipeGesture { id, pointer } => {
-                let gesture = data_init.init(id, ());
-                if pointer.data::<super::tandem::Agent>().is_none() {
-                    gestures.swipes.push(gesture)
-                }
+                gestures.swipes.push(data_init.init(id, pointer));
             }
             zwp_pointer_gestures_v1::Request::GetPinchGesture { id, pointer } => {
-                let gesture = data_init.init(id, ());
-                if pointer.data::<super::tandem::Agent>().is_none() {
-                    gestures.pinches.push(gesture)
-                }
+                gestures.pinches.push(data_init.init(id, pointer));
             }
             zwp_pointer_gestures_v1::Request::GetHoldGesture { id, pointer } => {
-                let gesture = data_init.init(id, ());
-                if pointer.data::<super::tandem::Agent>().is_none() {
-                    gestures.holds.push(gesture)
-                }
+                gestures.holds.push(data_init.init(id, pointer));
             }
             _ => {}
         }
@@ -63,19 +55,19 @@ impl Dispatch<ZwpPointerGesturesV1, ()> for State {
 
 macro_rules! gesture_object {
     ($object:ty, $module:ident, $list:ident) => {
-        impl Dispatch<$object, ()> for State {
+        impl Dispatch<$object, WlPointer> for State {
             fn request(
                 _: &mut Self,
                 _: &Client,
                 _: &$object,
                 _: $module::Request,
-                _: &(),
+                _: &WlPointer,
                 _: &DisplayHandle,
                 _: &mut DataInit<'_, Self>,
             ) {
             }
 
-            fn destroyed(state: &mut Self, _: ClientId, gesture: &$object, _: &()) {
+            fn destroyed(state: &mut Self, _: ClientId, gesture: &$object, _: &WlPointer) {
                 state.seat.gestures.$list.retain(|known| known != gesture);
             }
         }

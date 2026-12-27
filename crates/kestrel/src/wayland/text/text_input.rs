@@ -8,6 +8,7 @@ use wayland_server::{
 };
 
 use crate::state::State;
+use crate::wayland::text::Text;
 
 const LONGEST_SURROUNDING: usize = 4000;
 
@@ -33,12 +34,26 @@ pub(crate) struct TextInput {
     pub(crate) resource: ZwpTextInputV3,
     pub(crate) focus: Option<ObjectId>,
     agent: bool,
+    on_agent_seat: bool,
     agent_seat: bool,
     pending: Field,
     enabling: bool,
     composing: bool,
     pub(crate) current: Field,
     pub(crate) commits: u32,
+}
+
+impl Text {
+    pub(crate) fn settle_inputs(&mut self, client: &ObjectId, settles: bool) {
+        for input in self
+            .inputs
+            .iter_mut()
+            .filter(|input| input.on_agent_seat && input.resource.id().same_client_as(client))
+        {
+            input.agent_seat = !settles;
+            input.agent = !settles;
+        }
+    }
 }
 
 impl TextInput {
@@ -72,10 +87,12 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
     ) {
         if let zwp_text_input_manager_v3::Request::GetTextInput { id, seat } = request {
             let resource = data_init.init(id, ());
-            let agent_seat = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
+            let on_agent_seat = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
+            let agent_seat = on_agent_seat && !state.seat.settled_on_agent(&resource.id());
             let mut input = TextInput {
                 resource: resource.clone(),
                 agent: agent_seat || state.seat.borrowed_by_agent(&resource.id()),
+                on_agent_seat,
                 agent_seat,
                 focus: None,
                 pending: Field::default(),

@@ -91,7 +91,8 @@ impl Dispatch<xdg_popup::XdgPopup, ObjectId> for State {
             xdg_popup::Request::Grab { seat, serial } => {
                 let root = state.windows.root_of(surface);
                 let agent_target = state.remote.agent.target.as_ref() == Some(&root);
-                let native = seat.data::<crate::wayland::seat::tandem::Agent>().is_some();
+                let native = seat.data::<crate::wayland::seat::tandem::Agent>().is_some()
+                    && !state.seat.settled_on_agent(surface);
                 if native
                     || state.seat.borrowed_by_agent(surface)
                     || (agent_target

@@ -5,7 +5,6 @@ use wayland_protocols::wp::pointer_gestures::zv1::server::{
     zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1,
     zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1,
 };
-use wayland_server::Resource;
 use wayland_server::backend::ObjectId;
 
 pub(crate) use swipe::ShellSwipe;
@@ -22,15 +21,6 @@ pub(crate) struct Gestures {
     pub(crate) shell: Vec<ShellSwipe>,
     recognizing: Option<Recognizing>,
     active: Option<(Gesture, ObjectId)>,
-}
-
-fn of<'a, T: Resource>(
-    resources: &'a [T],
-    surface: &'a ObjectId,
-) -> impl Iterator<Item = &'a T> + 'a {
-    resources
-        .iter()
-        .filter(move |resource| resource.id().same_client_as(surface))
 }
 
 impl State {
@@ -62,9 +52,9 @@ impl State {
                 scale,
                 rotation,
             } => {
-                let gestures = &self.seat.gestures;
-                if let Some((Gesture::Pinch, focus)) = &gestures.active {
-                    of(&gestures.pinches, focus)
+                let seat = &self.seat;
+                if let Some((Gesture::Pinch, focus)) = &seat.gestures.active {
+                    seat.attached(&seat.gestures.pinches, focus)
                         .for_each(|pinch| pinch.update(time, dx, dy, scale, rotation));
                 }
             }
@@ -84,13 +74,16 @@ impl State {
                 }
                 let serial = self.next_serial();
                 let cancelled = i32::from(cancelled);
-                let gestures = &self.seat.gestures;
+                let seat = &self.seat;
                 match gesture {
-                    Gesture::Swipe => of(&gestures.swipes, &focus)
+                    Gesture::Swipe => seat
+                        .attached(&seat.gestures.swipes, &focus)
                         .for_each(|swipe| swipe.end(serial, time, cancelled)),
-                    Gesture::Pinch => of(&gestures.pinches, &focus)
+                    Gesture::Pinch => seat
+                        .attached(&seat.gestures.pinches, &focus)
                         .for_each(|pinch| pinch.end(serial, time, cancelled)),
-                    Gesture::Hold => of(&gestures.holds, &focus)
+                    Gesture::Hold => seat
+                        .attached(&seat.gestures.holds, &focus)
                         .for_each(|hold| hold.end(serial, time, cancelled)),
                 }
             }
@@ -109,22 +102,26 @@ impl State {
             return;
         };
         let serial = self.next_serial();
-        let gestures = &self.seat.gestures;
+        let seat = &self.seat;
         match gesture {
-            Gesture::Swipe => of(&gestures.swipes, &focus)
+            Gesture::Swipe => seat
+                .attached(&seat.gestures.swipes, &focus)
                 .for_each(|swipe| swipe.begin(serial, time, &surface, fingers)),
-            Gesture::Pinch => of(&gestures.pinches, &focus)
+            Gesture::Pinch => seat
+                .attached(&seat.gestures.pinches, &focus)
                 .for_each(|pinch| pinch.begin(serial, time, &surface, fingers)),
-            Gesture::Hold => of(&gestures.holds, &focus)
+            Gesture::Hold => seat
+                .attached(&seat.gestures.holds, &focus)
                 .for_each(|hold| hold.begin(serial, time, &surface, fingers)),
         }
         self.seat.gestures.active = Some((gesture, focus));
     }
 
     pub(super) fn update_client_swipe(&self, time: u32, (dx, dy): (f64, f64)) {
-        let gestures = &self.seat.gestures;
-        if let Some((Gesture::Swipe, focus)) = &gestures.active {
-            of(&gestures.swipes, focus).for_each(|swipe| swipe.update(time, dx, dy));
+        let seat = &self.seat;
+        if let Some((Gesture::Swipe, focus)) = &seat.gestures.active {
+            seat.attached(&seat.gestures.swipes, focus)
+                .for_each(|swipe| swipe.update(time, dx, dy));
         }
     }
 

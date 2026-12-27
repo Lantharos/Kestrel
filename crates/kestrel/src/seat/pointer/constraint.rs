@@ -178,12 +178,7 @@ impl State {
         };
         let scale = f64::from(self.surface_x11_scale(focus));
         let (high, low) = ((motion.micros >> 32) as u32, motion.micros as u32);
-        for relative in self
-            .seat
-            .relative_pointers
-            .iter()
-            .filter(|relative| relative.id().same_client_as(focus))
-        {
+        for relative in self.seat.attached(&self.seat.relative_pointers, focus) {
             relative.relative_motion(
                 high,
                 low,

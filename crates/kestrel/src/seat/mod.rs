@@ -207,6 +207,19 @@ impl Seat {
         })
     }
 
+    pub(crate) fn attached<'a, T: Resource + 'static>(
+        &'a self,
+        devices: &'a [T],
+        surface: &'a ObjectId,
+    ) -> impl Iterator<Item = &'a T> {
+        devices.iter().filter(move |device| {
+            device.id().same_client_as(surface)
+                && device
+                    .data::<WlPointer>()
+                    .is_some_and(|pointer| self.pointers.contains(pointer))
+        })
+    }
+
     pub(crate) fn keyboards_for(&self, surface: &ObjectId) -> impl Iterator<Item = &WlKeyboard> {
         self.keyboards.iter().filter(move |keyboard| {
             !self.borrowed_by_agent(surface) && keyboard.id().same_client_as(surface)

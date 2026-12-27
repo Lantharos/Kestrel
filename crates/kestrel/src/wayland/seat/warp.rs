@@ -40,7 +40,8 @@ impl Dispatch<WpPointerWarpV1, ()> for State {
         else {
             return;
         };
-        if pointer.data::<super::tandem::Agent>().is_some()
+        if (pointer.data::<super::tandem::Agent>().is_some()
+            && !state.seat.settled_on_agent(&pointer.id()))
             || state.seat.borrowed_by_agent(&pointer.id())
         {
             return;

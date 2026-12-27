@@ -70,9 +70,7 @@ impl Dispatch<ZwpPointerConstraintsV1, ()> for State {
             ),
             _ => return,
         };
-        if pointer.data::<super::tandem::Agent>().is_some()
-            || state.seat.borrowed_by_agent(&pointer.id())
-        {
+        if !state.seat.pointers.contains(&pointer) || state.seat.borrowed_by_agent(&pointer.id()) {
             return;
         }
         if state

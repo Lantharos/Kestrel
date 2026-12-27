@@ -66,6 +66,10 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
             wl_data_device_manager::Request::GetDataDevice { id, seat } => {
                 if seat.data::<super::tandem::Agent>().is_some() {
                     let device = data_init.init(id, super::tandem::Agent);
+                    if state.seat.settled_on_agent(&device.id()) {
+                        state.introduce_data_device(device);
+                        return;
+                    }
                     if state.agent_device(&device) {
                         state.offer_clipboard(&device);
                     }
@@ -73,13 +77,7 @@ impl Dispatch<wl_data_device_manager::WlDataDeviceManager, ()> for State {
                     return;
                 }
                 let device = data_init.init(id, ());
-                if let Some(focus) = state.seat.keyboard_focus.clone()
-                    && !state.seat.borrowed_by_agent(&focus)
-                    && focus.same_client_as(&device.id())
-                {
-                    state.offer_clipboard(&device);
-                }
-                state.seat.data_devices.push(device);
+                state.introduce_data_device(device);
             }
             _ => {}
         }
@@ -134,48 +132,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if state.seat.borrowed_by_agent(&device.id())
-            || (state.agent_clipboard(&device.id())
-                && matches!(request, wl_data_device::Request::SetSelection { .. }))
-        {
-            state.agent_data_request(device, request);
-            return;
-        }
-        match request {
-            wl_data_device::Request::StartDrag {
-                source,
-                origin,
-                icon,
-                serial,
-            } => {
-                let icon = icon.and_then(|icon| {
-                    let surface = state.surfaces.get_mut(&icon.id())?;
-                    if !matches!(surface.role, Role::None | Role::DragIcon) {
-                        device.post_error(wl_data_device::Error::Role, "the icon has a role");
-                        return None;
-                    }
-                    surface.role = Role::DragIcon;
-                    Some(icon.id())
-                });
-                state.start_drag(device, source, origin.id(), icon, serial);
-            }
-            wl_data_device::Request::SetSelection { source, .. } => {
-                let focused = !state.seat.borrowed_by_agent(&device.id())
-                    && state
-                        .seat
-                        .keyboard_focus
-                        .as_ref()
-                        .is_some_and(|focus| focus.same_client_as(&device.id()));
-                if !focused {
-                    if let Some(source) = source {
-                        source.cancelled();
-                    }
-                    return;
-                }
-                state.set_selection(source.map(Selection::Client));
-            }
-            _ => {}
-        }
+        state.data_request(device, request);
     }
 
     fn destroyed(
@@ -258,6 +215,65 @@ impl Dispatch<wl_data_offer::WlDataOffer, OfferData> for State {
 }
 
 impl State {
+    fn introduce_data_device(&mut self, device: wl_data_device::WlDataDevice) {
+        if let Some(focus) = self.seat.keyboard_focus.clone()
+            && !self.seat.borrowed_by_agent(&focus)
+            && focus.same_client_as(&device.id())
+        {
+            self.offer_clipboard(&device);
+        }
+        self.seat.data_devices.push(device);
+    }
+
+    fn data_request(
+        &mut self,
+        device: &wl_data_device::WlDataDevice,
+        request: wl_data_device::Request,
+    ) {
+        if self.seat.borrowed_by_agent(&device.id())
+            || (self.agent_clipboard(&device.id())
+                && matches!(request, wl_data_device::Request::SetSelection { .. }))
+        {
+            self.agent_data_request(device, request);
+            return;
+        }
+        match request {
+            wl_data_device::Request::StartDrag {
+                source,
+                origin,
+                icon,
+                serial,
+            } => {
+                let icon = icon.and_then(|icon| {
+                    let surface = self.surfaces.get_mut(&icon.id())?;
+                    if !matches!(surface.role, Role::None | Role::DragIcon) {
+                        device.post_error(wl_data_device::Error::Role, "the icon has a role");
+                        return None;
+                    }
+                    surface.role = Role::DragIcon;
+                    Some(icon.id())
+                });
+                self.start_drag(device, source, origin.id(), icon, serial);
+            }
+            wl_data_device::Request::SetSelection { source, .. } => {
+                let focused = !self.seat.borrowed_by_agent(&device.id())
+                    && self
+                        .seat
+                        .keyboard_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.same_client_as(&device.id()));
+                if !focused {
+                    if let Some(source) = source {
+                        source.cancelled();
+                    }
+                    return;
+                }
+                self.set_selection(source.map(Selection::Client));
+            }
+            _ => {}
+        }
+    }
+
     fn agent_data_request(
         &mut self,
         device: &wl_data_device::WlDataDevice,
@@ -306,7 +322,11 @@ impl Dispatch<wl_data_device::WlDataDevice, super::tandem::Agent> for State {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        state.agent_data_request(device, request);
+        if state.seat.settled_on_agent(&device.id()) {
+            state.data_request(device, request);
+        } else {
+            state.agent_data_request(device, request);
+        }
     }
     fn destroyed(
         state: &mut Self,
@@ -315,5 +335,6 @@ impl Dispatch<wl_data_device::WlDataDevice, super::tandem::Agent> for State {
         _: &super::tandem::Agent,
     ) {
         state.remote.agent.devices.retain(|d| d != device);
+        state.seat.data_devices.retain(|d| d != device);
     }
 }

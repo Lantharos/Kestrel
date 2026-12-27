@@ -107,7 +107,8 @@ impl State {
                 .target
                 .as_ref()
                 .is_some_and(|w| w.same_client_as(&device.id()))
-            && (device.data::<super::tandem::Agent>().is_some()
+            && ((device.data::<super::tandem::Agent>().is_some()
+                && !self.seat.settled_on_agent(&device.id()))
                 || self.agent_clipboard(&device.id()))
     }
 

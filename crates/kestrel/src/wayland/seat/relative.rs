@@ -3,7 +3,8 @@ use wayland_protocols::wp::relative_pointer::zv1::server::{
     zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
 };
 use wayland_server::backend::ClientId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::protocol::wl_pointer::WlPointer;
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 use crate::state::State;
 
@@ -37,27 +38,27 @@ impl Dispatch<ZwpRelativePointerManagerV1, ()> for State {
         if let zwp_relative_pointer_manager_v1::Request::GetRelativePointer { id, pointer } =
             request
         {
-            let relative = data_init.init(id, ());
-            if pointer.data::<super::tandem::Agent>().is_none() {
-                state.seat.relative_pointers.push(relative)
-            }
+            state
+                .seat
+                .relative_pointers
+                .push(data_init.init(id, pointer));
         }
     }
 }
 
-impl Dispatch<ZwpRelativePointerV1, ()> for State {
+impl Dispatch<ZwpRelativePointerV1, WlPointer> for State {
     fn request(
         _: &mut Self,
         _: &Client,
         _: &ZwpRelativePointerV1,
         _: zwp_relative_pointer_v1::Request,
-        _: &(),
+        _: &WlPointer,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
     }
 
-    fn destroyed(state: &mut Self, _: ClientId, relative: &ZwpRelativePointerV1, _: &()) {
+    fn destroyed(state: &mut Self, _: ClientId, relative: &ZwpRelativePointerV1, _: &WlPointer) {
         state
             .seat
             .relative_pointers
