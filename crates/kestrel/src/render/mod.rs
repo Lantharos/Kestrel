@@ -22,7 +22,7 @@ pub(crate) use glass::{
     Frosting, GlassLens, Lenses, MOST_LENSES, Material, Wallpaper, hide_covered_glass,
 };
 pub(crate) use item::{
-    DrawItem, GlassDraw, GlassDrop, GlassPiece, Pass, SeeThroughDraw, ShadowDraw, Shape,
+    DrawItem, DropFoot, GlassDraw, GlassDrop, GlassPiece, Pass, SeeThroughDraw, ShadowDraw, Shape,
     TitlebarEdge,
 };
 pub(crate) use output::{Damage, NewTarget, Slot};

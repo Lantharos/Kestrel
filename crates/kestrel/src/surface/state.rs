@@ -84,6 +84,7 @@ pub(crate) enum PreviewChange {
     Area(Rect),
     Clip(Rect),
     Opacity(f32),
+    Raised,
     Gone,
 }
 
@@ -116,6 +117,7 @@ pub(crate) struct Pending {
     pub(crate) outlines: Option<Vec<Outline>>,
     pub(crate) lenses: Option<Vec<Lens>>,
     pub(crate) drop: Option<Option<DropSpec>>,
+    pub(crate) glass_opacity: Option<f32>,
     pub(crate) window_previews: Vec<(ObjectId, PreviewChange)>,
     pub(crate) scale: Option<i32>,
     pub(crate) transform: Option<Transform>,
@@ -189,6 +191,9 @@ impl Pending {
         }
         if newer.drop.is_some() {
             self.drop = newer.drop;
+        }
+        if newer.glass_opacity.is_some() {
+            self.glass_opacity = newer.glass_opacity;
         }
         self.window_previews.extend(newer.window_previews);
         if newer.scale.is_some() {

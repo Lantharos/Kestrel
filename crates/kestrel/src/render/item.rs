@@ -153,10 +153,24 @@ pub(crate) struct GlassPiece {
     pub(crate) shade: Option<f32>,
 }
 
+/// The surface a drop hangs on: how far its edge runs to either side of the
+/// drop, how thick it is and how its corners turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DropFoot {
+    pub(crate) before: f32,
+    pub(crate) after: f32,
+    pub(crate) thickness: f32,
+    pub(crate) radius: f32,
+    pub(crate) round: bool,
+    /// How much of the drop's rect lies past that edge.
+    pub(crate) past: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GlassDrop {
     pub(crate) rect: Rect,
     pub(crate) side: DropSide,
+    pub(crate) foot: DropFoot,
     pub(crate) tip: Option<f32>,
     pub(crate) progress: f32,
 }

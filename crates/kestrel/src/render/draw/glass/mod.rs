@@ -9,7 +9,7 @@ use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
 use crate::render::glass::{Blurring, Level, MAX_LEVELS};
 use crate::render::glass::{Pane, blurred_area, stale};
 use crate::render::pipeline::BlurPass;
-use crate::render::{DrawItem, GlassDraw, GlassDrop, Material, Shape};
+use crate::render::{DrawItem, DropFoot, GlassDraw, GlassDrop, Material, Shape};
 
 pub(super) const RELEASED: Access = access(
     vk::ImageLayout::UNDEFINED,
@@ -23,22 +23,43 @@ pub(super) fn texel(size: (u32, u32), scale: f32) -> [f32; 2] {
 }
 
 impl GlassDrop {
-    pub(super) fn geometry(self) -> ([f32; 4], [f32; 2]) {
-        let axis = match self.side {
-            DropSide::Top => [0.0, -1.0],
-            DropSide::Right => [1.0, 0.0],
-            DropSide::Bottom => [0.0, 1.0],
-            _ => [-1.0, 0.0],
-        };
+    pub(super) fn bridge(self) -> [f32; 4] {
         let area = Area::of(self.rect);
-        let (origin, width, depth) = if axis[0] == 0.0 {
-            (area.x, area.width, area.height)
-        } else {
-            (area.y, area.height, area.width)
+        let (origin, width, reach) = match self.side {
+            DropSide::Top | DropSide::Bottom => (area.x, area.width, area.height),
+            _ => (area.y, area.height, area.width),
         };
         let half = width * 0.5;
-        ([origin + half, half, depth, self.progress], axis)
+        [origin + half, half, reach, self.progress]
     }
+
+    /// The side the drop is on and the edge it hangs on, as `unpack_base` in
+    /// the drop shader reads them.
+    pub(super) fn base(self) -> [u32; 2] {
+        let DropFoot {
+            before,
+            after,
+            thickness,
+            radius,
+            round,
+            ..
+        } = self.foot;
+        let ends = fixed(before, 8.0, 16) | fixed(after, 8.0, 16) << 16;
+        let look = u32::from(self.side)
+            | u32::from(round) << 2
+            | fixed(thickness, 4.0, 13) << 3
+            | fixed(radius, 16.0, 16) << 16;
+        [ends, look]
+    }
+
+    /// Where a pointer's drop ends, or how far past its edge any other reaches.
+    pub(super) fn tip(self) -> f32 {
+        self.tip.unwrap_or(-1.0 - self.foot.past)
+    }
+}
+
+fn fixed(value: f32, steps: f32, bits: u32) -> u32 {
+    ((value * steps).round() as u32).min((1 << bits) - 1)
 }
 
 pub(super) struct GlassCut {
@@ -288,12 +309,11 @@ impl Draw<'_> {
     ) {
         let size = self.size;
         let fluid = glass.drop.map(|drop| {
-            let (bridge, axis) = drop.geometry();
             let pane = glass.pieces[0];
             BlurPass {
-                bridge,
-                tip: drop.tip.unwrap_or(-1.0),
-                axis,
+                bridge: drop.bridge(),
+                tip: drop.tip(),
+                base: drop.base(),
                 scale: glass.scale,
                 shape: Area::of(glass.slab()).array(),
                 radius: pane.radius,
@@ -369,7 +389,7 @@ pub(super) fn pass(
         wallpaper_stretch: 0.,
         tip: -1.0,
         scale: 0.0,
-        axis: [0.0; 2],
+        base: [0; 2],
         bridge: [0.0; 4],
     }
 }

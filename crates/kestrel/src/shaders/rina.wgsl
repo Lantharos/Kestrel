@@ -10,7 +10,7 @@ struct Rina {
     frost: f32,
     scale: f32,
     lenses: vec2<u32>,
-    axis: vec2<f32>,
+    base: vec2<u32>,
     softness: f32,
     wallpaper_shift: f32,
     tip: f32,
@@ -205,20 +205,12 @@ fn illuminate(base: vec3<f32>, position: vec2<f32>, pane: Rim, lens: Rim) -> vec
 @fragment
 fn fs_main(rina_in: RinaOut) -> @location(0) vec4<f32> {
     let position = rina_in.position;
-    let glass = glass_edge(position.xy, rina.slab, rina.radius, rina.round, rina.bridge, rina.axis, rina.scale, rina.tip);
-    let coverage = clamp(0.5 - glass.shape.distance, 0.0, 1.0);
+    let glass = glass_edge(position.xy, rina.slab, rina.radius, rina.round, rina.bridge, rina.base, rina.scale, rina.tip);
+    let coverage = clamp(0.5 - glass.shape.distance, 0.0, 1.0) * glass.shown;
     if coverage == 0.0 {
         discard;
     }
     var pane = rim(glass.local, glass.half_size, glass.radius, glass.shape, 1.0, rina_in.open);
-    if glass.curve > 0.0 {
-        let distance = max(-glass.shape.distance, 0.0);
-        let fresnel = 1.0 - smoothstep(0.0, 1.8 * rina.scale, distance);
-        let shine = 0.5 + 0.5 * dot(glass.shape.normal, vec2<f32>(-0.8, -0.6));
-        let reflection = glass.curve * fresnel * (0.14 + 0.23 * shine);
-        pane.reflection.y = max(pane.reflection.y, reflection);
-        pane.shade *= 1.0 - glass.curve;
-    }
     if glass.bead > 0.0 {
         let normal = glass.local / max(glass.radius, 0.001);
         let sheen = length(normal + vec2<f32>(0.35, 0.46));

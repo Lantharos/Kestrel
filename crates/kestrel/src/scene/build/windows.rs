@@ -227,11 +227,13 @@ impl State {
                     first.glass = Some(ElementGlass {
                         material: self.glass_choice.material,
                         frost: self.glass_choice.window_frost,
+                        opacity: 1.0,
                         wallpaper,
                         scheme: None,
                         pieces: vec![piece],
                         lenses: Vec::new(),
                         drop: None,
+                        foot: None,
                     })
                 }
             }

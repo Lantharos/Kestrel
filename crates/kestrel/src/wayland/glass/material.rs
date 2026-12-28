@@ -12,6 +12,9 @@ use crate::settings::{GlassChoice, Scheme};
 use crate::state::State;
 use crate::surface::{Corner, DropSpec, Lens, Outline};
 
+/// The furthest a drop's numbers may go, well past any screen.
+const LONGEST: i32 = 1 << 16;
+
 pub(crate) struct Glass {
     resource: KestrelGlassV1,
     preference: Option<Material>,
@@ -177,6 +180,12 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
             return;
         }
         use kestrel_glass_v1::Request;
+        if let Request::SetOpacity { opacity } = request {
+            if let Some(known) = state.surfaces.get_mut(surface) {
+                known.pending.glass_opacity = Some(opacity.min(1000) as f32 / 1000.0);
+            }
+            return;
+        }
         let drop = match request {
             Request::SetDrop {
                 side,
@@ -201,10 +210,10 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
                     side.into_result()
                         .ok()
                         .filter(|_| {
-                            center >= 0
-                                && width > 0
-                                && depth > 0
-                                && (-1000..=1000).contains(&progress)
+                            (0..=LONGEST).contains(&center)
+                                && (1..=LONGEST).contains(&width)
+                                && (1..=LONGEST).contains(&depth)
+                                && (0..=1000).contains(&progress)
                         })
                         .map(|side| DropSpec {
                             side,
@@ -259,6 +268,7 @@ impl Dispatch<KestrelGlassV1, ObjectId> for State {
         if let Some(known) = state.surfaces.get_mut(surface) {
             known.glass = None;
             known.pending.drop = Some(None);
+            known.pending.glass_opacity = Some(1.0);
             state.damaged = true;
         }
     }

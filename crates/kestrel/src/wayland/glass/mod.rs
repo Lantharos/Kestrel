@@ -16,7 +16,7 @@ use crate::wayland::core::compositor::region_snapshot;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, ExtBackgroundEffectManagerV1, ()>(1, ());
-    display.create_global::<State, KestrelGlassManagerV1, ()>(1, ());
+    display.create_global::<State, KestrelGlassManagerV1, ()>(2, ());
 }
 
 impl GlobalDispatch<ExtBackgroundEffectManagerV1, ()> for State {

@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_glass_manager_v1" version="1">
+  <interface name="kestrel_glass_manager_v1" version="2">
     <description summary="the material of a surface's glass">
       Glass is the part of a surface a client asks to blur through
       ext_background_effect_v1. Kestrel draws it as one of three materials:
@@ -62,7 +62,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_glass_v1" version="1">
+  <interface name="kestrel_glass_v1" version="2">
     <description summary="the glass of one surface">
       Requests take effect immediately and last until they are changed or
       the object is destroyed, which returns the surface to a window that
@@ -187,10 +187,9 @@
         anchor. Its center is a surface-local x coordinate for the top and
         bottom edges or a y coordinate for the sides. Width runs along the
         edge and depth runs outward from it, in surface-local units. The
-        drop must fit inside the surface. Progress runs from 0 to 1000
-        as the pane opens. When the fully open pane returns, use -1000
-        to 0 so the glass flows from the pane to the anchor. Keep the
-        same sign when reversing a partial motion. Zero width clears the drop.
+        drop must fit inside the surface. Its far end melts into the edge of
+        the glass it reaches. Progress runs from 0 to 1000 as the pane opens
+        and back to 0 as it closes. Zero width clears the drop.
 
         Like the blur region, this is double-buffered and applied on the
         next wl_surface.commit. The default is no drop.
@@ -214,6 +213,18 @@
       <arg name="depth" type="int"/>
       <arg name="progress" type="int"/>
       <arg name="tip" type="int"/>
+    </request>
+
+    <request name="set_opacity" since="2">
+      <description summary="fade the surface's glass">
+        How much of the glass shows over what is behind the surface, from 0
+        to 1000, so the blur can fade together with the contents. Values
+        above 1000 count as 1000.
+
+        Like the blur region, this is double-buffered and applied on the
+        next wl_surface.commit. The default is 1000.
+      </description>
+      <arg name="opacity" type="uint"/>
     </request>
 
     <event name="material">

@@ -150,10 +150,12 @@ impl State {
                             shade: piece.shade,
                         }));
                         let drop = glass.drop.and_then(|drop| {
-                            let rect = drop.placed(element, glass.pieces.first()?.rect)?;
+                            let (rect, foot) =
+                                drop.placed(element, glass.pieces.first()?.rect, glass.foot)?;
                             GlassDrop {
                                 rect: edges(shown(rect)),
                                 side: drop.side,
+                                foot: foot.scaled(scale),
                                 tip: drop.tip,
                                 progress: drop.progress,
                             }
@@ -185,7 +187,7 @@ impl State {
                             shade: scheme.glass_shade(),
                             tint,
                             blend,
-                            opacity: element.motion.opacity,
+                            opacity: element.motion.opacity * glass.opacity,
                             scale,
                             frost: glass.frost,
                         }

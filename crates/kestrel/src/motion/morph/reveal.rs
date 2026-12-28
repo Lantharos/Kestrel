@@ -311,6 +311,7 @@ fn backdrop(picture: &Picture, rect: Rect) -> Option<ElementGlass> {
         }],
         lenses: Vec::new(),
         drop: None,
+        foot: None,
         ..glass
     })
 }

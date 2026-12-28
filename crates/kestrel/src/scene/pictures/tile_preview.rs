@@ -177,6 +177,7 @@ impl State {
             glass: Some(ElementGlass {
                 material: self.glass_choice.material,
                 frost: self.glass_choice.rina_frost,
+                opacity: 1.0,
                 wallpaper: self.wallpaper_glass(),
                 scheme: None,
                 pieces: vec![GlassPiece {
@@ -187,6 +188,7 @@ impl State {
                 }],
                 lenses: Vec::new(),
                 drop: None,
+                foot: None,
             }),
             look: Some(Look {
                 frame: rect,

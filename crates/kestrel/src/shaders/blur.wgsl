@@ -9,7 +9,7 @@ struct Pass {
     blend: vec2<f32>,
     shade: f32,
     scale: f32,
-    axis: vec2<f32>,
+    base: vec2<u32>,
     bridge: vec4<f32>,
     wallpaper_shift: f32,
     tip: f32,
@@ -69,25 +69,11 @@ fn finish_glass(position: vec2<f32>, color: vec4<f32>) -> vec4<f32> {
     if pass_.bridge.z == 0.0 {
         return color * shape_coverage(position, pass_.shape, pass_.radius, pass_.round);
     }
-    let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.axis, pass_.scale, pass_.tip);
-    let coverage = clamp(0.5 - edge.shape.distance, 0.0, 1.0);
-    if edge.curve == 0.0 && edge.shape.distance < -pass_.scale {
-        return color;
-    }
-    if edge.curve == 0.0 {
-        let border = 1.0 - smoothstep(0.44, 0.88, abs(pass_.bridge.w));
-        let rim = 0.1 * border * smoothstep(-pass_.scale, 0.0, edge.shape.distance);
-        return vec4<f32>(mix(color.rgb, vec3<f32>(color.a), rim), color.a) * coverage;
-    }
-    if coverage == 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let light = 0.5 + 0.5 * dot(edge.shape.normal, vec2<f32>(-0.8, -0.6));
-    let rim = 1.0 - smoothstep(0.0, 1.6 * pass_.scale, -edge.shape.distance);
-    let sheen = length(edge.local / max(edge.radius, 0.001) + vec2<f32>(0.35, 0.46));
-    let glint = edge.bead * (1.0 - smoothstep(0.04, 0.35, sheen));
-    let reflection = edge.curve * (rim * (0.10 + 0.24 * light) + 0.44 * glint);
-    return vec4<f32>(mix(color.rgb, vec3<f32>(color.a), reflection), color.a) * coverage;
+    let edge = glass_edge(position, pass_.shape, pass_.radius, pass_.round, pass_.bridge, pass_.base, pass_.scale, pass_.tip);
+    let coverage = clamp(0.5 - edge.shape.distance, 0.0, 1.0) * edge.shown;
+    let border = 1.0 - smoothstep(0.44, 0.88, pass_.bridge.w);
+    let rim = 0.1 * border * smoothstep(-pass_.scale, 0.0, edge.shape.distance);
+    return vec4<f32>(mix(color.rgb, vec3<f32>(color.a), rim), color.a) * coverage;
 }
 
 @fragment

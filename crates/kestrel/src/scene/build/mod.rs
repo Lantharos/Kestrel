@@ -42,21 +42,24 @@ impl State {
     }
 
     fn push_session(&self, elements: &mut Vec<Element>) -> usize {
-        let layers = |level: u32| {
-            self.windows
-                .layers
-                .iter()
-                .filter(move |layer| layer.mapped && layer.current.layer == level)
-                .map(|layer| layer.surface.clone())
-        };
         let lanes = self.slide_lanes();
-        for root in layers(LAYER_BACKGROUND) {
-            self.push_wallpaper(&root, &lanes, elements);
+        for layer in &self.windows.layers {
+            if layer.mapped && layer.current.layer == LAYER_BACKGROUND {
+                self.push_wallpaper(&layer.surface, &lanes, elements);
+            }
         }
         let wallpaper = elements.len();
-        for root in layers(LAYER_BOTTOM) {
-            if !self.boards.notes.contains(&root) {
-                self.push_sliding_root(&root, &lanes, elements);
+        for layer in &self.windows.layers {
+            if !layer.mapped
+                || layer.current.layer != LAYER_BOTTOM
+                || self.boards.notes.contains(&layer.surface)
+            {
+                continue;
+            }
+            if layer.current.exclusive_edge().is_some() {
+                self.push_root(&layer.surface, elements);
+            } else {
+                self.push_sliding_root(&layer.surface, &lanes, elements);
             }
         }
         let shifts = lanes.as_ref().map(|l| l.shifts.as_slice());
@@ -203,11 +206,13 @@ impl State {
                 .collect(),
             Material::Luca | Material::Maris => Vec::new(),
         };
-        (!rects.is_empty()).then(|| ElementGlass {
+        (!rects.is_empty() && surface.glass_opacity > 0.0).then(|| ElementGlass {
             material,
             frost: self.glass_choice.rina_frost,
+            opacity: surface.glass_opacity,
             wallpaper: self.wallpaper_glass(),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
+            foot: None,
             drop: surface.drop.filter(|_| rects.len() == 1),
             pieces: rects,
             lenses,
@@ -228,6 +233,12 @@ impl State {
             if child == id {
                 if let (Some(content), Some((width, height))) = (surface.content, surface.size()) {
                     let rect = Rect::new(origin.0, origin.1, width, height);
+                    let mut glass = self.glass_of(surface, rect);
+                    if let Some(glass) = &mut glass {
+                        glass.foot = glass
+                            .drop
+                            .and_then(|drop| drop.foot(origin, glass.pieces[0].rect, elements));
+                    }
                     elements.push(Element {
                         surface: id.clone(),
                         window: None,
@@ -236,7 +247,7 @@ impl State {
                         source: surface.source(),
                         input,
                         crop_offset: (0, 0),
-                        glass: self.glass_of(surface, rect),
+                        glass,
                         look: None,
                         shadow: false,
                         motion: Motion {

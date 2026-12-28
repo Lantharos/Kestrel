@@ -12,11 +12,14 @@ use crate::surface::{DropSpec, Lens, Surface};
 pub(crate) struct ElementGlass {
     pub(crate) material: Material,
     pub(crate) frost: f32,
+    pub(crate) opacity: f32,
     pub(crate) wallpaper: bool,
     pub(crate) scheme: Option<Scheme>,
     pub(crate) pieces: Vec<GlassPiece>,
     pub(crate) lenses: Vec<Lens>,
     pub(crate) drop: Option<DropSpec>,
+    /// The glass the drop hangs on.
+    pub(crate) foot: Option<GlassPiece>,
 }
 
 #[derive(Clone)]

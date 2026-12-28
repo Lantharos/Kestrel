@@ -104,7 +104,6 @@ impl Draw<'_> {
         pieces: &[GlassCut],
     ) {
         let size = self.size;
-        let (bridge, axis) = glass.drop.map(GlassDrop::geometry).unwrap_or_default();
         let slab = glass.slab();
         let lenses = glass.staged.as_ref().expect("Rina glass stages its lenses");
         self.bind_rina(backdrop, frost, lenses);
@@ -133,7 +132,7 @@ impl Draw<'_> {
                     glass.opacity,
                 ],
                 slab: Area::of(slab).array(),
-                bridge,
+                bridge: glass.drop.map(GlassDrop::bridge).unwrap_or_default(),
                 radius,
                 round,
                 frost: glass.frost,
@@ -142,8 +141,8 @@ impl Draw<'_> {
                 softness: softness(glass),
                 wallpaper_shift: glass.wallpaper_shift,
                 wallpaper_stretch: glass.wallpaper_stretch,
-                tip: glass.drop.and_then(|drop| drop.tip).unwrap_or(-1.0),
-                axis,
+                tip: glass.drop.map_or(-1.0, GlassDrop::tip),
+                base: glass.drop.map(GlassDrop::base).unwrap_or_default(),
             }));
         }
     }
