@@ -102,6 +102,7 @@ impl Dispatch<KestrelWindowPreviewV1, ObjectId> for State {
             kestrel_window_preview_v1::Request::SetOpacity { opacity } => {
                 PreviewChange::Opacity(opacity.clamp(0.0, 1.0) as f32)
             }
+            kestrel_window_preview_v1::Request::Raise => PreviewChange::Raised,
             _ => return,
         };
         if let Some(known) = state.surfaces.get_mut(host) {

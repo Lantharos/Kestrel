@@ -37,6 +37,7 @@ impl Surface {
             PreviewChange::Area(area) => preview.area = Some(area),
             PreviewChange::Clip(clip) => preview.clip = (!clip.is_empty()).then_some(clip),
             PreviewChange::Opacity(opacity) => preview.opacity = opacity,
+            PreviewChange::Raised => self.window_previews[index..].rotate_left(1),
             PreviewChange::Gone => {
                 self.window_previews.remove(index);
             }
