@@ -205,6 +205,7 @@ impl State {
         };
         (!rects.is_empty()).then(|| ElementGlass {
             material,
+            frost: self.glass_choice.rina_frost,
             wallpaper: self.wallpaper_glass(),
             scheme: surface.glass.as_ref().and_then(|glass| glass.scheme),
             drop: surface.drop.filter(|_| rects.len() == 1),

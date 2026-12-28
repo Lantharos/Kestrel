@@ -4,7 +4,7 @@ mod frosted;
 mod lens;
 
 pub(crate) use blur::Material;
-pub(super) use blur::{BlurImages, Level, MAX_LEVELS};
+pub(super) use blur::{BlurImages, Blurring, Level, MAX_LEVELS};
 pub(crate) use frosted::{Frosting, Wallpaper};
 pub(crate) use lens::{GlassLens, Lenses, MOST_LENSES};
 pub(super) use lens::{LENS_BYTES, Strip};
@@ -165,7 +165,7 @@ pub(super) fn panes(
             .collect();
         let frosted = glass.material != Material::Rina || glass.frost > 0.0;
         let partly = glass.material != Material::Rina
-            || glass.frost >= 1.0
+            || glass.material.veils(glass.frost)
                 && glass
                     .pieces
                     .iter()
@@ -183,7 +183,7 @@ pub(super) fn panes(
                     textures,
                     &items[..index],
                     item.shadow,
-                    glass.material,
+                    (glass.material, glass.frost),
                     (visible, seen),
                     clear,
                 )

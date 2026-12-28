@@ -11,6 +11,7 @@ use crate::surface::{DropSpec, Lens, Surface};
 #[derive(Clone, PartialEq)]
 pub(crate) struct ElementGlass {
     pub(crate) material: Material,
+    pub(crate) frost: f32,
     pub(crate) wallpaper: bool,
     pub(crate) scheme: Option<Scheme>,
     pub(crate) pieces: Vec<GlassPiece>,

@@ -49,9 +49,8 @@ impl State {
             .iter()
             .filter_map(|element| element.glass.as_ref())
             .filter(|glass| glass.wallpaper)
-            .map(|glass| glass.material)
-            .fold(Frosting::default(), |frosting, material| {
-                frosting.with(material, self.glass_choice.rina_frost)
+            .fold(Frosting::default(), |frosting, glass| {
+                frosting.with(glass.material, glass.frost)
             })
     }
 

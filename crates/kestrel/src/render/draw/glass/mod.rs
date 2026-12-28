@@ -1,14 +1,12 @@
 mod frost;
 mod rina;
 
-use std::ops::Range;
-
 use ash::vk;
 use kestrel_protocols::glass::server::kestrel_glass_v1::DropSide;
 
 use crate::rect::{Area, Rect};
 use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
-use crate::render::glass::{Level, MAX_LEVELS};
+use crate::render::glass::{Blurring, Level, MAX_LEVELS};
 use crate::render::glass::{Pane, blurred_area, stale};
 use crate::render::pipeline::BlurPass;
 use crate::render::{DrawItem, GlassDraw, GlassDrop, Material, Shape};
@@ -96,20 +94,25 @@ impl Draw<'_> {
 
     pub(super) fn blur_chain(
         &mut self,
-        source: vk::ImageView,
-        source_size: (u32, u32),
+        source: (vk::ImageView, (u32, u32)),
         area: Rect,
         kept: Rect,
-        levels: Range<usize>,
+        first: usize,
+        blurring: Blurring,
     ) {
         let (down, up) = (self.renderer.pipelines.down, self.renderer.pipelines.up);
         let mut areas = [Rect::default(); MAX_LEVELS];
-        let mut from = (source, source_size);
-        for index in levels.clone() {
+        let mut from = source;
+        for (index, kept_area) in areas
+            .iter_mut()
+            .enumerate()
+            .take(blurring.levels)
+            .skip(first)
+        {
             let BlurFrame { image, view, size } = self.blur_frame(index);
             let level_area =
                 blurred_area(area, index).intersect(Rect::new(0, 0, size.0 as i32, size.1 as i32));
-            areas[index] = level_area;
+            *kept_area = level_area;
             let previous = if index == 0
                 && let Some(blur) = self.blur.as_mut()
                 && !blur.retained.is_empty()
@@ -124,7 +127,7 @@ impl Draw<'_> {
             self.bind_source(down, from.0);
             self.push(bytemuck::bytes_of(&pass(
                 size,
-                texel(from.1, 1.0),
+                texel(from.1, blurring.spread),
                 level_area,
                 [0.0; 4],
                 None,
@@ -133,11 +136,11 @@ impl Draw<'_> {
             self.barrier(image, &ATTACHMENT, &SAMPLED);
             from = (view, size);
         }
-        for index in (levels.start..levels.end - 1).rev() {
+        for index in (first..blurring.levels - 1).rev() {
             let BlurFrame { image, view, size } = self.blur_frame(index);
             let level = index + 1;
             let needed = kept
-                .grow(upsampled_reach(level))
+                .grow(blurring.widened(upsampled_reach(level)))
                 .scale_down(1 << level)
                 .grow(2)
                 .intersect(areas[index]);
@@ -146,7 +149,7 @@ impl Draw<'_> {
             self.bind_source(up, from.0);
             self.push(bytemuck::bytes_of(&pass(
                 size,
-                texel(from.1, 0.5),
+                texel(from.1, 0.5 * blurring.spread),
                 needed,
                 [0.0; 4],
                 None,
@@ -185,7 +188,7 @@ impl Draw<'_> {
         let level = &blur.levels[0];
         let (level_view, level_size) = (level.view, level.size);
         match glass.material {
-            Material::Rina if stale.is_empty() && glass.frost >= 1.0 => {
+            Material::Rina if stale.is_empty() && glass.material.veils(glass.frost) => {
                 self.draw_rina(level_view, level_view, level_size, glass, pieces);
             }
             Material::Rina => {
@@ -239,11 +242,11 @@ impl Draw<'_> {
         let reach = glass.material.reach(glass.frost);
         self.barrier(image, &ATTACHMENT, &SAMPLED);
         self.blur_chain(
-            view,
-            size,
+            (view, size),
             kept.grow(reach).intersect(full),
             kept,
-            0..glass.material.levels(),
+            0,
+            glass.material.blurring(glass.frost),
         );
         self.barrier(image, &SAMPLED, &ATTACHMENT);
         self.begin(view, size, region, None);

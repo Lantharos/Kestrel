@@ -176,6 +176,7 @@ impl State {
             crop_offset: (0, 0),
             glass: Some(ElementGlass {
                 material: self.glass_choice.material,
+                frost: self.glass_choice.rina_frost,
                 wallpaper: self.wallpaper_glass(),
                 scheme: None,
                 pieces: vec![GlassPiece {

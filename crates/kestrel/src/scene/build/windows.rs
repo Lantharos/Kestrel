@@ -207,6 +207,7 @@ impl State {
             element.look = Some(look);
             if let Some(glass) = &mut element.glass {
                 look.fill_corners(&mut glass.pieces);
+                glass.frost = self.glass_choice.window_frost;
             }
         }
         if see_through && let Some(first) = elements.get_mut(start) {
@@ -225,6 +226,7 @@ impl State {
                 None => {
                     first.glass = Some(ElementGlass {
                         material: self.glass_choice.material,
+                        frost: self.glass_choice.window_frost,
                         wallpaper,
                         scheme: None,
                         pieces: vec![piece],

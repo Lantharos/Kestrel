@@ -17,6 +17,7 @@ const POWER_PROFILES: Service = Service {
 pub(crate) struct GlassChoice {
     pub(crate) material: Material,
     pub(crate) rina_frost: f32,
+    pub(crate) window_frost: f32,
     pub(crate) blurs_wallpaper: bool,
     pub(crate) wallpaper_on_power_saver: bool,
 }
@@ -45,16 +46,18 @@ fn power_saver(properties: &Properties) -> bool {
 impl Settings {
     pub(crate) fn glass(&self) -> GlassChoice {
         let value = |key: &str| self.value(SCHEMA, key);
+        let frost = |key: &str| match value(key) {
+            Some(Variant::F64(frost)) => frost.clamp(0.0, 1.0) as f32,
+            _ => 0.0,
+        };
         GlassChoice {
             material: match value("material") {
                 Some(Variant::Str(nick)) if nick == "maris" => Material::Maris,
                 Some(Variant::Str(nick)) if nick == "rina" => Material::Rina,
                 _ => Material::Luca,
             },
-            rina_frost: match value("rina-frost") {
-                Some(Variant::F64(frost)) => frost.clamp(0.0, 1.0) as f32,
-                _ => 0.0,
-            },
+            rina_frost: frost("rina-frost"),
+            window_frost: frost("rina-window-frost"),
             blurs_wallpaper: !matches!(value("blurs"), Some(Variant::Str(nick)) if nick == "everything"),
             wallpaper_on_power_saver: !matches!(
                 value("wallpaper-on-power-saver"),

@@ -15,8 +15,10 @@ const SAMPLED: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 );
 const LUCA_LEVELS: usize = 4;
 pub(in crate::render) const MAX_LEVELS: usize = 5;
-const LUCA_REACH: i32 = 64;
-pub(crate) const WIDEST_REACH: i32 = LUCA_REACH * 2;
+const WIDEST_SPREAD: f32 = 1.45;
+const READ_SPREAD: f32 = 1.83;
+const READ_SOFTNESS: f32 = 1.05;
+const SHARPEST_FROST: f32 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Material {
@@ -26,20 +28,60 @@ pub(crate) enum Material {
 }
 
 impl Material {
-    pub(crate) fn levels(self) -> usize {
-        match self {
+    pub(crate) fn blurring(self, frost: f32) -> Blurring {
+        let levels = match self {
+            Self::Luca => LUCA_LEVELS,
             Self::Maris => MAX_LEVELS,
-            Self::Luca | Self::Rina => LUCA_LEVELS,
+            Self::Rina => return Blurring::frosting(frost),
+        };
+        Blurring {
+            levels,
+            spread: 1.0,
         }
     }
 
     pub(crate) fn reach(self, frost: f32) -> i32 {
         match self {
-            Self::Luca => LUCA_REACH,
-            Self::Maris => WIDEST_REACH,
-            Self::Rina if frost > 0.0 => LUCA_REACH,
-            Self::Rina => 0,
+            Self::Rina if frost <= 0.0 => 0,
+            _ => self.blurring(frost).reach(),
         }
+    }
+
+    /// Whether only blurred pictures show through, so nothing needs a sharp one.
+    pub(crate) fn veils(self, frost: f32) -> bool {
+        self != Self::Rina || frost * SHARPEST_FROST >= 1.0
+    }
+}
+
+/// How far glass blurs: through how many halved pictures, and how far apart each is read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Blurring {
+    pub(crate) levels: usize,
+    pub(crate) spread: f32,
+}
+
+impl Blurring {
+    /// The blur `frost` times as wide as Luca's, through the fewest pictures that stay smooth.
+    fn frosting(frost: f32) -> Self {
+        let halvings = |levels: usize| (4.0_f32.powi(levels as i32) - 1.0) / 3.0;
+        let wanted = frost * frost * (READ_SPREAD + READ_SOFTNESS) * halvings(LUCA_LEVELS);
+        let spread =
+            |levels| ((wanted / halvings(levels) - READ_SOFTNESS).max(0.0) / READ_SPREAD).sqrt();
+        let levels = (1..LUCA_LEVELS)
+            .find(|&levels| spread(levels) <= WIDEST_SPREAD)
+            .unwrap_or(LUCA_LEVELS);
+        Self {
+            levels,
+            spread: spread(levels),
+        }
+    }
+
+    pub(crate) fn reach(self) -> i32 {
+        self.widened(4 << self.levels)
+    }
+
+    pub(crate) fn widened(self, length: i32) -> i32 {
+        (length as f32 * self.spread.max(1.0)).ceil() as i32
     }
 }
 
@@ -118,7 +160,7 @@ impl BlurImages {
         for item in items {
             if let Some(pane) = &item.glass {
                 glass = true;
-                backdrop |= pane.material == Material::Rina && pane.frost < 1.0 && !pane.wallpaper;
+                backdrop |= !pane.material.veils(pane.frost) && !pane.wallpaper;
             }
             let Some(effect) = item
                 .effect

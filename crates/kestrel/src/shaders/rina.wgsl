@@ -59,6 +59,7 @@ const EDGE_SHADOW: f32 = 0.7;
 const EDGE_GLOW: f32 = 0.5;
 const SHADOW: f32 = 0.3;
 const NOISE: f32 = 0.1;
+const SHARPEST_FROST: f32 = 16.0;
 
 struct Rim {
     shift: vec2<f32>,
@@ -167,13 +168,14 @@ fn dispersed(at: vec2<f32>, split: vec2<f32>) -> vec4<f32> {
 }
 
 fn transmitted(at: vec2<f32>, split: vec2<f32>) -> vec4<f32> {
+    let veil = min(rina.frost * SHARPEST_FROST, 1.0);
     var color = vec4<f32>(0.0);
-    if rina.frost < 1.0 {
+    if veil < 1.0 {
         color = dispersed(at, split);
     }
-    if rina.frost > 0.0 {
+    if veil > 0.0 {
         let blurred = kawase_up(frosted, backdrop_sampler, bounded(at), rina.texel);
-        color = mix(color, blurred, rina.frost);
+        color = mix(color, blurred, veil);
     }
     return color;
 }

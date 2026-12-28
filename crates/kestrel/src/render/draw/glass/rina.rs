@@ -58,7 +58,13 @@ impl Draw<'_> {
         let source = if glass.frost > 0.0 && !cached_frost {
             let area = slab.grow(Material::Rina.reach(glass.frost)).intersect(full);
             self.barrier(image, &ATTACHMENT, &SAMPLED);
-            self.blur_chain(view, size, area, visible_slab, 0..Material::Rina.levels());
+            self.blur_chain(
+                (view, size),
+                area,
+                visible_slab,
+                0,
+                Material::Rina.blurring(glass.frost),
+            );
             &SAMPLED
         } else {
             &ATTACHMENT
@@ -68,7 +74,7 @@ impl Draw<'_> {
             .as_ref()
             .expect("glass frames create blur images first");
         let (level, level_size) = (blur.levels[0].view, blur.levels[0].size);
-        let clear = if glass.frost < 1.0 {
+        let clear = if !Material::Rina.veils(glass.frost) {
             let backdrop = blur
                 .backdrop
                 .as_ref()
@@ -115,7 +121,10 @@ impl Draw<'_> {
             self.scissor(rect);
             self.push(bytemuck::bytes_of(&RinaPass {
                 output: [size.0 as f32, size.1 as f32],
-                texel: texel(level_size, 0.5),
+                texel: texel(
+                    level_size,
+                    0.5 * Material::Rina.blurring(glass.frost).spread,
+                ),
                 destination: Area::of(rect).array(),
                 shade: [
                     dim * SHADING,

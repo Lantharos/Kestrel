@@ -9,11 +9,12 @@ const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw(),
 );
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Frosting {
     pub(crate) clear: bool,
     pub(crate) luca: bool,
     pub(crate) maris: bool,
+    pub(crate) rina: [f32; 2],
 }
 
 impl Frosting {
@@ -28,11 +29,18 @@ impl Frosting {
                 maris: true,
                 ..self
             },
-            Material::Rina => Self {
-                clear: true,
-                luca: self.luca || frost > 0.0,
-                ..self
-            },
+            Material::Rina => {
+                let [first, second] = self.rina;
+                Self {
+                    clear: true,
+                    rina: match frost {
+                        _ if frost == first || frost == second => self.rina,
+                        _ if first == 0.0 => [frost, second],
+                        _ => [first, frost],
+                    },
+                    ..self
+                }
+            }
         }
     }
 }
@@ -48,6 +56,7 @@ pub(crate) struct Frosted {
     pub(crate) clear: Option<Level>,
     pub(crate) luca: Option<Level>,
     pub(crate) maris: Option<Level>,
+    pub(crate) rina: Vec<(f32, Level)>,
     pub(crate) stale: bool,
 }
 
@@ -75,10 +84,30 @@ impl Frosted {
                 _ => {}
             }
         }
+        let unwanted = self
+            .rina
+            .extract_if(.., |(frost, _)| !frosting.rina.contains(frost));
+        retired.extend(unwanted.map(|(_, level)| level));
+        for frost in frosting.rina {
+            if frost > 0.0 && self.rina(frost).is_none() {
+                self.rina
+                    .push((frost, Level::new(gpu, half, format, USAGE)?));
+                self.stale = true;
+            }
+        }
         Ok(())
     }
 
+    pub(crate) fn rina(&self, frost: f32) -> Option<&Level> {
+        self.rina
+            .iter()
+            .find_map(|(known, level)| (*known == frost).then_some(level))
+    }
+
     pub(crate) fn destroy(&mut self, gpu: &Gpu) {
+        for (_, level) in self.rina.drain(..) {
+            level.destroy(gpu);
+        }
         for level in [&mut self.clear, &mut self.luca, &mut self.maris] {
             if let Some(level) = level.take() {
                 level.destroy(gpu);

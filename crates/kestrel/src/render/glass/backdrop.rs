@@ -20,7 +20,7 @@ struct Layer {
 #[derive(Clone, PartialEq)]
 pub(in crate::render) struct Backdrop {
     area: Rect,
-    material: Material,
+    glass: (Material, f32),
     clear: [f32; 4],
     shadow: Option<ShadowDraw>,
     layers: Vec<Layer>,
@@ -31,7 +31,7 @@ impl Backdrop {
         textures: &Textures,
         below: &[DrawItem],
         shadow: Option<ShadowDraw>,
-        material: Material,
+        glass: (Material, f32),
         (area, reach): (Rect, Rect),
         clear: [f32; 4],
     ) -> Option<Self> {
@@ -61,7 +61,7 @@ impl Backdrop {
         }
         Some(Self {
             area,
-            material,
+            glass,
             clear,
             shadow,
             layers,

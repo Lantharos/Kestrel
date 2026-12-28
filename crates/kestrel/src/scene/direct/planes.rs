@@ -56,7 +56,7 @@ impl State {
             .iter()
             .filter_map(|element| {
                 let glass = element.glass.as_ref().filter(|glass| !glass.wallpaper)?;
-                let reach = glass.material.reach(self.glass_choice.rina_frost);
+                let reach = glass.material.reach(glass.frost);
                 Some(element.bounds().grow(reach))
             })
             .collect();

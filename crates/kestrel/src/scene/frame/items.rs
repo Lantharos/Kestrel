@@ -187,7 +187,7 @@ impl State {
                             blend,
                             opacity: element.motion.opacity,
                             scale,
-                            frost: self.glass_choice.rina_frost,
+                            frost: glass.frost,
                         }
                     }),
                     shape,
