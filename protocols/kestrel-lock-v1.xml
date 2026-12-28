@@ -43,8 +43,12 @@
         the client unlocks it. If the client goes away before unlocking, the
         compositor covers the session again.
 
-        A client that holds no session lock, or whose lock isn't locked
-        yet, is ignored.
+        After someone signs in, the login screen's last picture stays on the
+        displays until the desktop shell sends this, once it has drawn what
+        should be seen first, or for five seconds.
+
+        Any other client that holds no session lock, or whose lock isn't
+        locked yet, is ignored.
       </description>
     </request>
 

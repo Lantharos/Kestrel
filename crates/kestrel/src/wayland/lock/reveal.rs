@@ -41,7 +41,12 @@ impl Dispatch<KestrelLockManagerV1, ()> for State {
             .get_data::<ClientState>()
             .is_some_and(|data| data.trust.shell);
         match request {
-            kestrel_lock_manager_v1::Request::Reveal => state.reveal_session(&client.id()),
+            kestrel_lock_manager_v1::Request::Reveal => {
+                if shell {
+                    state.finish_handoff();
+                }
+                state.reveal_session(&client.id());
+            }
             kestrel_lock_manager_v1::Request::ShowOverLock { surface } if shell => {
                 state.show_over_lock(&surface.id());
             }

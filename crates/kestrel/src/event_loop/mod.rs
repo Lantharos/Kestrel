@@ -297,7 +297,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 CUSTOM_LAYOUTS => state.input_sources.custom_layouts_changed(),
                 COMPOSE => state.compose_file_changed(),
                 ORIENTATION => state.orientation_sensed(),
-                crate::poller::WALLPAPER => state.handoff.expire(&mut state.outputs),
+                crate::poller::WALLPAPER => state.tick_handoff(),
                 PROFILES => state.color.profiles_changed(),
                 POWER_PROFILE => state.power_profile_changed(),
                 PALETTE => state.palette_changed(),
