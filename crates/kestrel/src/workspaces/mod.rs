@@ -299,6 +299,7 @@ impl State {
         if let Some(&target) = self.workspaces.ids.get(index)
             && target != self.workspaces.active
         {
+            self.dismiss_grabbed_popups();
             let from = self.workspaces.active_index();
             self.workspaces.moving = None;
             self.workspaces.active = target;

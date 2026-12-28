@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_window_manager_v1" version="3">
+  <interface name="kestrel_window_manager_v1" version="4">
     <description summary="window placement and popup input">
       Lets a client keep a toplevel out of the desktop's window lists, such as
       the taskbar and the window switcher, and keep it above other windows.
@@ -64,6 +64,18 @@
         with a different kind of parent.
       </description>
       <arg name="popup" type="object" interface="xdg_popup"/>
+    </request>
+
+    <request name="yield_grab" since="4">
+      <description summary="give a popup's grab up while it closes">
+        A popup that yields keeps showing, but the keyboard goes back to what
+        had it before and presses elsewhere no longer count as being outside
+        it. Clients yield while a popup plays its closing animation, and take
+        the grab back if it opens again before the animation ended.
+        This has no effect on popups without a grab.
+      </description>
+      <arg name="popup" type="object" interface="xdg_popup"/>
+      <arg name="yielding" type="uint" summary="1 to give the grab up, 0 to take it back"/>
     </request>
   </interface>
 

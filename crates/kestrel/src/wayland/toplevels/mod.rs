@@ -40,8 +40,8 @@ pub(crate) fn create_globals(display: &DisplayHandle, permitted: &Permitted) {
     display.create_global::<State, semantics::AdlerSemanticsV1, ()>(1, ());
     display.create_global::<State, XdgToplevelIconManagerV1, ()>(1, ());
     display.create_global::<State, KestrelDecorationManagerV1, ()>(2, ());
-    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(3, ());
-    display.create_global::<State, KestrelWindowManagerV1, ()>(3, ());
+    display.create_global::<State, KestrelWindowPreviewManagerV1, ()>(4, ());
+    display.create_global::<State, KestrelWindowManagerV1, ()>(4, ());
     display.create_global::<State, KestrelWindowOverlapManagerV1, ()>(1, ());
 }
 

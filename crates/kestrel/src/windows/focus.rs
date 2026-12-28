@@ -9,7 +9,7 @@ impl Windows {
             .popups
             .iter()
             .rev()
-            .find(|popup| popup.grabbed && popup.mapped)
+            .find(|popup| popup.holds_input())
             .map(|popup| &popup.surface);
         popup.or_else(|| self.exclusive_layer())
     }
@@ -120,6 +120,7 @@ impl State {
     }
 
     pub(crate) fn activate_window(&mut self, id: &ObjectId) {
+        self.dismiss_grabbed_popups();
         self.come_to_workspace(id);
         self.raise_snap_group(id);
         let Some(window) = self.windows.window_mut(id) else {

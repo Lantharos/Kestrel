@@ -81,6 +81,7 @@ impl Workspaces {
 
 impl State {
     fn grab_slide(&mut self) -> f32 {
+        self.dismiss_grabbed_popups();
         let epsilon = self.slide_epsilon();
         let active = self.workspaces.active_index() as f32;
         let position = self

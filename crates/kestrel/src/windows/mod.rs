@@ -204,12 +204,17 @@ pub(crate) struct Popup {
     pub(crate) mapped: bool,
     pub(crate) grabbed: bool,
     pub(crate) handles_parent_press: bool,
+    pub(crate) yields: bool,
     pub(crate) agent_grab: bool,
     pub(crate) shared_grab: bool,
     pub(crate) dismissed: bool,
 }
 
 impl Popup {
+    pub(crate) fn holds_input(&self) -> bool {
+        self.grabbed && self.mapped && !self.yields
+    }
+
     pub(crate) fn apply_placement(&mut self, acked: u32) -> bool {
         let Some(index) = self
             .pending_placements

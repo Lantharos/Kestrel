@@ -281,6 +281,15 @@ impl State {
         self.damaged = true;
     }
 
+    pub(crate) fn yield_popup(&mut self, id: &ObjectId, yielding: bool) {
+        if let Some(popup) = self.windows.popup_mut(id)
+            && popup.yields != yielding
+        {
+            popup.yields = yielding;
+            self.refocus();
+        }
+    }
+
     fn unmap_popup(&mut self, id: &ObjectId) {
         self.dismiss_popups_above(id);
         if let Some(popup) = self.windows.popup_mut(id) {
@@ -322,8 +331,7 @@ impl State {
             .iter()
             .rev()
             .find(|popup| {
-                popup.grabbed
-                    && popup.mapped
+                popup.holds_input()
                     && popup.parent.as_ref() == Some(layer)
                     && popup.surface.same_client_as(layer)
             })
@@ -347,7 +355,7 @@ impl State {
             .windows
             .popups
             .iter()
-            .filter(|popup| popup.grabbed && popup.mapped)
+            .filter(|popup| popup.holds_input())
             .map(|popup| popup.surface.clone())
             .collect();
         for id in grabbed.iter().rev() {

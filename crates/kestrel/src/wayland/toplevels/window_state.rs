@@ -70,6 +70,13 @@ impl Dispatch<KestrelWindowManagerV1, ()> for State {
                 }
                 return;
             }
+            Request::YieldGrab { popup, yielding } => {
+                let surface = popup
+                    .data::<ObjectId>()
+                    .expect("every popup knows its surface");
+                state.yield_popup(surface, yielding != 0);
+                return;
+            }
             Request::GetWindowState { id, toplevel } => (id, toplevel),
             _ => return,
         };

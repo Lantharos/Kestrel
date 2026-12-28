@@ -37,7 +37,7 @@ impl LayerState {
             && self.exclusive_edge() == Some(BOTTOM)
     }
 
-    fn exclusive_edge(&self) -> Option<u32> {
+    pub(crate) fn exclusive_edge(&self) -> Option<u32> {
         if self.exclusive_edge != 0 {
             return Some(self.exclusive_edge);
         }

@@ -138,7 +138,7 @@ impl State {
             .windows
             .popups
             .iter()
-            .find(|popup| popup.grabbed && popup.mapped)
+            .find(|popup| popup.holds_input())
             .map(|popup| popup.surface.clone());
         let dismissed = grabbing_client.is_some_and(|popup| {
             !popup.same_client_as(&focus) || self.windows.popup(&surface).is_none()
