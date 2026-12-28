@@ -6,8 +6,8 @@ mod lens;
 pub(crate) use blur::Material;
 pub(super) use blur::{BlurImages, Level, MAX_LEVELS};
 pub(crate) use frosted::{Frosting, Wallpaper};
-pub(super) use lens::LENS_BYTES;
 pub(crate) use lens::{GlassLens, Lenses, MOST_LENSES};
+pub(super) use lens::{LENS_BYTES, Strip};
 
 use crate::Error;
 use crate::rect::Rect;

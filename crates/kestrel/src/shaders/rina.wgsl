@@ -9,9 +9,9 @@ struct Rina {
     round: f32,
     frost: f32,
     scale: f32,
-    lenses: u32,
-    softness: f32,
+    lenses: vec2<u32>,
     axis: vec2<f32>,
+    softness: f32,
     wallpaper_shift: f32,
     tip: f32,
     wallpaper_stretch: f32,
@@ -31,7 +31,7 @@ var<immediate> rina: Rina;
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var backdrop_sampler: sampler;
 @group(0) @binding(2) var frosted: texture_2d<f32>;
-@group(0) @binding(3) var<uniform> lenses: array<Lens, 16>;
+@group(0) @binding(3) var<uniform> lenses: array<Lens, 64>;
 
 struct RinaOut {
     @builtin(position) position: vec4<f32>,
@@ -116,7 +116,7 @@ fn rim(p: vec2<f32>, half_size: vec2<f32>, radius: f32, edge: Outline, strength:
 }
 
 fn control_rim(position: vec2<f32>) -> Rim {
-    for (var index = 0u; index < rina.lenses; index++) {
+    for (var index = rina.lenses.x; index < rina.lenses.y; index++) {
         let clip = lenses[index].clip;
         if any(position < clip.xy) || any(position > clip.zw) {
             continue;

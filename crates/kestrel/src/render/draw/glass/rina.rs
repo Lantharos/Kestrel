@@ -3,7 +3,7 @@ use ash::vk;
 use crate::rect::{Area, Rect};
 use crate::render::draw::glass::{GlassCut, RELEASED, texel};
 use crate::render::draw::{ATTACHMENT, Access, Draw, SAMPLED, access};
-use crate::render::glass::LENS_BYTES;
+use crate::render::glass::{LENS_BYTES, Strip};
 use crate::render::pipeline::RinaPass;
 use crate::render::{GlassDraw, GlassDrop, Lenses, Material};
 
@@ -100,15 +100,18 @@ impl Draw<'_> {
         let size = self.size;
         let (bridge, axis) = glass.drop.map(GlassDrop::geometry).unwrap_or_default();
         let slab = glass.slab();
-        let lenses = glass.staged.expect("Rina glass stages its lenses");
+        let lenses = glass.staged.as_ref().expect("Rina glass stages its lenses");
         self.bind_rina(backdrop, frost, lenses);
         let [dim, lift, saturation] = glass.shade;
         let (radius, round) = match glass.drop {
             Some(_) => (glass.pieces[0].radius, glass.pieces[0].round.into()),
             None => slab_shape(pieces),
         };
-        for piece in pieces.iter().filter(|piece| piece.shade.is_none()) {
-            let rect = piece.rect;
+        let strips = pieces
+            .iter()
+            .filter(|piece| piece.shade.is_none())
+            .flat_map(|piece| lenses.strips(piece.rect));
+        for Strip { rect, first, count } in strips {
             self.scissor(rect);
             self.push(bytemuck::bytes_of(&RinaPass {
                 output: [size.0 as f32, size.1 as f32],
@@ -126,7 +129,7 @@ impl Draw<'_> {
                 round,
                 frost: glass.frost,
                 scale: glass.scale,
-                lenses: lenses.count,
+                lenses: [first, first + count],
                 softness: softness(glass),
                 wallpaper_shift: glass.wallpaper_shift,
                 wallpaper_stretch: glass.wallpaper_stretch,
@@ -136,7 +139,7 @@ impl Draw<'_> {
         }
     }
 
-    fn bind_rina(&mut self, backdrop: vk::ImageView, frost: vk::ImageView, lenses: Lenses) {
+    fn bind_rina(&mut self, backdrop: vk::ImageView, frost: vk::ImageView, lenses: &Lenses) {
         self.bind_pipeline(self.renderer.pipelines.rina);
         let device = &self.renderer.gpu.device;
         let pipelines = &self.renderer.pipelines;

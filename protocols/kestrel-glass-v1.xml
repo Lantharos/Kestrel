@@ -167,7 +167,7 @@
         strongly it bends in thousandths, 1000 being fully. A lens bends what
         the glass shows along its own bevel, shaped by its corners and cut
         off outside its clip, with the same pull, fringe and glint as the
-        glass's edge. Up to 16 entries count, and only while the material is
+        glass's edge. Up to 64 entries count, and only while the material is
         Rina. Like the blur region, this is double-buffered and applied on
         the next wl_surface.commit. The default is no lenses.
       </description>
