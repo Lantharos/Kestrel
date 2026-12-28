@@ -76,7 +76,7 @@ fn next_cascade(area: Rect, others: &[Rect], size: (i32, i32)) -> (i32, i32) {
 }
 
 impl Window {
-    fn size_within(&self, frame: Rect, area: Rect) -> (i32, i32) {
+    pub(super) fn size_within(&self, frame: Rect, area: Rect) -> (i32, i32) {
         let bar = self.framed_bar_height();
         if frame.width() > area.width() || frame.height() + bar > area.height() {
             self.constrained(

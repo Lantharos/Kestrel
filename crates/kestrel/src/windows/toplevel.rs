@@ -106,11 +106,15 @@ impl State {
             return;
         };
         let bar = window.bar_height();
-        let outer = (size.0, size.1 + bar);
         let (output, covered) = self.window_rects(window);
         let usable = self.opening_area(window, size);
-        let placed = self.place_new(window, outer, usable);
-        let large = self.wants_auto_maximize(window, outer, usable);
+        let large = self.wants_auto_maximize(window, (size.0, size.1 + bar), usable);
+        let fitted = if window.maximized || window.fullscreen || large {
+            size
+        } else {
+            window.size_within(Rect::new(0, 0, size.0, size.1), usable)
+        };
+        let placed = self.place_new(window, (fitted.0, fitted.1 + bar), usable);
         let maximize = matches!(window.shell, Shell::X11(id) if self.xwayland.opens_maximized(id));
         let Some(index) = self
             .windows
@@ -128,11 +132,17 @@ impl State {
         } else if window.maximized {
             (covered.x0, covered.y0 + bar)
         } else if let Some(position) = window.requested.take() {
-            super::place::fit_position(usable, position, size, bar)
+            super::place::fit_position(usable, position, fitted, bar)
         } else {
             (placed.0, placed.1 + bar)
         };
+        if fitted != size {
+            window.size = fitted;
+        }
         self.windows.stack.push(window);
+        if fitted != size {
+            self.configure_window(id);
+        }
         self.adopt_window(id);
         self.list_window(id);
         self.animate(id, Kind::Open);
@@ -219,6 +229,14 @@ impl State {
 
     pub(crate) fn configure_window(&mut self, id: &ObjectId) {
         let serial = self.next_serial();
+        let bounds = self
+            .windows
+            .window(id)
+            .filter(|window| !window.configured)
+            .map(|window| {
+                let usable = self.opening_area(window, window.size);
+                (usable.width(), usable.height() - window.bar_height())
+            });
         let Some(window) = self.windows.window_mut(id) else {
             return;
         };
@@ -270,6 +288,11 @@ impl State {
             toplevel,
         } = &window.shell
         {
+            if let Some((width, height)) = bounds
+                && toplevel.version() >= 4
+            {
+                toplevel.configure_bounds(width, height);
+            }
             toplevel.configure(window.size.0, window.size.1, states);
             xdg_surface.configure(serial);
         }
