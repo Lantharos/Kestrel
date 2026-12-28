@@ -27,6 +27,7 @@ pub(crate) struct LayerState {
     pub(crate) exclusive_edge: u32,
     pub(crate) margin: [i32; 4],
     pub(crate) keyboard: u32,
+    pub(crate) acked: u32,
 }
 
 impl LayerState {
@@ -92,6 +93,24 @@ impl LayerState {
             bottom,
         );
         Rect::new(x, y, width, height)
+    }
+}
+
+impl LayerSurface {
+    /// Moves to where the size drawn since `acked` belongs, so a surface never shows its old size
+    /// in its new place.
+    fn arrive(&mut self, acked: u32) -> bool {
+        let Some(index) = self.moving.iter().position(|(serial, _)| *serial == acked) else {
+            return false;
+        };
+        let (_, origin) = self
+            .moving
+            .drain(..=index)
+            .next_back()
+            .expect("the range has the size that was drawn");
+        let moved = self.origin != origin;
+        self.origin = origin;
+        moved
     }
 }
 
@@ -179,8 +198,19 @@ impl State {
             return;
         };
         layer.rect = rect;
-        let size = (rect.width(), rect.height());
-        if layer.configured_size != Some(size) {
+        let (size, origin) = ((rect.width(), rect.height()), (rect.x0, rect.y0));
+        let resized = layer.configured_size != Some(size);
+        if !layer.mapped {
+            layer.moving.clear();
+            layer.origin = origin;
+        } else if resized {
+            layer.moving.push((serial, origin));
+        } else if let Some((_, target)) = layer.moving.last_mut() {
+            *target = origin;
+        } else {
+            layer.origin = origin;
+        }
+        if resized {
             layer.configured_size = Some(size);
             layer
                 .resource
@@ -233,7 +263,12 @@ impl State {
         };
         layer.output = chosen.or(layer.output);
         let state = state.unwrap_or(layer.current);
-        let changed = layer.current != state || !layer.committed;
+        let acked = LayerState {
+            acked: state.acked,
+            ..layer.current
+        };
+        let changed = acked != state || !layer.committed;
+        let moved = layer.arrive(state.acked);
         layer.current = state;
         layer.committed = true;
         let was_mapped = layer.mapped;
@@ -259,6 +294,8 @@ impl State {
         }
         if changed || mapped_changed {
             self.arrange();
+        }
+        if changed || mapped_changed || moved {
             self.refocus();
         }
         self.damaged = true;

@@ -91,6 +91,8 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for State {
             current: requested,
             rect: Rect::default(),
             configured_size: None,
+            origin: (0, 0),
+            moving: Vec::new(),
             committed: false,
             mapped: false,
             passive,
@@ -146,6 +148,7 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for State {
                 }
             }
             Request::SetExclusiveZone { zone } if !passive => requested.exclusive_zone = zone,
+            Request::AckConfigure { serial } => requested.acked = serial,
             Request::SetExclusiveEdge { edge } => {
                 requested.exclusive_edge = match edge {
                     WEnum::Value(edge) => edge.bits(),

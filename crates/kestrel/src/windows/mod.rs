@@ -242,6 +242,9 @@ pub(crate) struct LayerSurface {
     pub(crate) current: LayerState,
     pub(crate) rect: Rect,
     pub(crate) configured_size: Option<(i32, i32)>,
+    pub(crate) origin: (i32, i32),
+    /// Where it goes once it's drawn at a new size, by the serial it was asked with.
+    pub(crate) moving: Vec<(u32, (i32, i32))>,
     pub(crate) committed: bool,
     pub(crate) mapped: bool,
     pub(crate) passive: bool,
@@ -322,7 +325,7 @@ impl Windows {
             return Some(unmanaged.position);
         }
         let layer = self.layers.iter().find(|layer| layer.surface == *surface)?;
-        layer.mapped.then_some((layer.rect.x0, layer.rect.y0))
+        layer.mapped.then_some(layer.origin)
     }
 
     pub(crate) fn surface_origin(&self, surface: &ObjectId) -> Option<(i32, i32)> {
