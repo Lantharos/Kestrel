@@ -7,6 +7,7 @@ macro_rules! protocols {
     )*};
     (@module $name:ident, $file:tt, $extras:tt) => {
         pub mod $name {
+            const _: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $file));
             protocols!(@side "client", client, wayland_client, generate_client_code, $file, $extras);
             protocols!(@side "server", server, wayland_server, generate_server_code, $file, $extras);
         }
