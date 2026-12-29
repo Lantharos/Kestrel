@@ -104,14 +104,11 @@ impl Frosted {
             .find_map(|(known, level)| (*known == frost).then_some(level))
     }
 
-    pub(crate) fn destroy(&mut self, gpu: &Gpu) {
-        for (_, level) in self.rina.drain(..) {
-            level.destroy(gpu);
-        }
-        for level in [&mut self.clear, &mut self.luca, &mut self.maris] {
-            if let Some(level) = level.take() {
-                level.destroy(gpu);
-            }
-        }
+    pub(crate) fn into_levels(self) -> impl Iterator<Item = Level> {
+        let rina = self.rina.into_iter().map(|(_, level)| level);
+        [self.clear, self.luca, self.maris]
+            .into_iter()
+            .flatten()
+            .chain(rina)
     }
 }

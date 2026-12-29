@@ -54,23 +54,35 @@ impl View {
         oriented(self.transform, self.size)
     }
 
+    fn take_canvases(&mut self) -> Vec<Level> {
+        self.canvas
+            .take()
+            .into_iter()
+            .chain(self.capture.take().map(|(canvas, _)| canvas))
+            .chain(
+                self.blur
+                    .take()
+                    .into_iter()
+                    .flat_map(BlurImages::into_levels),
+            )
+            .collect()
+    }
+
     pub(crate) fn clear(&mut self, gpu: &Gpu, retired: &mut Vec<u32>) {
         self.releases = None;
         for mut target in self.targets.drain(..) {
             retired.push(target.id);
             target.destroy(gpu);
         }
-        if let Some(blur) = self.blur.take() {
-            blur.destroy(gpu);
+        for level in self.take_canvases().iter().chain(&self.composition.take()) {
+            level.destroy(gpu);
         }
-        if let Some((canvas, _)) = self.capture.take() {
-            canvas.destroy(gpu);
-        }
-        if let Some(composition) = self.composition.take() {
-            composition.destroy(gpu);
-        }
-        if let Some(canvas) = self.canvas.take() {
-            canvas.destroy(gpu);
+        self.forget_frames();
+    }
+
+    fn forget_frames(&mut self) {
+        for target in &mut self.targets {
+            target.rendered = None;
         }
         self.history = DamageHistory::default();
         self.last_recolor = 0;
@@ -102,9 +114,19 @@ impl Renderer {
         if view.size == size && view.transform == transform {
             return Ok(());
         }
-        self.gpu.wait_idle()?;
+        let resized = view.size != size;
+        if resized {
+            self.gpu.wait_idle()?;
+        }
         let view = self.views.get_mut(&id).expect("outputs keep their view");
-        view.clear(&self.gpu, &mut self.retired);
+        if resized {
+            view.clear(&self.gpu, &mut self.retired);
+        } else {
+            let canvases = view.take_canvases();
+            self.retired_levels
+                .extend(canvases.into_iter().map(|canvas| (self.serial, canvas)));
+            view.forget_frames();
+        }
         view.size = size;
         view.transform = transform;
         Ok(())

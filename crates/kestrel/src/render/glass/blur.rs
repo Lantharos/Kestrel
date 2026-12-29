@@ -218,15 +218,11 @@ impl BlurImages {
         Ok(())
     }
 
-    pub(crate) fn destroy(mut self, gpu: &Gpu) {
-        for level in self
-            .levels
-            .iter()
-            .chain(&self.backdrop)
-            .chain(self.filters.values().map(|filter| &filter.level))
-        {
-            level.destroy(gpu);
-        }
-        self.frosted.destroy(gpu);
+    pub(crate) fn into_levels(self) -> impl Iterator<Item = Level> {
+        self.levels
+            .into_iter()
+            .chain(self.backdrop)
+            .chain(self.filters.into_values().map(|filter| filter.level))
+            .chain(self.frosted.into_levels())
     }
 }
