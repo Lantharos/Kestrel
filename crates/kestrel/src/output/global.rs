@@ -74,10 +74,6 @@ impl Output {
         if output.version() >= 2 {
             output.scale(self.integer_scale());
         }
-        if output.version() >= 4 {
-            output.name(self.info.name.clone());
-            output.description(format!("{} {}", self.info.make, self.info.model));
-        }
         if output.version() >= 2 {
             output.done();
         }
@@ -107,6 +103,10 @@ impl GlobalDispatch<WlOutput, u32> for State {
         let Some(output) = state.output_mut(*key) else {
             return;
         };
+        if resource.version() >= 4 {
+            resource.name(output.info.name.clone());
+            resource.description(format!("{} {}", output.info.make, output.info.model));
+        }
         output.describe(&resource, x11_scale);
         output.resources.push(resource.clone());
         for surface in state.surfaces.values() {
