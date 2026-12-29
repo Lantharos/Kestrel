@@ -23,7 +23,7 @@
     DEALINGS IN THE SOFTWARE.
   </copyright>
 
-  <interface name="kestrel_window_manager_v1" version="4">
+  <interface name="kestrel_window_manager_v1" version="5">
     <description summary="window placement and popup input">
       Lets a client keep a toplevel out of the desktop's window lists, such as
       the taskbar and the window switcher, and keep it above other windows.
@@ -79,7 +79,7 @@
     </request>
   </interface>
 
-  <interface name="kestrel_window_state_v1" version="2">
+  <interface name="kestrel_window_state_v1" version="5">
     <description summary="placement state of one toplevel">
       Requests take effect immediately and last until they are undone or the
       object is destroyed, which returns the toplevel to its default state.
@@ -107,6 +107,23 @@
 
     <request name="unset_keep_above">
       <description summary="stack the toplevel normally again"/>
+    </request>
+
+    <enum name="agent_use" since="5">
+      <description summary="what an agent is doing in the toplevel"/>
+      <entry name="none" value="0" summary="no agent uses the toplevel"/>
+      <entry name="using" value="1" summary="an agent shares the controls"/>
+      <entry name="paused" value="2" summary="the person took over from the agent"/>
+    </enum>
+
+    <request name="set_agent_use" since="5">
+      <description summary="say that an agent uses what the toplevel shows">
+        A display inside a window says this when an agent shares the controls
+        of a program in it. The compositor shows it above the toplevel, with
+        the key that pauses the agent or lets it continue. The client handles
+        the key itself.
+      </description>
+      <arg name="usage" type="uint" enum="agent_use"/>
     </request>
   </interface>
 </protocol>

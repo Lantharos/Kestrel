@@ -6,6 +6,7 @@ mod state;
 
 use std::os::fd::{AsFd, BorrowedFd};
 
+use kestrel_protocols::window::client::{kestrel_window_manager_v1, kestrel_window_state_v1};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_compositor, wl_seat, wl_surface};
@@ -24,6 +25,7 @@ use crate::Error;
 use crate::backend::cursor::CursorPainter;
 use crate::backend::keyboard::Keyboard;
 use crate::backend::{DisplayMode, Event, OutputInfo, Xkb};
+use crate::remote::AgentUse;
 use crate::render::{NewTarget, Presentation};
 use crate::seat::DEFAULT_SHAPE;
 use buffers::{Buffers, Dmabuf};
@@ -41,6 +43,7 @@ pub(crate) struct Host {
     preferred_formats: Vec<(u32, u64)>,
     shape: Option<u32>,
     painter: CursorPainter,
+    agent_use: Option<AgentUse>,
     pub(crate) keyboard: Keyboard,
     _compositor: wl_compositor::WlCompositor,
 }
@@ -51,6 +54,7 @@ struct HostWindow {
     buffers: Buffers,
     frame_pending: bool,
     _fractional_scale: wp_fractional_scale_v1::WpFractionalScaleV1,
+    tandem: Option<kestrel_window_state_v1::KestrelWindowStateV1>,
     _toplevel: xdg_toplevel::XdgToplevel,
     _xdg_surface: xdg_surface::XdgSurface,
 }
@@ -62,10 +66,11 @@ struct HostGlobals {
     scales: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
     dmabuf: zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
     syncobj: wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+    tandem: Option<kestrel_window_manager_v1::KestrelWindowManagerV1>,
 }
 
 impl HostWindow {
-    fn open(globals: &HostGlobals, output: u32, qh: &QueueHandle<HostState>, tandem: bool) -> Self {
+    fn open(globals: &HostGlobals, output: u32, qh: &QueueHandle<HostState>) -> Self {
         let surface = globals.compositor.create_surface(qh, ());
         let viewport = globals.viewporter.get_viewport(&surface, qh, ());
         let fractional_scale = globals.scales.get_fractional_scale(&surface, qh, output);
@@ -73,7 +78,11 @@ impl HostWindow {
         let surface_sync = globals.syncobj.get_surface(&surface, qh, ());
         let xdg_surface = globals.wm_base.get_xdg_surface(&surface, qh, output);
         let toplevel = xdg_surface.get_toplevel(qh, output);
-        if tandem {
+        let tandem = globals
+            .tandem
+            .as_ref()
+            .map(|manager| manager.get_window_state(&toplevel, qh, ()));
+        if tandem.is_some() {
             toplevel.set_title("Tandem".into());
             toplevel.set_app_id("com.lantharos.Tandem".into());
         } else {
@@ -95,6 +104,7 @@ impl HostWindow {
             ),
             frame_pending: false,
             _fractional_scale: fractional_scale,
+            tandem,
             _toplevel: toplevel,
             _xdg_surface: xdg_surface,
         }
@@ -116,6 +126,9 @@ impl Host {
         let cursor_shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1 =
             globals.bind(&qh, 1..=1, ())?;
         let _seat: wl_seat::WlSeat = globals.bind(&qh, 5..=9, ())?;
+        let tandem = physical_mm
+            .map(|_| globals.bind(&qh, 5..=5, ()))
+            .transpose()?;
         let shared = HostGlobals {
             compositor: globals.bind(&qh, 4..=6, ())?,
             wm_base: globals.bind(&qh, 1..=6, ())?,
@@ -123,14 +136,14 @@ impl Host {
             scales: globals.bind(&qh, 1..=1, ())?,
             dmabuf: globals.bind(&qh, 4..=5, ())?,
             syncobj: globals.bind(&qh, 1..=1, ())?,
+            tandem,
         };
 
-        let tandem = physical_mm.is_some();
         let mut state = HostState::new(cursor_shapes);
         state.workspace = physical_mm.map(|mm| (size, mm));
         let windows: Vec<HostWindow> = (0..outputs.max(1))
             .map(|output| {
-                let window = HostWindow::open(&shared, output, &qh, tandem);
+                let window = HostWindow::open(&shared, output, &qh);
                 state.sizings.push(Sizing::new(window.surface.id(), size));
                 window
             })
@@ -153,6 +166,7 @@ impl Host {
             preferred_formats: formats.preferred,
             shape: Some(DEFAULT_SHAPE),
             painter: CursorPainter::default(),
+            agent_use: None,
             keyboard: Keyboard::new(xkb, group)?,
             _compositor: shared.compositor,
         };
@@ -208,6 +222,24 @@ impl Host {
 
     pub(crate) fn main_device(&self) -> u64 {
         self.main_device
+    }
+
+    pub(crate) fn in_tandem_window(&self) -> bool {
+        self.state.workspace.is_some()
+    }
+
+    pub(crate) fn show_agent_use(&mut self, agent_use: Option<AgentUse>) {
+        if std::mem::replace(&mut self.agent_use, agent_use) == agent_use {
+            return;
+        }
+        let shown = match agent_use {
+            None => kestrel_window_state_v1::AgentUse::None,
+            Some(AgentUse::Using) => kestrel_window_state_v1::AgentUse::Using,
+            Some(AgentUse::Paused) => kestrel_window_state_v1::AgentUse::Paused,
+        };
+        for state in self.windows.iter().filter_map(|w| w.tandem.as_ref()) {
+            state.set_agent_use(shown);
+        }
     }
 
     fn physical_size(&self, output: u32) -> (u32, u32) {

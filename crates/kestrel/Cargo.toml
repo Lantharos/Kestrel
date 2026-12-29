@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-kestrel-protocols = { workspace = true, features = ["server"] }
+kestrel-protocols = { workspace = true, features = ["client", "server"] }
 ash.workspace = true
 bytemuck.workspace = true
 drm.workspace = true

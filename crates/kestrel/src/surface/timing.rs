@@ -68,7 +68,7 @@ pub(crate) struct Shown {
 }
 
 impl Surface {
-    fn paced(&self) -> bool {
+    pub(crate) fn paced(&self) -> bool {
         self.queue
             .front()
             .is_some_and(|commit| commit.paced(self.timing.barrier))
@@ -195,17 +195,21 @@ impl State {
             .map(|(id, _)| id.clone())
             .collect();
         for id in waiting {
-            if let Some(surface) = self.surfaces.get_mut(&id) {
-                surface.timing.barrier = false;
-                if let Some(commit) = surface
-                    .queue
-                    .front_mut()
-                    .filter(|commit| commit.target().is_some_and(|target| target <= now))
-                {
-                    commit.reach_target();
-                }
-            }
-            self.drain(&id);
+            self.release_paced(&id, now);
         }
+    }
+
+    pub(crate) fn release_paced(&mut self, id: &ObjectId, now: Duration) {
+        if let Some(surface) = self.surfaces.get_mut(id) {
+            surface.timing.barrier = false;
+            if let Some(commit) = surface
+                .queue
+                .front_mut()
+                .filter(|commit| commit.target().is_some_and(|target| target <= now))
+            {
+                commit.reach_target();
+            }
+        }
+        self.drain(id);
     }
 }

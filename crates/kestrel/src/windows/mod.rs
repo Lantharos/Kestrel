@@ -29,6 +29,7 @@ pub(crate) use popup::Positioner;
 
 use crate::output::Home;
 use crate::rect::Rect;
+use crate::remote::AgentUse;
 use crate::state::State;
 use crate::surface::{Role, RoleChange};
 use crate::wayland::toplevels::Listing;
@@ -91,6 +92,7 @@ pub(crate) struct Window {
     pub(crate) tandem: bool,
     pub(crate) tandem_home: Option<u64>,
     pub(crate) tandem_paused: bool,
+    pub(crate) agent_use: Option<AgentUse>,
     pub(crate) workspace: u64,
     pub(crate) sticky: bool,
     pub(crate) away: bool,
@@ -163,6 +165,7 @@ impl Window {
             tandem: false,
             tandem_home: None,
             tandem_paused: false,
+            agent_use: None,
             workspace: 0,
             sticky: false,
             away: false,

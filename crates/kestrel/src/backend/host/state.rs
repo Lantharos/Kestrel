@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use kestrel_protocols::window::client::{kestrel_window_manager_v1, kestrel_window_state_v1};
 use wayland_client::backend::ObjectId;
 
 use wayland_client::globals::GlobalListContents;
@@ -205,6 +206,8 @@ impl Dispatch<wl_callback::WlCallback, u32> for HostState {
 
 delegate_noop!(HostState: wl_compositor::WlCompositor);
 delegate_noop!(HostState: ignore wl_surface::WlSurface);
+delegate_noop!(HostState: kestrel_window_manager_v1::KestrelWindowManagerV1);
+delegate_noop!(HostState: kestrel_window_state_v1::KestrelWindowStateV1);
 delegate_noop!(HostState: wp_viewporter::WpViewporter);
 delegate_noop!(HostState: wp_viewport::WpViewport);
 delegate_noop!(HostState: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);

@@ -1,4 +1,5 @@
 use crate::state::State;
+use crate::windows::Window;
 use wayland_server::backend::ObjectId;
 
 impl State {
@@ -30,6 +31,24 @@ impl State {
         self.sync_workspaces();
         self.window_state_changed(id);
         self.damaged = true;
+    }
+
+    fn agent_uses(&self, window: &Window) -> bool {
+        let id = &window.surface;
+        window.tandem
+            || window.tandem_home.is_some()
+            || self.remote.agent.target.as_ref() == Some(id)
+            || self.remote.parked_pointer(id).is_some()
+            || self.agent_saw(id)
+    }
+
+    /// Whether a window an agent uses is on the workspace a display shows.
+    pub(crate) fn agent_works_on(&self, output: u32) -> bool {
+        self.windows.stack.iter().any(|window| {
+            window.visible()
+                && self.agent_uses(window)
+                && self.window_output(window) == Some(output)
+        })
     }
 
     pub(crate) fn return_handoffs(&mut self) {

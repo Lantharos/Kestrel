@@ -199,7 +199,7 @@ impl Dispatch<KestrelToplevelControlManagerV1, ()> for State {
             }
             kestrel_toplevel_control_manager_v1::Request::AgentActivity => {
                 if state.annotation.owner(&manager.id()) {
-                    state.agent_activity();
+                    state.agent_sees_screen();
                 }
                 return;
             }
@@ -350,6 +350,11 @@ impl Dispatch<KestrelToplevelControlV1, Option<ObjectId>> for State {
                         .map(|v| i32::from_ne_bytes(*v))
                         .collect();
                     state.draw_for_agent(surface, kind, points, text);
+                }
+            }
+            kestrel_toplevel_control_v1::Request::AgentActivity => {
+                if state.annotation.owner(&control.id()) {
+                    state.agent_sees(surface);
                 }
             }
             kestrel_toplevel_control_v1::Request::Handoff { away } => {

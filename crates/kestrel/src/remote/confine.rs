@@ -58,13 +58,13 @@ impl State {
             return Some(Reason::Elsewhere);
         }
         if !self.windows.window(window).is_some_and(|w| {
-            (w.visible() || (w.tandem_home.is_some() && w.mapped && !w.hidden() && !w.parked))
-                && !w.tandem
+            (w.visible() || (w.tandem_home.is_some() && w.mapped && !w.parked)) && !w.tandem
         }) {
             return Some(Reason::Elsewhere);
         }
         let separate = self.remote.independent(window);
         if !separate
+            && !self.seat.borrowed_by_agent(window)
             && ((self.seat.buttons != 0
                 && self
                     .seat

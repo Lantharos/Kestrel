@@ -3,8 +3,11 @@ use kestrel_protocols::window::server::{
     kestrel_window_state_v1::{self, KestrelWindowStateV1},
 };
 use wayland_server::backend::{ClientId, ObjectId};
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+};
 
+use crate::remote::AgentUse;
 use crate::state::State;
 use crate::wayland::unconfined;
 use crate::windows::Placement;
@@ -28,6 +31,13 @@ impl State {
         }
         if before.keep_above != after.keep_above {
             self.set_always_on_top(id, after.keep_above);
+        }
+    }
+
+    fn set_agent_use(&mut self, id: &ObjectId, agent_use: Option<AgentUse>) {
+        if let Some(window) = self.windows.window_mut(id) {
+            window.agent_use = agent_use;
+            self.damaged = true;
         }
     }
 }
@@ -122,12 +132,23 @@ impl Dispatch<KestrelWindowStateV1, ObjectId> for State {
             kestrel_window_state_v1::Request::UnsetKeepAbove => {
                 state.place_window(surface, |placement| placement.keep_above = false)
             }
+            kestrel_window_state_v1::Request::SetAgentUse {
+                usage: WEnum::Value(agent_use),
+            } => state.set_agent_use(
+                surface,
+                match agent_use {
+                    kestrel_window_state_v1::AgentUse::Using => Some(AgentUse::Using),
+                    kestrel_window_state_v1::AgentUse::Paused => Some(AgentUse::Paused),
+                    _ => None,
+                },
+            ),
             _ => {}
         }
     }
 
     fn destroyed(state: &mut Self, _: ClientId, _: &KestrelWindowStateV1, surface: &ObjectId) {
         state.place_window(surface, |placement| *placement = Placement::default());
+        state.set_agent_use(surface, None);
         if let Some(window) = state.windows.window_mut(surface) {
             window.placement = None;
         }

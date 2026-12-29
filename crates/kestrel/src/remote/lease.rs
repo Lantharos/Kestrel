@@ -1,9 +1,38 @@
-use crate::{backend::Event, state::State};
+use crate::{backend::Event, state::State, windows::Window};
 use wayland_server::{Resource, backend::ObjectId};
 
 const F8: u32 = 66;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum AgentUse {
+    Using,
+    Paused,
+}
+
 impl State {
+    pub(crate) fn agent_use(&self) -> Option<AgentUse> {
+        if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
+            return Some(AgentUse::Using);
+        }
+        self.windows
+            .stack
+            .iter()
+            .any(|w| w.visible() && w.tandem_paused)
+            .then_some(AgentUse::Paused)
+    }
+
+    pub(crate) fn agent_use_of(&self, window: &Window) -> Option<AgentUse> {
+        if window.tandem_paused {
+            Some(AgentUse::Paused)
+        } else if self.seat.borrowed.as_ref() == Some(&window.surface)
+            || self.protected_menu() == Some(&window.surface)
+        {
+            Some(AgentUse::Using)
+        } else {
+            window.agent_use
+        }
+    }
+
     pub(crate) fn tandem_paused(&self, window: &ObjectId) -> bool {
         self.windows.window(window).is_some_and(|w| w.tandem_paused)
     }
@@ -135,22 +164,6 @@ impl State {
                 self.toggle_agent(window);
                 return true;
             }
-        }
-        if self.protected_menu().is_some() && matches!(event, Event::PointerButton { .. }) {
-            return false;
-        }
-        let Some(window) = self.seat.borrowed.clone() else {
-            return false;
-        };
-        let focus = match event {
-            Event::PointerButton { pressed: true, .. }
-            | Event::AxisSource(_)
-            | Event::Axis { .. } => self.seat.pointer_focus.as_ref(),
-            Event::Key { pressed: true, .. } => self.seat.keyboard_focus.as_ref(),
-            _ => None,
-        };
-        if focus.is_some_and(|id| id.same_client_as(&window)) {
-            self.toggle_agent(window)
         }
         false
     }

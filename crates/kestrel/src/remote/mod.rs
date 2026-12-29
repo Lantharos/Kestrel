@@ -17,6 +17,7 @@ use wayland_server::Resource;
 
 pub(crate) use confine::{Confined, Delivery};
 pub(crate) use inject::Injected;
+pub(crate) use lease::AgentUse;
 
 use crate::backend::Event;
 use crate::capture::Source;

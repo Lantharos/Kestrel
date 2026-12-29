@@ -352,6 +352,16 @@ impl Backend {
         }
     }
 
+    pub(crate) fn in_tandem_window(&self) -> bool {
+        matches!(self, Self::Host(host) if host.in_tandem_window())
+    }
+
+    pub(crate) fn show_agent_use(&mut self, state: &State) {
+        if let Self::Host(host) = self {
+            host.show_agent_use(state.agent_use());
+        }
+    }
+
     pub(crate) fn blanking(&self, output: u32) -> Option<Duration> {
         match self {
             Self::Host(_) => None,

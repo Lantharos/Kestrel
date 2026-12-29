@@ -8,6 +8,9 @@ use crate::output::Output;
 use crate::seat::Cursor;
 use crate::state::State;
 use crate::surface::{Shows, Standing, Surface};
+use crate::timer::monotonic;
+
+const TANDEM_PACE: Duration = Duration::from_millis(16);
 
 fn move_to(surface: &mut Surface, entered: Vec<u32>, outputs: &[Output]) {
     for output in outputs {
@@ -181,13 +184,43 @@ impl State {
     }
 
     fn tandem_frames(&self, output: u32) -> impl Iterator<Item = &ObjectId> {
-        let active =
-            self.annotation.observing() && self.main_output().is_some_and(|o| o.key() == output);
+        let active = self.main_output().is_some_and(|o| o.key() == output);
+        self.tandem_waiting()
+            .take_while(move |_| active)
+            .filter(|(_, surface)| !surface.callbacks.is_empty())
+            .map(|(id, _)| id)
+    }
+
+    fn tandem_waiting(&self) -> impl Iterator<Item = (&ObjectId, &Surface)> {
+        let observing = self.annotation.observing();
         self.surfaces
             .iter()
-            .take_while(move |_| active)
-            .filter(|(id, surface)| !surface.callbacks.is_empty() && self.in_tandem(id))
-            .map(|(id, _)| id)
+            .take_while(move |_| observing)
+            .filter(|(id, surface)| {
+                (!surface.callbacks.is_empty() || surface.paced()) && self.in_tandem(id)
+            })
+    }
+
+    pub(crate) fn pace_tandem(&mut self) {
+        if (!self.display_power.on || self.outputs.is_empty())
+            && self.tandem_waiting().next().is_some()
+        {
+            self.tandem_pace.arm_once(TANDEM_PACE);
+        }
+    }
+
+    pub(crate) fn release_tandem(&mut self) {
+        self.tandem_pace.fired();
+        let waiting: Vec<ObjectId> = self.tandem_waiting().map(|(id, _)| id.clone()).collect();
+        let now = monotonic();
+        for id in waiting {
+            if let Some(surface) = self.surfaces.get_mut(&id) {
+                for callback in surface.callbacks.drain(..) {
+                    callback.done(now.as_millis() as u32);
+                }
+            }
+            self.release_paced(&id, now);
+        }
     }
 
     fn in_tandem(&self, id: &ObjectId) -> bool {
@@ -202,7 +235,6 @@ impl State {
         let owner = self.windows.root_of(&root);
         self.windows.window(&owner).is_some_and(|window| {
             window.mapped
-                && !window.hidden()
                 && !window.parked
                 && (window.tandem
                     || window.tandem_home.is_some()

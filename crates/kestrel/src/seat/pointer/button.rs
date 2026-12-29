@@ -79,7 +79,11 @@ impl State {
                 self.popup_parent_pressed(&popup);
                 return;
             }
-            if self.activate_under(self.seat.pointer_focus.clone()) {
+            let focus = self.seat.pointer_focus.clone();
+            let borrowed = focus
+                .as_ref()
+                .is_some_and(|focus| self.seat.borrowed_by_agent(focus));
+            if self.activate_under(focus) || borrowed {
                 self.seat.swallowed.push(button);
                 return;
             }

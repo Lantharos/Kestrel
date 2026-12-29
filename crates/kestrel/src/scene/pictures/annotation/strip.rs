@@ -1,5 +1,6 @@
 use super::{Element, Error, Motion, ObjectId, Rect, State, TextureId, Window};
 use crate::gpu::unless_lost;
+use crate::remote::AgentUse;
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use std::{io::Write, os::unix::net::UnixStream, sync::mpsc, thread};
 
@@ -198,16 +199,16 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        if !window.tandem_paused
-            && self.seat.borrowed.as_ref() != Some(&window.surface)
-            && self.protected_menu() != Some(&window.surface)
-        {
+        if self.annotation.hosted {
             return;
         }
+        let Some(agent_use) = self.agent_use_of(window) else {
+            return;
+        };
         let Some(images) = self.annotation.strip.images else {
             return;
         };
-        let (texture, width) = images[usize::from(window.tandem_paused)];
+        let (texture, width) = images[usize::from(agent_use == AgentUse::Paused)];
         let (bounds, work) = self.output_rects_for(frame);
         let width = width.min(bounds.width());
         let x = (frame.x0 + (frame.width() - width) / 2).clamp(bounds.x0, bounds.x1 - width);

@@ -84,6 +84,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         state.start_locked();
     }
     state.dmabuf_feedback.scanout_device = backend.scanout_device()?;
+    state.annotation.hosted = backend.in_tandem_window();
     state.poller.watch(state.settings.fd(), SETTINGS)?;
     state.poller.watch(state.access.fd(), ACCESS)?;
     let mut annotation_timer = crate::timer::Timer::new()?;
@@ -93,6 +94,9 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.hidden_pace.fd(), crate::poller::HIDDEN)?;
+    state
+        .poller
+        .watch(state.tandem_pace.fd(), crate::poller::TANDEM_PACE)?;
     if let Some(visitor) = &state.visitor {
         state
             .poller
@@ -201,6 +205,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
         }
         let updated = backend.update_cursor(&mut state);
         state.survive(updated);
+        backend.show_agent_use(&state);
         keys.clear();
         keys.extend(state.outputs.iter().map(|output| output.key()));
         for &key in &keys {
@@ -235,6 +240,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 backend.request_frame(key);
             }
         }
+        state.pace_tandem();
         state.sync_xwayland();
         flusher.flush(&state.poller);
         backend.flush()?;
@@ -269,6 +275,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                     state.survive(drawn);
                 }
                 crate::poller::HIDDEN => state.release_hidden(),
+                crate::poller::TANDEM_PACE => state.release_tandem(),
                 crate::poller::CAPTURES => state.captures_written(),
                 crate::poller::VISITOR => state.visitor_timer(),
                 crate::poller::CORNER => state.corner_due(),

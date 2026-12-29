@@ -1,3 +1,4 @@
+mod edge;
 mod glow;
 mod ink;
 mod pointer;
@@ -11,6 +12,7 @@ use crate::{
     state::State,
     windows::Window,
 };
+use edge::Seen;
 use glow::Glow;
 use std::time::{Duration, Instant};
 
@@ -22,7 +24,10 @@ use wayland_server::{Resource, backend::ObjectId};
 pub(crate) struct Annotation {
     accent: Option<[u8; 3]>,
     observer: Option<ObjectId>,
+    pub(crate) hosted: bool,
     desktop: bool,
+    seen: Option<Seen>,
+    edges: edge::Edges,
     ink: ink::Ink,
     since: Option<Instant>,
     activity: Option<Instant>,
@@ -68,13 +73,15 @@ impl State {
     }
 
     pub(crate) fn step_annotations(&mut self, timer: &mut crate::timer::Timer) {
-        if !self.annotation.observing() {
+        if !self.annotation.observing() && self.annotation.edges.dark() {
             timer.arm(None);
             return;
         }
         let animate = self.animate_annotations();
         let now = Instant::now();
+        let brightening = self.step_edges(now, animate);
         let pulse = animate
+            && !self.annotation.edges.dark()
             && self
                 .annotation
                 .activity
@@ -89,7 +96,7 @@ impl State {
             self.damaged = true;
         }
         timer.arm(ink.into_iter().chain(self.annotation.mark_until).min());
-        let moving = pulse || fade;
+        let moving = pulse || fade || brightening;
         self.damaged |= self.annotation.moving != moving;
         self.annotation.moving = moving;
     }
@@ -123,18 +130,24 @@ impl State {
         if state.observer.as_ref() == Some(&manager) && mode != 0 && state.desktop == (mode == 2) {
             return;
         }
+        let began = mode != 0 && state.observer.as_ref() != Some(&manager);
         state.observer = (mode != 0).then_some(manager);
-        state.desktop = mode == 2;
-        state.since = (mode != 0).then(std::time::Instant::now);
-        state.activity = state.since;
-        state.moving = false;
+        if mode == 0 {
+            state.seen = None;
+        } else {
+            state.desktop = mode == 2;
+            state.since = Some(Instant::now());
+            state.activity = state.since;
+        }
         state.mark_until = None;
         state.mark = None;
         state.start = None;
         state.stroke.clear();
         self.clear_ink();
-        if mode == 0 {
+        if began {
             self.agent_color(u32::MAX);
+        }
+        if mode == 0 {
             self.clear_agent();
             self.return_handoffs();
             let paused: Vec<_> = self
@@ -160,7 +173,7 @@ impl State {
         } else {
             self.clear_layer(0)
         }
-        self.agent_activity();
+        self.agent_sees(id);
         self.annotation.mark_until =
             (!bounded.is_empty()).then(|| Instant::now() + Duration::from_secs(15));
         self.annotation.mark = (!bounded.is_empty()).then(|| (id.clone(), bounded));
@@ -260,10 +273,13 @@ impl State {
     pub(in crate::scene) fn prepare_annotation(&mut self) -> Result<(), Error> {
         self.prepare_agent()?;
         self.prepare_ink()?;
-        if self.seat.borrowed.is_some() || self.protected_menu().is_some() {
+        if !self.annotation.hosted
+            && (self.agent_use().is_some()
+                || self.windows.stack.iter().any(|w| w.agent_use.is_some()))
+        {
             self.load_strip()?;
         }
-        if self.annotation.observing() && self.annotation.perimeter.is_none() {
+        if !self.annotation.edges.dark() && self.annotation.perimeter.is_none() {
             self.annotation.perimeter = Some(self.glow_texture(Glow::Desktop)?);
         }
         if self.annotation.observing() && self.annotation.highlight.is_none() {
@@ -280,15 +296,15 @@ impl State {
     }
 
     pub(in crate::scene) fn observation_outline(&self, elements: &mut Vec<Element>) {
-        if self.annotation.observing() && !self.lock.locked {
-            if self.windows.exclusive_focus().is_none()
-                && let Some(output) = self.main_output()
-            {
-                self.draw_layer(2, None, output.rect(), Motion::default(), elements);
-            }
-            for output in &self.outputs {
-                self.outline(Glow::Desktop, output.rect(), Motion::default(), elements)
-            }
+        if self.annotation.observing()
+            && !self.lock.locked
+            && self.windows.exclusive_focus().is_none()
+            && let Some(output) = self.main_output()
+        {
+            self.draw_layer(2, None, output.rect(), Motion::default(), elements);
+        }
+        if !self.lock.locked {
+            self.draw_edges(elements);
         }
     }
 
@@ -299,7 +315,7 @@ impl State {
         motion: Motion,
         elements: &mut Vec<Element>,
     ) {
-        if self.lock.locked || !self.annotation.observing() {
+        if self.lock.locked {
             return;
         }
         if self.remote.agent.target.as_ref() == Some(&window.surface) {
@@ -308,6 +324,9 @@ impl State {
             self.outline(Glow::Mark, frame, edge, elements);
         }
         self.draw_strip(window, frame, motion, elements);
+        if !self.annotation.observing() {
+            return;
+        }
         let frame = self.with_popups(&window.surface, frame);
         self.draw_ink(window, frame, motion, elements);
         if self.remote.agent.target.as_ref() == Some(&window.surface) {
