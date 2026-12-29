@@ -1,9 +1,3 @@
-use std::os::fd::OwnedFd;
-use std::sync::mpsc::{self, Receiver};
-use std::thread;
-
-use rustix::pipe::{PipeFlags, pipe_with};
-
 use super::preferences;
 use crate::Error;
 use crate::follow::{Bus, Followed, Properties, Service};
@@ -48,37 +42,18 @@ pub(crate) struct Session {
     pub(super) resources: preferences::Resources,
 }
 
-pub(crate) struct Loading {
-    pub(crate) ready: OwnedFd,
-    result: Receiver<Session>,
-}
-
-impl Loading {
-    pub(crate) fn start() -> Result<Self, Error> {
-        let (ready, signal) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
-        let (sender, result) = mpsc::channel();
-        thread::Builder::new()
-            .name("kestrel-x11-session".into())
-            .spawn(move || {
-                let mut session = Session {
-                    resources: preferences::load(),
-                    ..Session::default()
-                };
-                if let Err(error) = zbus::block_on(session.connect()) {
-                    eprintln!("kestrel: X11 session settings: {error}");
-                }
-                let _ = sender.send(session);
-                drop(signal);
-            })?;
-        Ok(Self { ready, result })
-    }
-
-    pub(crate) fn finish(self) -> Session {
-        self.result.try_recv().unwrap_or_default()
-    }
-}
-
 impl Session {
+    pub(crate) fn load() -> Self {
+        let mut session = Self {
+            resources: preferences::load(),
+            ..Self::default()
+        };
+        if let Err(error) = zbus::block_on(session.connect()) {
+            eprintln!("kestrel: X11 session settings: {error}");
+        }
+        session
+    }
+
     async fn connect(&mut self) -> zbus::Result<()> {
         let bus = zbus::Connection::session().await?;
         self.bus_id = zbus::fdo::DBusProxy::new(&bus)

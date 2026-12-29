@@ -5,7 +5,7 @@ mod preferences;
 mod resources;
 mod session;
 
-pub(crate) use session::{Gtk, Loading, Session};
+pub(crate) use session::{Gtk, Session};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
@@ -113,6 +113,7 @@ impl State {
         }
         self.xwayland.upscaled_apps = upscaled_apps(&self.settings);
         self.x11_upscaling_changed();
+        self.learn_x11_cursors();
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return;
         };

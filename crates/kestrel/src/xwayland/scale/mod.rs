@@ -5,9 +5,11 @@ use crate::state::State;
 use crate::surface::Pending;
 use crate::wayland::ClientState;
 
+mod cursor;
 mod space;
 mod upscale;
 
+pub(crate) use cursor::{Cursors, Given};
 pub(crate) use space::Space;
 pub(crate) use upscale::upscaled_apps;
 

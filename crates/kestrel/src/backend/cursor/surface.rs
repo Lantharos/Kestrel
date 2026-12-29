@@ -4,9 +4,9 @@ use wayland_server::protocol::wl_output::Transform;
 use crate::backend::cursor::Picture;
 use crate::seat::Cursor;
 use crate::state::State;
-use crate::surface::{Attached, BufferData, ShmBuffer};
+use crate::surface::{Attached, BufferData, ShmBuffer, Surface};
 
-const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+pub(super) const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
 const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
 
 pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Option<Picture> {
@@ -25,13 +25,7 @@ pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Op
     {
         return None;
     }
-    let (Some(Attached::Shm(buffer)), Some((width, height))) = (&cursor.attached, cursor.size())
-    else {
-        return None;
-    };
-    let Some(BufferData::Shm(shm)) = buffer.data::<BufferData>() else {
-        return None;
-    };
+    let (shm, (width, height)) = (cursor_buffer(cursor)?, cursor.size()?);
     if shm.format.fourcc != ARGB8888 && shm.format.fourcc != XRGB8888 {
         return None;
     }
@@ -62,6 +56,16 @@ pub(crate) fn surface_picture(state: &State, scale: f64, fits: (u32, u32)) -> Op
         hotspot: (spot.0.round() as u32, spot.1.round() as u32),
         pixels,
     })
+}
+
+pub(super) fn cursor_buffer(cursor: &Surface) -> Option<&ShmBuffer> {
+    let Some(Attached::Shm(buffer)) = &cursor.attached else {
+        return None;
+    };
+    match buffer.data::<BufferData>()? {
+        BufferData::Shm(shm) => Some(shm),
+        _ => None,
+    }
 }
 
 fn resample(bytes: &[u8], shm: &ShmBuffer, size: (u32, u32)) -> Vec<u8> {

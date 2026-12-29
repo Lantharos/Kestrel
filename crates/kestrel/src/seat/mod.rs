@@ -306,6 +306,10 @@ impl State {
     }
 
     pub(crate) fn cursor_committed(&mut self, id: &ObjectId) {
+        let given = &self.xwayland.cursors.given;
+        if given.as_ref().is_some_and(|given| given.surface == *id) {
+            self.show_x11_cursor();
+        }
         if matches!(&self.seat.cursor, Cursor::Surface { surface, .. } if surface == id) {
             self.cursor_requests.push(CursorRequest::Surface);
         }

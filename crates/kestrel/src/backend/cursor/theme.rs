@@ -6,47 +6,9 @@ use xcursor::CursorTheme;
 use xcursor::parser::{Image, parse_xcursor};
 
 use super::dot::dot;
+use super::names::name_of;
 use crate::output::{map_point, oriented};
 use crate::seat::PEN_SHAPE;
-
-const NAMES: [&str; 36] = [
-    "default",
-    "context-menu",
-    "help",
-    "pointer",
-    "progress",
-    "wait",
-    "cell",
-    "crosshair",
-    "text",
-    "vertical-text",
-    "alias",
-    "copy",
-    "move",
-    "no-drop",
-    "not-allowed",
-    "grab",
-    "grabbing",
-    "e-resize",
-    "n-resize",
-    "ne-resize",
-    "nw-resize",
-    "s-resize",
-    "se-resize",
-    "sw-resize",
-    "w-resize",
-    "ew-resize",
-    "ns-resize",
-    "nesw-resize",
-    "nwse-resize",
-    "col-resize",
-    "row-resize",
-    "all-scroll",
-    "zoom-in",
-    "zoom-out",
-    "dnd-ask",
-    "all-resize",
-];
 
 const SHORTEST_FRAME: Duration = Duration::from_millis(16);
 
@@ -165,8 +127,7 @@ impl Theme {
     }
 
     fn read(&self, shape: u32) -> Option<Vec<Image>> {
-        let name = NAMES.get(shape.checked_sub(1)? as usize)?;
-        let path = self.theme.load_icon(name)?;
+        let path = self.theme.load_icon(name_of(shape)?)?;
         parse_xcursor(&std::fs::read(path).ok()?)
     }
 }

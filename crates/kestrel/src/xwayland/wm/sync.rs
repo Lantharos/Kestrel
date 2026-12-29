@@ -139,6 +139,7 @@ impl State {
             }
             x11.geometry = Rect::default();
         }
+        self.show_x11_cursor();
         self.damaged = true;
     }
 }

@@ -22,7 +22,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, 
 use crate::seat::Cursor;
 use crate::state::State;
 use crate::surface::Role;
-use crate::xwayland::x11_scale_for;
+use crate::xwayland::Given;
 
 pub(crate) fn create_globals(display: &DisplayHandle) {
     display.create_global::<State, wl_seat::WlSeat, ()>(9, ());
@@ -184,7 +184,7 @@ impl State {
             .is_some_and(|focus| focus.same_client_as(&pointer.id()));
         if focused
             && !self.seat.borrowed_by_agent(&pointer.id())
-            && !self.use_cursor_surface(surface, (hotspot_x, hotspot_y), pointer)
+            && !self.use_cursor_surface(surface, (hotspot_x, hotspot_y))
         {
             pointer.post_error(wl_pointer::Error::Role, "the surface already has a role");
         }
@@ -193,10 +193,10 @@ impl State {
     pub(crate) fn use_cursor_surface(
         &mut self,
         surface: Option<WlSurface>,
-        (hotspot_x, hotspot_y): (i32, i32),
-        device: &impl Resource,
+        hotspot: (i32, i32),
     ) -> bool {
         let Some(surface) = surface else {
+            self.xwayland.cursors.given = None;
             self.set_cursor(Cursor::Hidden);
             return true;
         };
@@ -208,12 +208,20 @@ impl State {
         }
         cursor.role = Role::Cursor;
         let base_offset = cursor.offset;
-        let scale = x11_scale_for(device, self.xwayland.scale);
-        self.set_cursor(Cursor::Surface {
-            surface: surface.id(),
-            hotspot: (hotspot_x / scale, hotspot_y / scale),
-            base_offset,
-        });
+        if cursor.xwayland {
+            self.xwayland.cursors.given = Some(Given {
+                surface: surface.id(),
+                hotspot,
+                base_offset,
+            });
+            self.show_x11_cursor();
+        } else {
+            self.set_cursor(Cursor::Surface {
+                surface: surface.id(),
+                hotspot,
+                base_offset,
+            });
+        }
         true
     }
 }

@@ -10,6 +10,7 @@ mod follow;
 mod gpu;
 mod health;
 mod limits;
+mod loading;
 mod lock;
 mod motion;
 mod options;

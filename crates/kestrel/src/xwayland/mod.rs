@@ -16,13 +16,15 @@ use x11rb::connection::Connection;
 
 use crate::Error;
 use crate::follow::Followed;
+use crate::loading::Loading;
 use crate::poller::{Poller, XWAYLAND};
 use crate::rect::Rect;
 use crate::state::State;
 use crate::timer::Timer;
 use crate::windows::Identity;
 use process::Process;
-pub(crate) use scale::x11_scale_for;
+use scale::Cursors;
+pub(crate) use scale::{Given, x11_scale_for};
 use sockets::Sockets;
 use wm::Wm;
 
@@ -36,6 +38,7 @@ const GTK: u64 = XWAYLAND.start + 5;
 const SESSION: u64 = XWAYLAND.start + 6;
 const CLIPBOARD: u64 = XWAYLAND.start + 7;
 const OWNER: u64 = XWAYLAND.start + 8;
+const CURSORS: u64 = XWAYLAND.start + 9;
 
 const SETTLED: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(250);
@@ -45,11 +48,12 @@ const PATIENCE: u32 = 3;
 pub(crate) struct Xwayland {
     gtk_feed: Option<Followed<settings::Gtk>>,
     gtk: settings::Gtk,
-    loading: Option<settings::Loading>,
+    loading: Option<Loading<settings::Session>>,
     session: settings::Session,
     wayland: std::ffi::OsString,
     pub(crate) scale: i32,
     pub(crate) upscaled_apps: Vec<String>,
+    pub(crate) cursors: Cursors,
     sockets: Option<Sockets>,
     process: Option<Process>,
     wm: Option<Wm>,
@@ -69,6 +73,7 @@ impl Default for Xwayland {
             wayland: std::ffi::OsString::new(),
             scale: 1,
             upscaled_apps: Vec::new(),
+            cursors: Cursors::default(),
             sockets: None,
             process: None,
             wm: None,
@@ -158,6 +163,10 @@ impl State {
                 }
                 Ok(())
             }
+            CURSORS => {
+                self.x11_cursors_learned();
+                Ok(())
+            }
             GTK => {
                 if let Some(gtk) = self.xwayland.gtk_feed.as_ref().and_then(Followed::latest) {
                     self.xwayland.gtk = gtk;
@@ -225,7 +234,7 @@ impl State {
             self.poller.watch(feed.fd(), GTK)?;
             self.xwayland.gtk_feed = Some(feed);
         }
-        let loading = settings::Loading::start()?;
+        let loading = Loading::start("kestrel-x11-session", settings::Session::load)?;
         self.poller.watch(&loading.ready, SESSION)?;
         self.xwayland.loading = Some(loading);
         let process = Process::spawn(sockets, &mut self.display, self.activation.inputs)?;
@@ -307,6 +316,10 @@ impl State {
 
     pub(crate) fn xwayland_forget_surface(&mut self, surface: &ObjectId) {
         self.xwayland.pending_serials.remove(surface);
+        self.xwayland
+            .cursors
+            .given
+            .take_if(|given| given.surface == *surface);
         self.xwayland
             .committed_serials
             .retain(|_, known| known != surface);

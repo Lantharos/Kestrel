@@ -19,7 +19,14 @@ impl Host {
                 CursorRequest::HideCursor | CursorRequest::Surface => None,
             };
         }
-        if self.state.workspace.is_some() || state.paint_cursor() || state.pointer_scaled() {
+        let unknown_to_host = self
+            .shape
+            .is_some_and(|shape| Shape::try_from(shape).is_err());
+        if self.state.workspace.is_some()
+            || state.paint_cursor()
+            || state.pointer_scaled()
+            || unknown_to_host
+        {
             if !self.painter.painting() {
                 self.hide_cursor();
             }
