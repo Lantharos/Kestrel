@@ -22,6 +22,7 @@ enum Kind {
 #[derive(Default)]
 pub(super) struct Posture {
     devices: Vec<(Device, Vec<Kind>)>,
+    lid_closed: bool,
     switched_to_tablet: bool,
     reported: Option<(bool, bool)>,
 }
@@ -39,8 +40,14 @@ impl Posture {
     }
 
     pub(super) fn switched(&mut self, event: &SwitchToggleEvent) {
-        if event.switch() == Some(Switch::TabletMode) {
-            self.switched_to_tablet = event.switch_state() == SwitchState::On;
+        let on = event.switch_state() == SwitchState::On;
+        match event.switch() {
+            Some(Switch::Lid) => {
+                self.lid_closed = on;
+                self.switched_to_tablet = false;
+            }
+            Some(Switch::TabletMode) => self.switched_to_tablet = on && !self.lid_closed,
+            _ => {}
         }
     }
 
