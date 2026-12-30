@@ -1,4 +1,7 @@
+use std::fs::{self, File};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 
 use luft_identity::program;
 
@@ -9,6 +12,17 @@ pub(super) fn identify(pidfd: BorrowedFd<'_>, trust: &mut super::Trust) {
         trust.keyboard = program.is("/usr/libexec/roof/keyboard");
         trust.tandem = program.is("/usr/libexec/roof/tandem");
     }
+}
+
+pub(crate) fn runs_kestrel(pid: i32) -> bool {
+    let Ok(peer) = File::open(format!("/proc/{pid}/exe")) else {
+        return false;
+    };
+    let same = peer.metadata().is_ok_and(|peer| {
+        fs::metadata("/proc/self/exe")
+            .is_ok_and(|us| (peer.dev(), peer.ino()) == (us.dev(), us.ino()))
+    });
+    same || program::is_installed_file(peer.into(), Path::new("/usr/bin/kestrel"))
 }
 
 pub(super) fn peer_pidfd(stream: impl AsFd) -> Option<OwnedFd> {

@@ -9,6 +9,7 @@ use luft_identity::permissions::{BACKGROUND_CLIPBOARD, FULL_ACCESS, WINDOW_CAPTU
 
 pub(crate) use context::{SecurityContexts, create_global};
 pub(crate) use permitted::Permitted;
+pub(crate) use program::runs_kestrel;
 pub(crate) use sandbox::{Sandbox, Sandboxed};
 
 pub(crate) struct Trust {

@@ -195,13 +195,7 @@ impl State {
             return;
         };
         let tandem = window.listing.app_id == "com.lantharos.Tandem"
-            && window.pid.is_some_and(|pid| {
-                use std::os::unix::fs::MetadataExt;
-                std::fs::metadata(format!("/proc/{pid}/exe")).is_ok_and(|peer| {
-                    std::fs::metadata("/proc/self/exe")
-                        .is_ok_and(|us| peer.dev() == us.dev() && peer.ino() == us.ino())
-                })
-            });
+            && window.pid.is_some_and(crate::trust::runs_kestrel);
         let agent = !tandem
             && !self.workspaces.agent_scopes.is_empty()
             && window.pid.is_some_and(|pid| {

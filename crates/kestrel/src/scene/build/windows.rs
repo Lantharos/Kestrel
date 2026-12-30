@@ -191,7 +191,9 @@ impl State {
                 .iter_mut()
                 .find(|e| e.surface == bar.surface)
             {
-                title.edge = self.titlebar_edge(window, title.rect.width());
+                title.edge = self
+                    .titlebar_edge(window, title.rect.width())
+                    .map(|edge| edge.across(title.source));
             }
         }
         if let Some(origin) = self.windows.surface_origin(&window.surface) {

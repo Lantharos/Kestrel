@@ -58,6 +58,15 @@ impl TitlebarEdge {
         let opaque = textures.get(self.texture).format.opaque;
         [u, v, width, f32::from(u8::from(opaque))]
     }
+
+    pub(crate) fn across(self, [x, _, shown, _]: [f32; 4]) -> Self {
+        let [u, v, width] = self.uv;
+        let width = width / shown;
+        Self {
+            uv: [u - x * width, v, width],
+            ..self
+        }
+    }
 }
 
 impl DrawItem {
