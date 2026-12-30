@@ -33,6 +33,7 @@ pub(crate) use see_through::SeeThrough;
 pub(crate) use writer::write_setting;
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
+const A11Y_INTERFACE: &str = "org.gnome.desktop.a11y.interface";
 const KESTREL: &str = "com.lantharos.luft";
 const KEYBOARD: &str = "org.gnome.desktop.peripherals.keyboard";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
@@ -71,7 +72,7 @@ pub(crate) enum BellFlash {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LiftedBars {
+pub(crate) struct OpenEdges {
     pub(crate) top: bool,
     pub(crate) right: bool,
     pub(crate) bottom: bool,
@@ -215,19 +216,26 @@ impl Settings {
         self.get(KESTREL, "rounded-window-corners").unwrap_or(true)
     }
 
-    pub(crate) fn lifted_bars(&self) -> LiftedBars {
-        let lifted = |edge: &str| {
-            matches!(
-                self.get::<String>(&format!("{KESTREL}.taskbar.{edge}"), "shape")
-                    .as_deref(),
-                Some("floating" | "separate")
-            )
+    pub(crate) fn high_contrast(&self) -> bool {
+        self.get(A11Y_INTERFACE, "high-contrast").unwrap_or(false)
+    }
+
+    pub(crate) fn open_edges(&self) -> OpenEdges {
+        let contrast = self.high_contrast();
+        let open = |edge: &str| {
+            let bar = format!("{KESTREL}.taskbar.{edge}");
+            let is = |key: &str, choices: [&str; 2]| {
+                self.get::<String>(&bar, key)
+                    .is_some_and(|value| choices.contains(&value.as_str()))
+            };
+            is("shape", ["floating", "separate"])
+                || !contrast && is("look", ["gradient", "transparent"])
         };
-        LiftedBars {
-            top: lifted("top"),
-            right: lifted("right"),
-            bottom: lifted("bottom"),
-            left: lifted("left"),
+        OpenEdges {
+            top: open("top"),
+            right: open("right"),
+            bottom: open("bottom"),
+            left: open("left"),
         }
     }
 
@@ -260,7 +268,7 @@ impl Settings {
 
     pub(crate) fn animations(&self) -> Animations {
         if self
-            .get::<String>("org.gnome.desktop.a11y.interface", "reduced-motion")
+            .get::<String>(A11Y_INTERFACE, "reduced-motion")
             .as_deref()
             == Some("reduce")
         {

@@ -9,7 +9,7 @@ const SOUND: &str = "org.gnome.desktop.sound";
 const PRIVACY: &str = "org.gnome.desktop.privacy";
 const WM: &str = "org.gnome.desktop.wm.preferences";
 const A11Y: &str = "org.gnome.desktop.a11y";
-pub(super) const A11Y_INTERFACE: &str = "org.gnome.desktop.a11y.interface";
+const A11Y_INTERFACE: &str = "org.gnome.desktop.a11y.interface";
 const COLOR_PALETTE: &str = "black:white:gray50:red:purple:blue:light blue:green:yellow:orange:lavender:brown:goldenrod4:dodger blue:pink:light green:gray10:gray30:gray75:gray90";
 
 const TRANSLATIONS: [(&str, &str, &str); 19] = [

@@ -120,10 +120,7 @@ impl State {
         let desktop = self.settings.desktop();
         let scale = self.xwayland.scale;
         let atoms = wm.atoms;
-        let contrast = self
-            .settings
-            .get(gtk::A11Y_INTERFACE, "high-contrast")
-            .unwrap_or(false);
+        let contrast = self.settings.high_contrast();
         let mut values = xsettings(&desktop, scale, contrast);
         gtk::append(
             &mut values,

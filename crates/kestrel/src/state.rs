@@ -6,7 +6,7 @@ use crate::color::Color;
 use crate::event_loop::{Faults, Pacing};
 use crate::motion::Motions;
 use crate::settings::{
-    Animations, GlassChoice, GlassFeeds, LiftedBars, Palette, Scheme, SeeThrough, Settings,
+    Animations, GlassChoice, GlassFeeds, OpenEdges, Palette, Scheme, SeeThrough, Settings,
 };
 use kestrel_protocols::motion::server::kestrel_motion_v1::KestrelMotionV1;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -119,7 +119,7 @@ pub(crate) struct State {
     pub(crate) edge_tiling: bool,
     pub(crate) gapless_tiles: bool,
     pub(crate) rounded_windows: bool,
-    pub(crate) lifted_bars: LiftedBars,
+    pub(crate) open_edges: OpenEdges,
     pub(crate) tile_preview: TilePreview,
     pub(crate) flash: Flash,
     pub(crate) annotation: crate::scene::Annotation,
@@ -233,7 +233,7 @@ impl State {
             edge_tiling: settings.edge_tiling(),
             gapless_tiles: settings.gapless_tiles(),
             rounded_windows: settings.rounded_windows(),
-            lifted_bars: settings.lifted_bars(),
+            open_edges: settings.open_edges(),
             animations: settings.animations(),
             motion_listeners: Vec::new(),
             see_through: settings.see_through(),
@@ -273,9 +273,9 @@ impl State {
         let gapless_tiles = self.settings.gapless_tiles();
         let rounded = self.settings.rounded_windows();
         let corners_changed = rounded != self.rounded_windows;
-        let lifted_bars = self.settings.lifted_bars();
-        if self.lifted_bars != lifted_bars {
-            self.lifted_bars = lifted_bars;
+        let open_edges = self.settings.open_edges();
+        if self.open_edges != open_edges {
+            self.open_edges = open_edges;
             self.damaged = true;
         }
         if corners_changed || self.gapless_tiles != gapless_tiles {
