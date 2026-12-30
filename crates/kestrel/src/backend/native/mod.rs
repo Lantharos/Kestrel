@@ -18,7 +18,7 @@ use crate::backend::Xkb;
 use crate::backend::keyboard::KeyAction;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::color::Correction;
-use crate::gpu::ScreenMemory;
+use crate::gpu::ScreenCard;
 use crate::poller::{BACKEND, Poller};
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
@@ -88,8 +88,8 @@ impl Native {
         self.drm.device_number()
     }
 
-    pub(crate) fn screen_memory(&self) -> Result<ScreenMemory, Error> {
-        self.drm.screen_memory()
+    pub(crate) fn screen_card(&self) -> Result<ScreenCard, Error> {
+        self.drm.screen_card()
     }
 
     pub(crate) fn watch(&self, poller: &Poller) -> Result<(), Error> {

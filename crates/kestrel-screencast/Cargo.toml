@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-gbm = { version = "0.18", default-features = false }
+gbm.workspace = true
 kestrel-protocols = { workspace = true, features = ["client"] }
 luft-dbus.workspace = true
 pipewire = { workspace = true, features = ["v0_3_34"] }

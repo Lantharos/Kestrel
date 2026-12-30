@@ -16,6 +16,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 drm = "0.15"
 drm-ffi = "0.9"
 futures-lite = "2"
+gbm = { version = "0.18", default-features = false }
 gvdb = { git = "https://github.com/felinira/gvdb-rs" }
 input = { version = "0.10", features = ["libinput_1_30"] }
 libc = "0.2.192"

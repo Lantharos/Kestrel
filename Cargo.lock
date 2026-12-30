@@ -753,6 +753,7 @@ dependencies = [
  "drm-ffi",
  "futures-channel",
  "futures-lite",
+ "gbm",
  "gvdb",
  "image",
  "input",

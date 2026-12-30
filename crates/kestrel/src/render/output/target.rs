@@ -10,8 +10,6 @@ use crate::gpu::{Gpu, ScreenBuffer, ScreenMemory};
 use crate::render::output::OutputFormat;
 use crate::render::texture::{self, DmabufParams, DmabufPlane};
 
-const LINEAR: u64 = 0;
-
 const PLANE_ASPECTS: [vk::ImageAspectFlags; 4] = [
     vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
     vk::ImageAspectFlags::MEMORY_PLANE_1_EXT,
@@ -95,15 +93,20 @@ impl Target {
         size: (u32, u32),
         format: &OutputFormat,
     ) -> Result<(u64, Vec<TargetPlane>, OwnedFd), Error> {
-        let ScreenBuffer { fd, stride } = screen_memory.allocate(size)?;
+        let ScreenBuffer {
+            fd,
+            modifier,
+            offset,
+            stride,
+        } = screen_memory.allocate(size, format.fourcc, format.modifier_values())?;
         let params = DmabufParams {
             size,
             fourcc: format.fourcc,
-            modifier: LINEAR,
+            modifier,
             bottom_up: false,
             planes: vec![DmabufPlane {
                 fd: fd.try_clone()?,
-                offset: 0,
+                offset,
                 stride,
             }],
         };
@@ -111,7 +114,7 @@ impl Target {
         self.image = texture.image;
         self.view = Some(texture.view);
         self.memory = texture.memory;
-        Ok((LINEAR, vec![TargetPlane { offset: 0, stride }], fd))
+        Ok((modifier, vec![TargetPlane { offset, stride }], fd))
     }
 
     fn build(
@@ -121,11 +124,7 @@ impl Target {
         format: &OutputFormat,
     ) -> Result<(u64, Vec<TargetPlane>, OwnedFd), Error> {
         let device = &gpu.device;
-        let modifiers: Vec<u64> = format
-            .modifiers
-            .iter()
-            .map(|modifier| modifier.value)
-            .collect();
+        let modifiers: Vec<u64> = format.modifier_values().collect();
         let mut external = vk::ExternalMemoryImageCreateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let mut modifier_list =

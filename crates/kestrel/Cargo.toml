@@ -15,6 +15,7 @@ drm.workspace = true
 drm-ffi.workspace = true
 futures-channel = "0.3"
 futures-lite.workspace = true
+gbm.workspace = true
 gvdb.workspace = true
 input.workspace = true
 libc.workspace = true

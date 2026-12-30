@@ -22,7 +22,7 @@ use crate::Error;
 use crate::backend::cursor::Picture;
 use crate::backend::{DisplayMode, Event, Placed, Placement};
 use crate::color::Correction;
-use crate::gpu::ScreenMemory;
+use crate::gpu::ScreenCard;
 use crate::render::texture::DmabufParams;
 use crate::render::{NewTarget, Presentation};
 use crate::surface::Shown;
@@ -83,8 +83,8 @@ impl Drm {
         self.card.device_number()
     }
 
-    pub(crate) fn screen_memory(&self) -> Result<ScreenMemory, Error> {
-        Ok(ScreenMemory::new(self.card.as_fd().try_clone_to_owned()?))
+    pub(crate) fn screen_card(&self) -> Result<ScreenCard, Error> {
+        Ok(ScreenCard::new(self.card.as_fd().try_clone_to_owned()?))
     }
 
     pub(super) fn leave_greeter_frame(&mut self) {

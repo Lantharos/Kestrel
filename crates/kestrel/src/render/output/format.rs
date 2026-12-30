@@ -66,6 +66,10 @@ impl OutputFormat {
         Err("the display offers no layout this GPU can present to".into())
     }
 
+    pub(super) fn modifier_values(&self) -> impl Iterator<Item = u64> {
+        self.modifiers.iter().map(|modifier| modifier.value)
+    }
+
     pub(crate) fn planes(&self, value: u64) -> u32 {
         self.modifiers
             .iter()

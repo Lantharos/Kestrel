@@ -19,14 +19,13 @@ mod timeline;
 pub(crate) use buffer::HostBuffer;
 pub(crate) use image::OwnedImage;
 pub(crate) use render_node::RenderNode;
-pub(crate) use screen_memory::{ScreenBuffer, ScreenMemory};
+pub(crate) use screen_memory::{ScreenBuffer, ScreenCard, ScreenMemory};
 pub(crate) use staging::Staging;
 pub(crate) use timeline::Timeline;
 
 use crate::Error;
 use driver::Driver;
 
-const NVIDIA: u32 = 0x10de;
 const NVIDIA_PAGE: u32 = 64 * 1024;
 
 const DEVICE_EXTENSIONS: [&CStr; 5] = [
@@ -55,7 +54,8 @@ pub(crate) struct Gpu {
     pub(crate) hardware_venus: bool,
     pub(crate) picture_start_step: u32,
     pub(crate) virgl_formats: Option<render_node::VirglFormats>,
-    pub(crate) screen_memory: Option<Arc<ScreenMemory>>,
+    pub(crate) screen_memory: Option<ScreenMemory>,
+    screen_card: Option<ScreenCard>,
     driver: Driver,
     main_device: u64,
 }
@@ -67,13 +67,9 @@ struct Picked {
 }
 
 impl Gpu {
-    pub(crate) fn new(
-        main_device: u64,
-        screen_memory: Option<ScreenMemory>,
-    ) -> Result<Self, Error> {
-        Self::create(main_device, Driver::Card, None, None).or_else(|error| {
-            let screen_memory = screen_memory.map(Arc::new);
-            Self::create(main_device, Driver::Processor, None, screen_memory).map_err(|_| error)
+    pub(crate) fn new(main_device: u64, screen_card: Option<ScreenCard>) -> Result<Self, Error> {
+        Self::create(main_device, Driver::Card, None, screen_card.clone()).or_else(|error| {
+            Self::create(main_device, Driver::Processor, None, screen_card).map_err(|_| error)
         })
     }
 
@@ -82,7 +78,7 @@ impl Gpu {
             self.main_device,
             self.driver,
             Some(self.render_node.clone()),
-            self.screen_memory.clone(),
+            self.screen_card.clone(),
         )
     }
 
@@ -90,7 +86,7 @@ impl Gpu {
         main_device: u64,
         driver: Driver,
         render_node: Option<Arc<RenderNode>>,
-        screen_memory: Option<Arc<ScreenMemory>>,
+        screen_card: Option<ScreenCard>,
     ) -> Result<Self, Error> {
         let entry = unsafe { ash::Entry::load()? };
         let app = vk::ApplicationInfo::default()
@@ -112,12 +108,13 @@ impl Gpu {
         let driver_id = driver_id(&instance, physical);
         let hardware_venus = driver_id == vk::DriverId::MESA_VENUS
             && properties.device_type != vk::PhysicalDeviceType::CPU;
-        let picture_start_step =
-            if properties.vendor_id == NVIDIA && driver_id != vk::DriverId::MESA_NVK {
-                NVIDIA_PAGE
-            } else {
-                1
-            };
+        let nvidia = driver_id == vk::DriverId::NVIDIA_PROPRIETARY;
+        let picture_start_step = if nvidia { NVIDIA_PAGE } else { 1 };
+        let screen_memory = match &screen_card {
+            Some(card) if driver == Driver::Processor => Some(ScreenMemory::Linear(card.clone())),
+            Some(card) if nvidia => Some(ScreenMemory::tiled(card.clone())?),
+            _ => None,
+        };
         let virgl_formats = hardware_venus
             .then(|| render_node.virgl_formats())
             .flatten();
@@ -166,6 +163,7 @@ impl Gpu {
             picture_start_step,
             virgl_formats,
             screen_memory,
+            screen_card,
             driver,
             main_device,
         })
