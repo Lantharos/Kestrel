@@ -12,6 +12,8 @@ use crate::wayland::text::Text;
 
 const LONGEST_SURROUNDING: usize = 4000;
 
+type Preedit = (String, i32, i32);
+
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Field {
     pub(crate) enabled: bool,
@@ -38,7 +40,7 @@ pub(crate) struct TextInput {
     agent_seat: bool,
     pending: Field,
     enabling: bool,
-    composing: bool,
+    composing: Option<Preedit>,
     pub(crate) current: Field,
     pub(crate) commits: u32,
 }
@@ -59,6 +61,14 @@ impl Text {
 impl TextInput {
     fn active(&self) -> bool {
         self.focus.is_some() && self.current.enabled
+    }
+
+    fn acknowledge(&self) {
+        if let Some((text, begin, end)) = &self.composing {
+            self.resource
+                .preedit_string(Some(text.clone()), *begin, *end);
+        }
+        self.resource.done(self.commits);
     }
 }
 
@@ -97,7 +107,7 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for State {
                 focus: None,
                 pending: Field::default(),
                 enabling: false,
-                composing: false,
+                composing: None,
                 current: Field::default(),
                 commits: 0,
             };
@@ -184,12 +194,15 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 }
                 let was_enabled = input.current.enabled && !enabling;
                 if enabling || !input.pending.enabled {
-                    input.composing = false;
+                    input.composing = None;
                 }
                 let caret_moved = input.pending.cursor != input.current.cursor;
                 input.current = input.pending.clone();
                 input.pending.cause = None;
                 let enabled = input.current.enabled;
+                if enabled {
+                    input.acknowledge();
+                }
                 state.damaged |= !state.text.popups.is_empty();
                 let agent = input.agent;
                 state.field_committed(resource.id(), was_enabled, enabled, agent);
@@ -342,7 +355,7 @@ impl State {
                 input.current = Field::default();
                 input.pending = Field::default();
                 input.enabling = false;
-                input.composing = false;
+                input.composing = None;
             }
             if let Some(to) = to
                 && (agent || !self.seat.borrowed_by_agent(to))
@@ -366,7 +379,7 @@ impl State {
     pub(crate) fn send_to_field(
         &mut self,
         agent: bool,
-        preedit: Option<(String, i32, i32)>,
+        preedit: Option<Preedit>,
         delete: Option<(u32, u32)>,
         commit: Option<String>,
     ) {
@@ -379,20 +392,21 @@ impl State {
             return;
         };
         let resource = &input.resource;
-        if let Some((text, begin, end)) = preedit.filter(|(text, ..)| !text.is_empty()) {
-            resource.preedit_string(Some(text), begin, end);
-            input.composing = true;
-        } else if std::mem::take(&mut input.composing) {
-            resource.preedit_string(None, 0, 0);
-        } else if delete.is_none() && commit.is_none() {
-            return;
+        let composing = preedit.filter(|(text, ..)| !text.is_empty());
+        if composing.is_none() {
+            if input.composing.is_some() {
+                resource.preedit_string(None, 0, 0);
+            } else if delete.is_none() && commit.is_none() {
+                return;
+            }
         }
+        input.composing = composing;
         if let Some((before, after)) = delete {
             resource.delete_surrounding_text(before, after);
         }
         if commit.is_some() {
             resource.commit_string(commit);
         }
-        resource.done(input.commits);
+        input.acknowledge();
     }
 }
