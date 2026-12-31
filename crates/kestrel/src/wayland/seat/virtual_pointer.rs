@@ -119,12 +119,18 @@ impl Dispatch<ZwlrVirtualPointerV1, ()> for State {
                 time,
                 axis: chosen,
                 value,
-                ..
-            } => Event::Axis {
-                time,
-                axis: axis(chosen),
-                value,
-            },
+                discrete,
+            } => {
+                state.inject(Event::AxisValue120 {
+                    axis: axis(chosen),
+                    value: discrete * 120,
+                });
+                Event::Axis {
+                    time,
+                    axis: axis(chosen),
+                    value,
+                }
+            }
             zwlr_virtual_pointer_v1::Request::Frame => Event::PointerFrame,
             _ => return,
         };
