@@ -62,7 +62,7 @@ impl Shake {
         }
         let mut previous_us = self.last_us;
         self.last_us = time_us;
-        if time_us.saturating_sub(previous_us) > MAX_GAP_US {
+        if !(previous_us..=previous_us + MAX_GAP_US).contains(&time_us) {
             self.stroke = Stroke::begin(time_us);
             self.turn.path = 0.0;
             self.reversals.clear();
