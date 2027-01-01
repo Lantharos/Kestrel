@@ -11,9 +11,9 @@ use crate::color::Colord;
 use crate::options::Options;
 use crate::output::Handoff;
 use crate::poller::{
-    ACCESS, BACKEND, COMPOSE, CUSTOM_LAYOUTS, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHES, LISTENER,
-    ORIENTATION, PALETTE, PINGS, POWER_PROFILE, PROFILES, Poller, SESSION_INHIBITORS, SETTINGS,
-    SHORTCUT_REPEAT, VISUALS, WORKSPACES, XWAYLAND,
+    ACCESS, BACKEND, COMPOSE, CUSTOM_LAYOUTS, DISPLAY, FOCUS, IBUS, IDLE, KEYS, LAUNCHERS,
+    LAUNCHES, LISTENER, ORIENTATION, PALETTE, PINGS, POWER_PROFILE, PROFILES, Poller,
+    SESSION_INHIBITORS, SETTINGS, SHORTCUT_REPEAT, VISUALS, WORKSPACES, XWAYLAND,
 };
 use crate::recovery::Recovery;
 use crate::remote::{Delivery, Injected};
@@ -143,6 +143,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
     state
         .poller
         .watch(state.activation.launches.fd(), LAUNCHES)?;
+    state.poller.watch(state.launchers.fd(), LAUNCHERS)?;
     state.poller.watch(state.pings.fd(), PINGS)?;
     state.poller.watch(&state.visuals.socket, VISUALS)?;
     state.poller.watch(state.workspaces.fd(), WORKSPACES)?;
@@ -293,6 +294,7 @@ pub(crate) fn run(options: Options) -> Result<(), Error> {
                 SESSION_INHIBITORS => state.session_inhibitors_changed(),
                 SHORTCUT_REPEAT => state.repeat_shortcut(),
                 LAUNCHES => state.launches_timed_out(),
+                LAUNCHERS => state.launchers_changed(),
                 PINGS => state.pings_due(),
                 VISUALS => {
                     let updated = state.update_visuals();

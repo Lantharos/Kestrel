@@ -20,7 +20,7 @@ use wayland_server::backend::ObjectId;
 pub(crate) use alive::{Alive, Pings};
 pub(crate) use chrome::{Bar, Sheet, SheetColor, Tones};
 pub(crate) use grab::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Edge, Grab, Resize, Snapped};
-pub(crate) use identity::{Class, DesktopEntries, Identity, identify};
+pub(crate) use identity::{Class, Identity, Launchers, identify};
 pub(crate) use layer::{
     KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND, LAYER_BACKGROUND, LAYER_BOTTOM, LAYER_OVERLAY,
     LAYER_TOP, LayerState,
@@ -270,7 +270,6 @@ pub(crate) struct Windows {
     pub(crate) focused_layer: Option<ObjectId>,
     pub(crate) grab: Option<Grab>,
     pub(crate) keyboard_grab: Option<grab::KeyboardGrab>,
-    pub(crate) entries: DesktopEntries,
     pub(crate) lift: Option<(ObjectId, i32)>,
 }
 

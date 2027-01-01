@@ -59,8 +59,21 @@ impl State {
         let sandbox = wm.sandbox_of(id);
         if let Some(x11) = wm.windows.get_mut(&id) {
             let class = &x11.properties.class;
-            x11.identity = Some(identify(&mut self.windows.entries, class, pid, &sandbox));
+            x11.identity = Some(identify(&self.launchers.entries, class, pid, &sandbox));
         }
+    }
+
+    pub(crate) fn identify_x11_windows(&mut self) {
+        let windows: Vec<u32> = self
+            .xwayland
+            .wm
+            .iter()
+            .flat_map(|wm| wm.windows.keys().copied())
+            .collect();
+        for window in windows {
+            self.identify_x11_window(window);
+        }
+        self.x11_upscaling_changed();
     }
 
     pub(crate) fn x11_upscaling_changed(&mut self) {

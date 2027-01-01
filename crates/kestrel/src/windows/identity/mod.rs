@@ -1,9 +1,11 @@
 mod entries;
 mod games;
+mod launchers;
 
 use std::fs;
 
-pub(crate) use entries::DesktopEntries;
+use entries::DesktopEntries;
+pub(crate) use launchers::Launchers;
 
 use crate::trust::Sandbox;
 
@@ -31,12 +33,11 @@ pub(crate) struct Identity {
 }
 
 pub(crate) fn identify(
-    entries: &mut DesktopEntries,
+    entries: &DesktopEntries,
     class: &Class,
     pid: Option<i32>,
     sandbox: &Sandbox,
 ) -> Identity {
-    entries.refresh();
     let environment = pid
         .and_then(|pid| fs::read(format!("/proc/{pid}/environ")).ok())
         .unwrap_or_default();

@@ -40,7 +40,7 @@ use crate::wayland::shell::Foreign;
 use crate::wayland::text::Text;
 use crate::wayland::toplevels::OverlapWatch;
 use crate::wayland::{DisplayManager, DisplayPower, Trials};
-use crate::windows::{Pings, Windows};
+use crate::windows::{Launchers, Pings, Windows};
 use crate::workspaces::Workspaces;
 use crate::xwayland::Xwayland;
 
@@ -75,6 +75,7 @@ pub(crate) struct State {
     pub(crate) syncobj_surfaces: HashMap<ObjectId, WpLinuxDrmSyncobjSurfaceV1>,
     pub(crate) damaged: bool,
     pub(crate) windows: Windows,
+    pub(crate) launchers: Launchers,
     pub(crate) pings: Pings,
     pub(crate) alerts: Alerts,
     pub(crate) foreign: Foreign,
@@ -190,6 +191,7 @@ impl State {
             syncobj_surfaces: HashMap::new(),
             damaged: true,
             windows: Windows::default(),
+            launchers: Launchers::follow()?,
             pings: Pings::new()?,
             alerts: Alerts::default(),
             foreign: Foreign::default(),

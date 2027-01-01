@@ -138,32 +138,75 @@ impl State {
         }
         let was_game = window.game;
         if let Some(class) = class {
-            let identity = match &window.shell {
-                Shell::Xdg { toplevel, .. } => {
-                    let sandbox = toplevel
-                        .client()
-                        .and_then(|client| {
-                            Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
-                        })
-                        .unwrap_or_else(Sandbox::unknown);
-                    let entries = &mut self.windows.entries;
-                    Some(identify(entries, &class, window.pid, &sandbox))
-                }
-                Shell::X11(window) => self.xwayland.identity_of(*window),
-            };
-            if let Some(identity) = identity {
-                window.listing.app_id = shortened(identity.app_id, LONGEST_NAME);
-                window.game = identity.game;
-            }
             window.class = Some(class);
+            self.identify_window(surface);
         }
-        let game_changed = window.game != was_game;
+        self.window_described(surface, was_game);
+    }
+
+    pub(crate) fn launchers_changed(&mut self) {
+        if !self.launchers.update() {
+            return;
+        }
+        self.identify_x11_windows();
+        let known: Vec<(ObjectId, String, bool)> = self
+            .windows
+            .stack
+            .iter()
+            .map(|window| {
+                let app_id = window.listing.app_id.clone();
+                (window.surface.clone(), app_id, window.game)
+            })
+            .collect();
+        for (surface, app_id, was_game) in known {
+            self.identify_window(&surface);
+            let changed = self
+                .windows
+                .window(&surface)
+                .is_some_and(|window| window.listing.app_id != app_id || window.game != was_game);
+            if changed {
+                self.window_described(&surface, was_game);
+            }
+        }
+    }
+
+    fn identify_window(&mut self, surface: &ObjectId) {
+        let Some(window) = self.windows.window_mut(surface) else {
+            return;
+        };
+        let Some(class) = &window.class else {
+            return;
+        };
+        let identity = match &window.shell {
+            Shell::Xdg { toplevel, .. } => {
+                let sandbox = toplevel
+                    .client()
+                    .and_then(|client| {
+                        Some(client.get_data::<ClientState>()?.trust.sandbox.clone())
+                    })
+                    .unwrap_or_else(Sandbox::unknown);
+                let entries = &self.launchers.entries;
+                Some(identify(entries, class, window.pid, &sandbox))
+            }
+            Shell::X11(window) => self.xwayland.identity_of(*window),
+        };
+        if let Some(identity) = identity {
+            window.listing.app_id = shortened(identity.app_id, LONGEST_NAME);
+            window.game = identity.game;
+        }
+    }
+
+    fn window_described(&mut self, surface: &ObjectId, was_game: bool) {
+        let Some(window) = self.windows.window(surface) else {
+            return;
+        };
         for handle in &window.listing.handles {
             window.listing.describe(handle);
         }
+        let game_changed = window.game != was_game;
+        let shown = window.mapped.then(|| window.listing.app_id.clone());
         self.recovery.windows_changed();
-        if window.mapped {
-            let app_id = window.listing.app_id.clone();
+        if let Some(app_id) = shown {
             self.launch_shown(&app_id);
         }
         if game_changed {

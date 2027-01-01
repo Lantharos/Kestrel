@@ -2,13 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 const VENDOR_PREFIXES: [&str; 4] = ["gnome-", "fedora-", "mozilla-", "debian-"];
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct DesktopEntries {
-    stamps: Vec<Option<SystemTime>>,
     ids: HashSet<String>,
     startup: HashMap<String, String>,
     games: HashSet<String>,
@@ -22,29 +20,15 @@ struct Scanned {
 }
 
 impl DesktopEntries {
-    pub(crate) fn refresh(&mut self) {
-        let folders: Vec<PathBuf> = data_dirs()
-            .into_iter()
-            .map(|dir| dir.join("applications"))
-            .collect();
-        let stamps: Vec<Option<SystemTime>> = folders
-            .iter()
-            .map(|folder| fs::metadata(folder).and_then(|meta| meta.modified()).ok())
-            .collect();
-        if stamps == self.stamps && !self.stamps.is_empty() {
-            return;
-        }
-        *self = Self {
-            stamps,
-            ..Self::default()
-        };
+    pub(super) fn read(folders: &[PathBuf]) -> Self {
+        let mut entries = Self::default();
         let mut hidden = HashSet::new();
         for scanned in folders.iter().flat_map(|folder| scan(folder)) {
-            if !self.ids.insert(scanned.id.clone()) {
+            if !entries.ids.insert(scanned.id.clone()) {
                 continue;
             }
             if scanned.game {
-                self.games.insert(scanned.id.clone());
+                entries.games.insert(scanned.id.clone());
             }
             if !scanned.shown {
                 hidden.insert(scanned.id.clone());
@@ -52,13 +36,14 @@ impl DesktopEntries {
             let Some(class) = scanned.startup else {
                 continue;
             };
-            let replaces = self.startup.get(&class).is_none_or(|known| {
+            let replaces = entries.startup.get(&class).is_none_or(|known| {
                 scanned.id == class || (scanned.shown && hidden.contains(known))
             });
             if replaces {
-                self.startup.insert(class, scanned.id);
+                entries.startup.insert(class, scanned.id);
             }
         }
+        entries
     }
 
     pub(crate) fn exists(&self, id: &str) -> bool {
@@ -124,7 +109,7 @@ fn read(id: String, text: &str) -> Scanned {
     scanned
 }
 
-fn data_dirs() -> Vec<PathBuf> {
+pub(super) fn folders() -> Vec<PathBuf> {
     let home = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|home| Path::new(&home).join(".local/share")));
@@ -137,5 +122,6 @@ fn data_dirs() -> Vec<PathBuf> {
                 .filter(|dir| !dir.is_empty())
                 .map(PathBuf::from),
         )
+        .map(|dir| dir.join("applications"))
         .collect()
 }
