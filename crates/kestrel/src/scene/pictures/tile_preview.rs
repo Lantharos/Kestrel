@@ -166,6 +166,7 @@ impl State {
         let (texture, _) = self.tile_preview.texture?;
         let now = self.motions.now?;
         let rect = shown.area(now).bounds();
+        let radius = if self.rounded_windows { RADIUS } else { 0.0 };
         Some(Element {
             surface: ObjectId::null(),
             window: None,
@@ -182,7 +183,7 @@ impl State {
                 scheme: None,
                 pieces: vec![GlassPiece {
                     rect,
-                    radius: RADIUS,
+                    radius,
                     round: false,
                     shade: None,
                 }],
@@ -193,7 +194,7 @@ impl State {
             look: Some(Look {
                 frame: rect,
                 corners: 0b1111,
-                radius: RADIUS,
+                radius,
                 outline: false,
                 shadow: false,
                 focused: false,
