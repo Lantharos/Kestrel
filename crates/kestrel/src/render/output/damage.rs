@@ -85,8 +85,8 @@ impl Damage {
                 let mut best = (i64::MAX, 0, 0);
                 for (i, &a) in self.regions().iter().enumerate() {
                     best = best.min((extra(a, rect), i, self.len));
-                    for j in i + 1..self.len {
-                        best = best.min((extra(a, self.regions[j]), i, j));
+                    for (j, &b) in self.regions().iter().enumerate().skip(i + 1) {
+                        best = best.min((extra(a, b), i, j));
                     }
                 }
                 let (_, i, j) = best;
