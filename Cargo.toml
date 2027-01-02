@@ -43,7 +43,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 xcursor = "0.3"
 x11rb = { version = "0.14", features = ["composite", "cursor", "res", "xfixes", "xkb"] }
 zbus = { version = "6.12", default-features = false, features = ["default-rt", "service"] }
-zgvariant = "2.0"
+zgvariant = "2.1"
 xkbcommon = "0.9"
 
 [workspace.lints.clippy]
